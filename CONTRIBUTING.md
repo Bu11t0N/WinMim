@@ -1,5 +1,7 @@
 # Contributing to WinMim
 
+[Русский](CONTRIBUTING.ru.md)
+
 Start with the [README](README.md) and [development priorities](docs/DEVELOPMENT.md).
 
 ## Development workflow
