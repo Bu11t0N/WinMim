@@ -1379,6 +1379,42 @@
       "compilerOptions": "-lversion"
     },
     {
+      "id": "fix-basic-caption-text",
+      "name": "Fix Basic Caption Text",
+      "description": "Цвет текста basic-заголовков из активного визуального стиля.",
+      "category": "Оформление",
+      "author": "aubymori",
+      "version": "1.1.1",
+      "license": "MIT (Windhawk mods contribution policy)",
+      "sourceUrl": "https://github.com/ramensoftware/windhawk-mods/blob/3f11069419fad9103a56cf78b28d293fee6c20cf/mods/fix-basic-caption-text.wh.cpp",
+      "sourceSha256": "bb531f4ba900921f4a3702bc2054dd3b201a166d509e05664ab416b2d66db0df",
+      "includes": [
+        "*"
+      ],
+      "excludes": [],
+      "architecture": [],
+      "defaultSettings": {
+        "smallicons": "1"
+      },
+      "criticalProcess": false,
+      "requiresResources": false,
+      "conflicts": [],
+      "status": "built",
+      "binaries": [
+        {
+          "path": "modules/32/aeroforge-fix-basic-caption-text_1.1.1.dll",
+          "target": "Data/Engine/Mods/32/aeroforge-fix-basic-caption-text_1.1.1.dll",
+          "sha256": "bfc7f0333e2821555db85fcf3948ba91cb85835461fdecf0b77310cd27d0f54e"
+        },
+        {
+          "path": "modules/64/aeroforge-fix-basic-caption-text_1.1.1.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-fix-basic-caption-text_1.1.1.dll",
+          "sha256": "a973c634a9d711e2582742e360a91c7350ae56b1847f06bd34c921287eb21f67"
+        }
+      ],
+      "compilerOptions": "-luser32 -luxtheme"
+    },
+    {
       "id": "winmim-shell-behavior",
       "name": "WinMim: классические переходы оболочки",
       "description": "Свойства панели задач и классические страницы вместо выбранных переходов в Параметры.",
@@ -1418,14 +1454,14 @@
     {
       "id": "winmim-classic-frames",
       "name": "WinMim: классические рамки окон",
-      "description": "Штатные классические или тематизированные basic-рамки в пользовательском сеансе стенда.",
+      "description": "Штатные классические или тематизированные basic-рамки для Windows 10 x64.",
       "category": "Оформление",
       "author": "WinMim contributors",
-      "version": "0.3.1",
+      "version": "0.4.0",
       "license": "GPL-3.0",
       "sourceUrl": "src/WinMim.Native/winmim-classic-frames.wh.cpp",
       "sourcePath": "src/WinMim.Native/winmim-classic-frames.wh.cpp",
-      "sourceSha256": "a8ee1421aa26e18b95f08bc9edf083c93a4607333e9cf09d90d6b74a04bb814d",
+      "sourceSha256": "87608b80e6485b02b752e917b92dc0e7d099b71f8a611196bbbd348cdc63123d",
       "includes": [
         "*"
       ],
@@ -1448,53 +1484,17 @@
       "status": "built",
       "binaries": [
         {
-          "path": "modules/32/aeroforge-winmim-classic-frames_0.3.1-a8ee1421aa.dll",
-          "target": "Data/Engine/Mods/32/aeroforge-winmim-classic-frames_0.3.1-a8ee1421aa.dll",
-          "sha256": "b2ff64235241a5919307e64fa468b6f7d49c254523d3b536913e64048bbf3df0"
+          "path": "modules/32/aeroforge-winmim-classic-frames_0.4.0-87608b80e6.dll",
+          "target": "Data/Engine/Mods/32/aeroforge-winmim-classic-frames_0.4.0-87608b80e6.dll",
+          "sha256": "09c3b07375c93ba68e81c53ddbda9253c6ee846648fbddcba818f4f030f59892"
         },
         {
-          "path": "modules/64/aeroforge-winmim-classic-frames_0.3.1-a8ee1421aa.dll",
-          "target": "Data/Engine/Mods/64/aeroforge-winmim-classic-frames_0.3.1-a8ee1421aa.dll",
-          "sha256": "02c9be94297cf94b97fb63feafc99e58b9b3f00d39a5b50f65d7b5302377d9d6"
+          "path": "modules/64/aeroforge-winmim-classic-frames_0.4.0-87608b80e6.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-classic-frames_0.4.0-87608b80e6.dll",
+          "sha256": "3a9c8f03ae83fd4b50ea0f59ae2720ef924d8415500be20267c11fc5cde0bfda"
         }
       ],
-      "compilerOptions": "-ldwmapi -luxtheme"
-    },
-    {
-      "id": "fix-basic-caption-text",
-      "name": "Fix Basic Caption Text",
-      "description": "Цвет текста basic-заголовков из активного визуального стиля.",
-      "category": "Оформление",
-      "author": "aubymori",
-      "version": "1.1.1",
-      "license": "MIT (Windhawk mods contribution policy)",
-      "sourceUrl": "https://github.com/ramensoftware/windhawk-mods/blob/3f11069419fad9103a56cf78b28d293fee6c20cf/mods/fix-basic-caption-text.wh.cpp",
-      "sourceSha256": "bb531f4ba900921f4a3702bc2054dd3b201a166d509e05664ab416b2d66db0df",
-      "includes": [
-        "*"
-      ],
-      "excludes": [],
-      "architecture": [],
-      "defaultSettings": {
-        "smallicons": "1"
-      },
-      "criticalProcess": false,
-      "requiresResources": false,
-      "conflicts": [],
-      "status": "built",
-      "binaries": [
-        {
-          "path": "modules/32/aeroforge-fix-basic-caption-text_1.1.1.dll",
-          "target": "Data/Engine/Mods/32/aeroforge-fix-basic-caption-text_1.1.1.dll",
-          "sha256": "bfc7f0333e2821555db85fcf3948ba91cb85835461fdecf0b77310cd27d0f54e"
-        },
-        {
-          "path": "modules/64/aeroforge-fix-basic-caption-text_1.1.1.dll",
-          "target": "Data/Engine/Mods/64/aeroforge-fix-basic-caption-text_1.1.1.dll",
-          "sha256": "a973c634a9d711e2582742e360a91c7350ae56b1847f06bd34c921287eb21f67"
-        }
-      ],
-      "compilerOptions": "-luser32 -luxtheme"
+      "compilerOptions": "-ldwmapi -luxtheme -ladvapi32"
     }
   ],
   "profiles": [
@@ -1640,23 +1640,33 @@
     },
     {
       "id": "windowsxp",
-      "name": "Windows XP Luna (стенд)",
+      "name": "Windows XP Luna",
       "accent": "#0054E3",
-      "description": "Визуальный стиль Luna, тематизация контролов и basic-рамки. Нужен проверенный личный пакет XP.",
+      "description": "Полный профиль Windows XP Luna: рамки, Проводник, панель задач, меню «Пуск», диалоги и Панель управления.",
       "modules": [
         "winmim-shell-behavior",
         "winmim-classic-frames",
         "fix-basic-caption-text",
         "aerexplorer",
+        "classic-explorer-treeview",
+        "classic-explorer-statusbar",
         "syslistview32-enabler",
         "eradicate-immersive-menus",
         "legacy-file-copy",
         "old-this-pc-commands",
-        "msg-box-font-fix"
+        "msg-box-font-fix",
+        "settings-to-control-panel",
+        "win7-legacy-applet-restorer",
+        "win7-open-with-dialog",
+        "win32-tray-clock-experience",
+        "disable-office-hotkeys"
       ],
       "settings": {
         "winmim-classic-frames": {
           "basicThemed": "1"
+        },
+        "msg-box-font-fix": {
+          "style": "xp"
         },
         "aerexplorer": {
           "noribbon": "1",
@@ -1665,7 +1675,28 @@
           "navbarglass": "0",
           "nocomposition": "1",
           "aerotravel": "0",
-          "noup": "0"
+          "noup": "0",
+          "npst": "default",
+          "oldsearch": "1",
+          "smalladdress": "1",
+          "nopins": "1",
+          "nopcfolders": "1",
+          "classicgrouping": "1"
+        },
+        "classic-explorer-treeview": {
+          "DrawLines": "0",
+          "HotTracking": "1",
+          "LinesAtRoot": "0",
+          "GradientBackground": "1",
+          "DrawButtons": "0"
+        },
+        "settings-to-control-panel": {
+          "RedirectSystemTray": "1",
+          "RedirectDisplayPages": "1",
+          "FallbackMode": "2"
+        },
+        "win7-open-with-dialog": {
+          "defaultAssociationBehavior": "disabled"
         }
       }
     }

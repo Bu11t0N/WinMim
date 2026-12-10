@@ -35,7 +35,7 @@ def register(catalog):
                     for key,value in settings.items():target.setdefault(key,value)
 
     frame_source=ROOT/'src/WinMim.Native/winmim-classic-frames.wh.cpp'
-    frame={'id':'winmim-classic-frames','name':'WinMim: классические рамки окон','description':'Штатные классические или тематизированные basic-рамки в пользовательском сеансе стенда.','category':'Оформление','author':'WinMim contributors','version':'0.3.1','license':'GPL-3.0','sourceUrl':'src/WinMim.Native/winmim-classic-frames.wh.cpp','sourcePath':'src/WinMim.Native/winmim-classic-frames.wh.cpp','sourceSha256':sha(frame_source),'includes':['*'],'excludes':['dwm.exe','winlogon.exe','consent.exe','LogonUI.exe'],'architecture':['x86','x86-64'],'defaultSettings':{'basicThemed':'0'},'criticalProcess':False,'requiresResources':False,'conflicts':[],'status':'source','binaries':[],'compilerOptions':'-ldwmapi -luxtheme'}
+    frame={'id':'winmim-classic-frames','name':'WinMim: классические рамки окон','description':'Штатные классические или тематизированные basic-рамки для Windows 10 x64.','category':'Оформление','author':'WinMim contributors','version':'0.4.0','license':'GPL-3.0','sourceUrl':'src/WinMim.Native/winmim-classic-frames.wh.cpp','sourcePath':'src/WinMim.Native/winmim-classic-frames.wh.cpp','sourceSha256':sha(frame_source),'includes':['*'],'excludes':['dwm.exe','winlogon.exe','consent.exe','LogonUI.exe'],'architecture':['x86','x86-64'],'defaultSettings':{'basicThemed':'0'},'criticalProcess':False,'requiresResources':False,'conflicts':[],'status':'source','binaries':[],'compilerOptions':'-ldwmapi -luxtheme -ladvapi32'}
     previous_frame=next((m for m in catalog['modules'] if m['id']==frame['id']),None)
     if previous_frame and previous_frame['sourceSha256']==frame['sourceSha256']:frame.update(status=previous_frame['status'],binaries=previous_frame['binaries'])
     catalog['modules']=[m for m in catalog['modules'] if m['id']!=frame['id']]+[frame]
@@ -46,10 +46,44 @@ def register(catalog):
         catalog['profiles'][-1]['settings']['taskbar-thumbnails']={'mode':'listOnClick','noTooltips':'0'}
 
     # Keep the native navigation bands and exclude the competing Classic95
-    # Explorer and taskbar customizations.
-    xp=['winmim-shell-behavior','winmim-classic-frames','fix-basic-caption-text','aerexplorer','syslistview32-enabler','eradicate-immersive-menus','legacy-file-copy','old-this-pc-commands','msg-box-font-fix']
+    # Explorer and taskbar customizations. Combine proven XP-compatible mods for
+    # authentic Explorer, Control Panel, tray clock, dialogs and Start behavior.
+    xp=[
+        'winmim-shell-behavior',
+        'winmim-classic-frames',
+        'fix-basic-caption-text',
+        'aerexplorer',
+        'classic-explorer-treeview',
+        'classic-explorer-statusbar',
+        'syslistview32-enabler',
+        'eradicate-immersive-menus',
+        'legacy-file-copy',
+        'old-this-pc-commands',
+        'msg-box-font-fix',
+        'settings-to-control-panel',
+        'win7-legacy-applet-restorer',
+        'win7-open-with-dialog',
+        'win32-tray-clock-experience',
+        'disable-office-hotkeys',
+    ]
     catalog['profiles']=[p for p in catalog['profiles'] if p['id']!='windowsxp']+[{
-        'id':'windowsxp','name':'Windows XP Luna (стенд)','accent':'#0054E3',
-        'description':'Визуальный стиль Luna, тематизация контролов и basic-рамки. Нужен проверенный личный пакет XP.',
-        'modules':xp,'settings':{'winmim-classic-frames':{'basicThemed':'1'},
-        'aerexplorer':{'noribbon':'1','hidetitle':'0','detailspane':'0','navbarglass':'0','nocomposition':'1','aerotravel':'0','noup':'0'}}}]
+        'id':'windowsxp','name':'Windows XP Luna','accent':'#0054E3',
+        'description':'Полный профиль Windows XP Luna: рамки, Проводник, панель задач, меню «Пуск», диалоги и Панель управления.',
+        'modules':xp,'settings':{
+            'winmim-classic-frames':{'basicThemed':'1'},
+            'msg-box-font-fix':{'style':'xp'},
+            'aerexplorer':{
+                'noribbon':'1','hidetitle':'0','detailspane':'0',
+                'navbarglass':'0','nocomposition':'1','aerotravel':'0','noup':'0',
+                'npst':'default','oldsearch':'1','smalladdress':'1',
+                'nopins':'1','nopcfolders':'1','classicgrouping':'1'
+            },
+            'classic-explorer-treeview':{
+                'DrawLines':'0','HotTracking':'1','LinesAtRoot':'0',
+                'GradientBackground':'1','DrawButtons':'0'
+            },
+            'settings-to-control-panel':{
+                'RedirectSystemTray':'1','RedirectDisplayPages':'1','FallbackMode':'2'
+            },
+            'win7-open-with-dialog':{'defaultAssociationBehavior':'disabled'}
+        }}]

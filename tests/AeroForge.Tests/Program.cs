@@ -12,6 +12,23 @@ void Throws(Action action) { try { action(); } catch { return; } throw new Excep
 Change FileChange(string name, string value) => new() { Kind = ChangeKind.File, Target = name, Content = Encoding.UTF8.GetBytes(value), Description = name };
 Plan PlanOf(params Change[] changes) => new() { ProfileId = "test", Changes = changes.ToList() };
 string NewState() => Path.Combine(scratch, Guid.NewGuid().ToString("N"));
+
+Test("restart markers accept a later NT boot and migrate the legacy GUID by file time", () =>
+{
+    string path = Path.Combine(NewState(), "pending-restart.json");
+    var installation = new DateTime(2026, 11, 22, 1, 0, 0, DateTimeKind.Utc);
+    long boot = installation.AddMinutes(-5).ToFileTimeUtc();
+    long nextBoot = installation.AddMinutes(5).ToFileTimeUtc();
+    JsonFile.Write(path, new { BootTime = boot });
+    Assert(!ThemePreparation.RestartCompleted(path, boot));
+    Assert(ThemePreparation.RestartCompleted(path, nextBoot));
+    JsonFile.Write(path, Guid.NewGuid());
+    File.SetLastWriteTimeUtc(path, installation);
+    Assert(!ThemePreparation.RestartCompleted(path, boot));
+    Assert(ThemePreparation.RestartCompleted(path, nextBoot));
+    JsonFile.Write(path, new { BootTime = 0L });
+    Assert(!ThemePreparation.RestartCompleted(path, nextBoot));
+});
 (string Directory,XpThemePack Pack) XpFixture()
 {
     string directory=NewState();Directory.CreateDirectory(directory);
@@ -110,13 +127,14 @@ Test("Classic ACL journals distinguish new logons, not just reused session numbe
     Assert(ClassicSession.SessionIdentity(a)==ClassicSession.SessionIdentity(ClassicSession.LockReadAccess(a)));
 });
 
-Test("Classic session ACL keeps original grants and never runs on the development host", () =>
+Test("Classic session ACL keeps original grants and requires elevation for apply/restore", () =>
 {
     string original="O:BAG:SYD:(A;;CCLCRC;;;IU)(A;;CCDCLCSWRPSDRCWDWO;;;SY)";
     var locked=ClassicSession.LockReadAccess(original);
     Assert(locked.Contains("(D;;LC;;;IU)") && locked.Contains("(A;;CCLCRC;;;IU)"));
-    if(Environment.MachineName!="AEROFORGE-LAB"){
-        Throws(()=>new ClassicSession(1).Apply());Throws(()=>new ClassicSession(1).Restore());Throws(()=>Classic95Setup.Guard());
+    if(!WindowsBackend.Inspect().IsAdministrator){
+        Throws(()=>new ClassicSession(ClassicSession.ActiveSession).Apply());
+        Throws(()=>new ClassicSession(ClassicSession.ActiveSession).Restore());
     }
 });
 
@@ -217,7 +235,7 @@ Test("all classic and XP targets build distinct real plans", () =>
     var fixture=XpFixture();
     foreach(var theme in ClassicThemes.All){
         Assert(AppearanceCatalog.Select(theme.Id).Target.Available);
-        var plan=Classic95Profile.Build(content,NewState(),before,privateIcons:theme.Xp?fixture.Directory:null,target:theme.Id,xpPack:theme.Xp?fixture.Pack:null);
+        var plan=Classic95Profile.Build(content,NewState(),before,target:theme.Id,xpPack:theme.Xp?fixture.Pack:null);
         Assert(ClassicThemes.FromReceipt(plan.ProfileId)==theme.Id);
         var backend=new DesktopBackend(NewState());foreach(var c in plan.Changes)backend.Validate(c);
         Assert(plan.Changes.Select(c=>c.Identity).Distinct().Count()==plan.Changes.Count);
@@ -229,16 +247,149 @@ Test("all classic and XP targets build distinct real plans", () =>
     Assert(!snapshots["windows-95"].Gradient && snapshots["windows-98"].Gradient);
     Assert(!snapshots["windows-95"].Colors.SequenceEqual(snapshots["windows-2000"].Colors));
     Assert(snapshots["windows-95"].Metrics!=snapshots["windows-me"].Metrics);
-    var xp=Classic95Profile.Build(content,NewState(),before,privateIcons:fixture.Directory,target:"windows-xp",xpPack:fixture.Pack);
-    foreach(var (name,value) in new[]{("LaunchTo","1"),("AlwaysShowMenus","1"),("ShowStatusBar","1"),("AutoCheckSelect","0")})
+    var xp=Classic95Profile.Build(content,NewState(),before,target:"windows-xp",xpPack:fixture.Pack);
+    foreach(var (name,value) in new[]{("LaunchTo","1"),("AlwaysShowMenus","1"),("ShowStatusBar","1"),("AutoCheckSelect","0"),("ListviewShadow","1")})
     {
         var setting=xp.Changes.Single(c=>c.Target==DesktopRegistryPolicy.Advanced&&c.ValueName==name);
         Assert(setting.ValueKind=="DWord"&&setting.Value==value&&DesktopRegistryPolicy.Allows(setting));
     }
+    Assert(xp.Changes.Any(c=>c.Target==DesktopRegistryPolicy.Explorer&&c.ValueName=="AltTabSettings"&&c.Value=="1"));
+    Assert(xp.Changes.Any(c=>c.Target==DesktopRegistryPolicy.HiddenDesktopIcons&&c.ValueName=="{20D04FE0-3AEA-1069-A2D8-08002B30309D}"&&c.Value=="0"));
+    Assert(xp.Changes.Any(c=>c.Target==DesktopRegistryPolicy.QuickAccess&&c.ValueName=="System.IsPinnedToNameSpaceTree"&&c.Value=="0"));
     Assert(xp.Changes.Any(c=>c.ValueName=="SkinC2"&&c.Value=="Windows XP Luna"));
     Assert(xp.Changes.Any(c=>c.ValueName=="MenuStyle"&&c.Value=="Classic2"));
     Assert(xp.Changes.Single(c=>c.Kind==ChangeKind.Wallpaper).Value==xp.Changes.Single(c=>c.Kind==ChangeKind.Wallpaper).Value!.ToUpperInvariant());
     Throws(()=>ClassicThemes.Get("windows-31"));Throws(()=>ClassicThemes.Get("../windows-xp"));
+});
+Test("XP ZIP import auto-generates manifest for minimal Luna pack and supports color schemes", () =>
+{
+    string root = NewState();
+    Directory.CreateDirectory(root);
+    string zipPath = Path.Combine(root, "luna-minimal.zip");
+    byte[] pe = new byte[128]; pe[0] = 77; pe[1] = 90; pe[60] = 64; pe[64] = 80; pe[65] = 69;
+    using (var zip = System.IO.Compression.ZipFile.Open(zipPath, System.IO.Compression.ZipArchiveMode.Create))
+    {
+        using (var s = zip.CreateEntry("LunaPack/Luna.msstyles").Open()) s.Write(pe);
+        using (var s = zip.CreateEntry("LunaPack/Bliss.jpg").Open()) s.Write([0xFF, 0xD8, 0xFF, 0xD9]);
+    }
+    string dest = Path.Combine(root, "imported");
+    string selection = Path.Combine(root, "selected-pack.json");
+    var pack = XpThemePack.ImportZip(zipPath, colorOverride: "Homestead", destinationRoot: dest, selectionPath: selection);
+    Assert(pack.Manifest.Style == "Luna.msstyles");
+    Assert(pack.Manifest.Wallpaper == "Bliss.jpg");
+    Assert(pack.RetroBarTheme == "Windows XP Olive Green");
+    Assert(pack.OpenShellVariation == "Olive Green");
+    Assert(JsonFile.Read<string>(selection) == Path.Combine(pack.DirectoryPath, "manifest.json"));
+    string content = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../content"));
+    var plan = Classic95Profile.Build(content, NewState(), ClassicAppearance.Read(), target: "windows-xp", xpPack: pack);
+    var backend = new DesktopBackend(NewState());
+    foreach (var change in plan.Changes) backend.Validate(change);
+    Assert(plan.Changes.Any(c => c.ValueName == "SkinVariationC2" && c.Value == "Olive Green"));
+});
+Test("XP repeat and failed ZIP imports preserve previous pack directories and selection", () =>
+{
+    string root = NewState();
+    Directory.CreateDirectory(root);
+    string container = Path.Combine(root, "Imported");
+    string selection = Path.Combine(root, "selected-pack.json");
+    byte[] pe1 = new byte[128]; pe1[0] = 77; pe1[1] = 90; pe1[60] = 64; pe1[64] = 80; pe1[65] = 69; pe1[127] = 1;
+    byte[] pe2 = new byte[128]; pe2[0] = 77; pe2[1] = 90; pe2[60] = 64; pe2[64] = 80; pe2[65] = 69; pe2[127] = 2;
+    byte[] badPe = new byte[128]; badPe[0] = 77; badPe[1] = 90; badPe[60] = 64; badPe[64] = 80; badPe[65] = 69; badPe[104] = 1;
+
+    string zip1 = Path.Combine(root, "luna1.zip");
+    using (var z = System.IO.Compression.ZipFile.Open(zip1, System.IO.Compression.ZipArchiveMode.Create))
+        using (var s = z.CreateEntry("Luna.msstyles").Open()) s.Write(pe1);
+    string zip2 = Path.Combine(root, "luna2.zip");
+    using (var z = System.IO.Compression.ZipFile.Open(zip2, System.IO.Compression.ZipArchiveMode.Create))
+        using (var s = z.CreateEntry("Luna.msstyles").Open()) s.Write(pe2);
+    string badZip = Path.Combine(root, "bad.zip");
+    using (var z = System.IO.Compression.ZipFile.Open(badZip, System.IO.Compression.ZipArchiveMode.Create))
+        using (var s = z.CreateEntry("Luna.msstyles").Open()) s.Write(badPe);
+    string emptyZip = Path.Combine(root, "no-style.zip");
+    using (var z = System.IO.Compression.ZipFile.Open(emptyZip, System.IO.Compression.ZipArchiveMode.Create))
+        using (var s = z.CreateEntry("Bliss.jpg").Open()) s.Write([0xFF, 0xD8, 0xFF, 0xD9]);
+
+    var first = XpThemePack.ImportZip(zip1, colorOverride: "NormalColor", destinationRoot: container, selectionPath: selection);
+    string firstStylePath = first.Style.Path;
+    Assert(File.Exists(firstStylePath));
+    Assert(JsonFile.Read<string>(selection) == Path.Combine(first.DirectoryPath, "manifest.json"));
+
+    var second = XpThemePack.ImportZip(zip2, colorOverride: "Metallic", destinationRoot: container, selectionPath: selection);
+    Assert(!second.DirectoryPath.Equals(first.DirectoryPath, StringComparison.OrdinalIgnoreCase));
+    Assert(File.Exists(firstStylePath) && File.ReadAllBytes(firstStylePath).SequenceEqual(pe1), "Previous active pack must remain intact after repeat import");
+    Assert(File.Exists(second.Style.Path) && File.ReadAllBytes(second.Style.Path).SequenceEqual(pe2));
+    string secondManifest = Path.Combine(second.DirectoryPath, "manifest.json");
+    Assert(JsonFile.Read<string>(selection) == secondManifest);
+
+    Throws(() => XpThemePack.ImportZip(badZip, destinationRoot: container, selectionPath: selection));
+    Throws(() => XpThemePack.ImportZip(emptyZip, destinationRoot: container, selectionPath: selection));
+    Assert(JsonFile.Read<string>(selection) == secondManifest, "Failed import must not overwrite selected pack");
+    Assert(File.Exists(firstStylePath) && File.Exists(second.Style.Path));
+    Assert(!Directory.EnumerateDirectories(container, ".xp-import-*").Any(), "Staging directories must be cleaned up");
+});
+Test("XP machine settings restore preserves preexisting Seven or CLI settings and supports legacy journals", () =>
+{
+    var backend = new MemoryBackend();
+    string stateDir = NewState();
+    var machine = new MachineSeven(stateDir, backend, skipGuard: true);
+
+    // Preexisting Seven/CLI settings applied before XP.
+    var sevenReceipt = machine.Apply(MachineSeven.DefaultProfileId);
+    Assert(sevenReceipt.ProfileId == MachineSeven.DefaultProfileId && sevenReceipt.Status == "Applied");
+    Assert(machine.HasRecoveryWork && machine.HasRecoveryWorkFor(MachineSeven.DefaultProfileId) && !machine.HasRecoveryWorkFor(MachineSeven.XpProfileId));
+    Assert(machine.IsCurrentConfigured());
+
+    // XP apply sees settings already configured and does not run elevation or claim ownership.
+    bool xpApplyRan = false;
+    bool xpChanged = machine.EnsureConfiguredAsync(MachineSeven.XpProfileId, _ => { xpApplyRan = true; return Task.CompletedTask; }).GetAwaiter().GetResult();
+    Assert(!xpChanged && !xpApplyRan && !machine.HasRecoveryWorkFor(MachineSeven.XpProfileId));
+
+    // XP restore must NOT roll back Seven/CLI's machine-seven receipt or HKLM values.
+    bool xpRestoreRan = false;
+    machine.RestoreElevatedAsync(MachineSeven.XpProfileId, _ => { xpRestoreRan = true; return Task.CompletedTask; }).GetAwaiter().GetResult();
+    Assert(!xpRestoreRan);
+    Assert(machine.Restore(MachineSeven.XpProfileId) is null);
+    Assert(machine.IsCurrentConfigured() && machine.HasRecoveryWorkFor(MachineSeven.DefaultProfileId));
+
+    // Legacy Seven/CLI restore (no owner filter) still rolls back machine-seven cleanly.
+    var undone = machine.Restore();
+    Assert(undone?.Status == "RolledBack" && !machine.HasRecoveryWork && !machine.IsCurrentConfigured());
+});
+Test("XP machine settings own machine-xp lifecycle and recover from failure without touching Seven", () =>
+{
+    var backend = new MemoryBackend();
+    string stateDir = NewState();
+    var machine = new MachineSeven(stateDir, backend, skipGuard: true);
+
+    // Simulate failure mid-apply on machine-xp: automatic rollback restores initial state.
+    backend.FailAfterWrite = MachineSeven.Volume;
+    Throws(() => machine.Apply(MachineSeven.XpProfileId));
+    Assert(!machine.IsCurrentConfigured() && !machine.HasRecoveryWorkFor(MachineSeven.XpProfileId));
+
+    // Normal XP apply creates machine-xp receipt; Seven-scoped restore leaves it untouched; XP restore rolls it back.
+    bool applied = machine.EnsureConfiguredAsync(MachineSeven.XpProfileId, id => { machine.Apply(id); return Task.CompletedTask; }).GetAwaiter().GetResult();
+    Assert(applied && machine.IsCurrentConfigured() && machine.HasRecoveryWorkFor(MachineSeven.XpProfileId) && !machine.HasRecoveryWorkFor(MachineSeven.DefaultProfileId));
+    Assert(machine.Restore(MachineSeven.DefaultProfileId) is null && machine.IsCurrentConfigured());
+    var xpUndone = machine.Restore(MachineSeven.XpProfileId);
+    Assert(xpUndone?.Status == "RolledBack" && !machine.HasRecoveryWorkFor(MachineSeven.XpProfileId) && !machine.IsCurrentConfigured());
+});
+Test("XP plans icons from its verified personal pack without a separate icon directory", () =>
+{
+    string content = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../content"));
+    var fixture = XpFixture();
+    var manifest = fixture.Pack.Manifest;
+    string icon = manifest.Icons["computer"];
+    string iconPath = Path.Combine(fixture.Directory, icon);
+    byte[] verified = File.ReadAllBytes(iconPath);
+    manifest.Files = manifest.Files.Select(file => file with { Sha256 = file.Sha256.ToUpperInvariant() }).ToList();
+    var pack = XpThemePack.Read(manifest, fixture.Directory);
+    File.AppendAllText(iconPath, "tampered after validation");
+    var plan = Classic95Profile.Build(content, NewState(), ClassicAppearance.Read(),
+        target: "windows-xp", xpPack: pack);
+    var style = plan.Changes.Single(c => c.Kind == ChangeKind.VisualStyle);
+    Assert(style.Value == pack.Style.Encode());
+    var asset = plan.Changes.Single(c => c.Kind == ChangeKind.File && c.Target == "Assets/" + icon);
+    Assert(asset.Content!.SequenceEqual(verified));
 });
 Test("XP shell plan keeps visual styles and usable navigation without classic frame competitors",()=>
 {
@@ -250,14 +401,18 @@ Test("XP shell plan keeps visual styles and usable navigation without classic fr
     var aerexplorer=catalog.Modules.Single(m=>m.Id=="aerexplorer");
     var xpSettings=catalog.Profiles.Single(p=>p.Id=="windowsxp");
     Assert(ProfilePlanner.Ini(aerexplorer,true,xpSettings).Contains("\r\nnoup=0\r\n"),"XP preserves Explorer's Up command");
+    Assert(xp.Modules.Contains("classic-explorer-statusbar")&&xp.Modules.Contains("classic-explorer-treeview")&&xp.Modules.Contains("settings-to-control-panel")&&xp.Modules.Contains("win32-tray-clock-experience"));
+    var msgbox=catalog.Modules.Single(m=>m.Id=="msg-box-font-fix");
+    Assert(ProfilePlanner.Ini(msgbox,true,xpSettings).Contains("\r\nstyle=xp\r\n"),"XP uses Windows XP message box style");
     var frame=catalog.Modules.Single(m=>m.Id=="winmim-classic-frames");
     Assert(ProfilePlanner.Ini(frame,true,catalog.Profiles.Single(p=>p.Id=="windowsxp")).Contains("basicThemed=1"));
     Assert(ProfilePlanner.Ini(frame,true,catalog.Profiles.Single(p=>p.Id=="windows95")).Contains("basicThemed=0"));
 });
-Test("XP assets fail closed for tampering, wrong builds, code and path traversal",()=>
+Test("XP assets fail closed for tampering, unsupported builds, code and path traversal",()=>
 {
     var fixture=XpFixture();var manifest=fixture.Pack.Manifest;
-    manifest.Build=19045;Throws(()=>XpThemePack.Read(manifest,fixture.Directory));manifest.Build=19044;
+    manifest.Build=19045;_=XpThemePack.Read(manifest,fixture.Directory);
+    manifest.Build=22621;Throws(()=>XpThemePack.Read(manifest,fixture.Directory));manifest.Build=19044;
     File.AppendAllText(Path.Combine(fixture.Directory,"test.ico"),"tampered");Throws(()=>XpThemePack.Read(manifest,fixture.Directory));
     Throws(()=>XpThemePack.ValidateResourcePe([77,90]));
     var code=new byte[128];code[0]=77;code[1]=90;code[60]=64;code[64]=80;code[65]=69;code[104]=1;
@@ -330,15 +485,18 @@ Test("sound scheme allows only its named event values", () =>
     Assert(!SevenSounds.Allows(new(){Kind=ChangeKind.Registry,Target=@"HKCU\AppEvents\Schemes\Apps\Malware\SystemHand\.Current"}));
     Throws(()=>SevenSounds.Build(NewState()));
 });
-Test("sound application refuses the development host before creating state", () =>
+Test("sound application refuses when private assets are missing without creating state", () =>
 {
-    if(Environment.MachineName=="AEROFORGE-LAB")return;
-    Throws(()=>new SevenSoundsController().Apply());Throws(()=>new SevenSoundsController().Restore());
+    if(Directory.Exists(SevenSounds.PrivateAssets))return;
+    string state = NewState();
+    Throws(()=>new SevenSoundsController(state).Apply());
+    Throws(()=>new SevenSoundsController(state).Restore());
+    Assert(!Directory.Exists(state));
 });
 
-Test("private extra installers refuse the host before creating state", () =>
+Test("private extra installers require elevation before creating state", () =>
 {
-    if(Environment.MachineName=="AEROFORGE-LAB")return;
+    if(WindowsBackend.Inspect().IsAdministrator)return;
     foreach(var component in PrivateExtras.Components)
     {
         Throws(()=>PrivateExtras.InstallAsync(component.Id).GetAwaiter().GetResult());
@@ -782,12 +940,11 @@ Test("untrusted display providers are rejected without staging files",()=>
     string file=Path.Combine(NewState(),"display.dll");Directory.CreateDirectory(Path.GetDirectoryName(file)!);
     File.WriteAllBytes(file,[77,90,0,0]);Throws(()=>ExternalDisplayProvider.Read(file));
 });
-Test("machine settings adapter refuses the development host before touching HKLM",()=>
+Test("machine settings adapter requires elevation before touching HKLM",()=>
 {
-    if(Environment.MachineName=="AEROFORGE-LAB")return;
+    if(WindowsBackend.Inspect().IsAdministrator)return;
     Throws(()=>new MachineSeven().Apply());
     Throws(()=>new MachineSeven().Restore());
-    Throws(()=>MachineSeven.Inspect());
 });
 Test("metadata history preserves ordering and status while full receipts still restore bytes",()=>
 {

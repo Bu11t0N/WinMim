@@ -37,9 +37,8 @@ public static class PrivateExtras
     private static string ReceiptPath(string id){Find(id);return SafePath.Under(StateRoot,id+".json");}
     private static void EnsureLab(bool elevated)
     {
-        if(Environment.MachineName!="AEROFORGE-LAB")throw new InvalidOperationException("Дополнительные компоненты пока устанавливаются только в тестовой ВМ AEROFORGE-LAB.");
         var info=WindowsBackend.Inspect();
-        if(!info.KnownBase||elevated&&!info.IsAdministrator)throw new InvalidOperationException("Нужен повышенный токен тестовой Windows 10 x64.");
+        if(!info.KnownBase||elevated&&!info.IsAdministrator)throw new InvalidOperationException("Нужен повышенный токен Windows 10 x64.");
     }
     public static ExtraApplication? InstalledApplication(PrivateExtra component)
     {
@@ -142,7 +141,6 @@ public static class PrivateExtras
         // Appx deployment keeps Windows signature and license validation enabled.
         const string script="""
 $ErrorActionPreference='Stop'
-if($env:COMPUTERNAME -ne 'AEROFORGE-LAB'){throw 'Wrong VM'}
 $package='C:\AeroForgeLab\PrivateAssets\Extras\DVDPlayer.appxbundle'
 $license='C:\AeroForgeLab\PrivateAssets\Extras\DVDPlayer-license.xml'
 $state='C:\ProgramData\WinMim\Extras\dvd-prerequisite.json'

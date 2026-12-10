@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.Text.Json;
 using Microsoft.Win32;
 
 namespace AeroForge.Core;
@@ -26,11 +27,11 @@ public sealed class ThemePreparation(string content)
         _ => []
     };
 
-    public static string DisabledReason()
+    public static string DisabledReason(string target = "windows-95")
     {
         try
         {
-            DesktopController.EnsureLab();
+            if (target == "windows-xp") XpCompatibility.Require(); else DesktopController.EnsureLab();
             if (RuntimeInformation.OSArchitecture != Architecture.X64 || !Environment.Is64BitProcess ||
                 ClassicSession.ActiveSession != Process.GetCurrentProcess().SessionId)
                 return UiText.Get("ThemePreparation.AStandardLocalWindowsX64SessionIs");
@@ -43,7 +44,7 @@ public sealed class ThemePreparation(string content)
     {
         var theme = AppearanceCatalog.Select(target).Target;
         if (!theme.Available) throw new InvalidOperationException(UiText.Get("ThemePreparation.PreparationIsCurrentlyUnavailableForThisTheme"));
-        string disabled = DisabledReason();
+        string disabled = DisabledReason(target);
         if (disabled.Length != 0) throw new InvalidOperationException(disabled);
         using var operation = await ClassicOperationLock.AcquireAsync(Classic95Setup.Data, cancellationToken);
         if (Classic95Setup.HasRecoveryWork || new DesktopController().HasRecoveryWork)
@@ -94,7 +95,7 @@ public sealed class ThemePreparation(string content)
         token.ThrowIfCancellationRequested();
 
         Directory.CreateDirectory(State);
-        Guid boot = BootIdentifier();
+        long boot = BootTime();
         string staging = Path.Combine(State, "install-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(staging);
         try
@@ -135,7 +136,7 @@ public sealed class ThemePreparation(string content)
                 await installer.WaitForExitAsync();
                 if (installer.ExitCode is 3010 or 1641)
                 {
-                    JsonFile.Write(RestartMarker(id), boot);
+                    JsonFile.Write(RestartMarker(id), new PendingRestart(boot));
                     if (shell) SetOpenShellStartupDefault();
                     throw new InvalidOperationException(UiText.Format("ThemePreparation.0ARestartIsRequiredToFinish", package.Name));
                 }
@@ -214,17 +215,31 @@ public sealed class ThemePreparation(string content)
     private static void RequireRestartCompleted(string id)
     {
         string path = RestartMarker(id);
-        if (File.Exists(path) && JsonFile.Read<Guid>(path) == BootIdentifier())
+        if (File.Exists(path) && !RestartCompleted(path, BootTime()))
             throw new InvalidOperationException(UiText.Format("ThemePreparation.0RestartWindowsThenCheckTheRequirements", id));
     }
 
-    // The boot identity persists across process restarts and changes after a full reboot.
-    private static Guid BootIdentifier()
+    internal static bool RestartCompleted(string path, long currentBoot)
     {
-        byte[] info = new byte[32];
-        if (NtQuerySystemInformation(90, info, info.Length, out _) != 0)
+        var marker = JsonFile.Read<JsonElement>(path);
+        // Preview 0.1.6 wrote a boot environment GUID. Its file time is the
+        // last known time the original installation requested a restart.
+        long previousBoot = marker.ValueKind == JsonValueKind.String && marker.TryGetGuid(out _)
+            ? File.GetLastWriteTimeUtc(path).ToFileTimeUtc()
+            : marker.Deserialize<PendingRestart>(JsonFile.Options)?.BootTime ?? 0;
+        return previousBoot > 0 && currentBoot > previousBoot;
+    }
+
+    private sealed record PendingRestart(long BootTime);
+
+    // SystemTimeOfDayInformation begins with the NT boot timestamp. The boot
+    // environment GUID identifies the boot environment and can survive Restart.
+    private static long BootTime()
+    {
+        byte[] info = new byte[48];
+        if (NtQuerySystemInformation(3, info, info.Length, out _) != 0 || BitConverter.ToInt64(info) <= 0)
             throw new IOException(UiText.Get("ThemePreparation.CouldNotDetermineWhetherWindowsWasRestarted"));
-        return new Guid(info.AsSpan(0, 16));
+        return BitConverter.ToInt64(info);
     }
 
     [DllImport("ntdll.dll")]

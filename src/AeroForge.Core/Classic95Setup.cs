@@ -45,7 +45,8 @@ public sealed class Classic95Setup
         || new TransactionManager(new WindowsBackend(Path.Combine(Data, "Host")), Path.Combine(Data, "State"))
             .History(false).Any(receipt => receipt.Status != "RolledBack" && receipt.ProfileId is "windows95" or "windowsxp")
         || new TransactionManager(new RetroBarSettingsBackend(RetroBarHost.SettingsPath), Path.Combine(Data, "ClassicPanelState"))
-            .History(false).Any(receipt => receipt.Status != "RolledBack");
+            .History(false).Any(receipt => receipt.Status != "RolledBack")
+        || new MachineSeven().HasRecoveryWorkFor(MachineSeven.XpProfileId);
 
     private static ClassicTransition? ReadTransition() =>
         File.Exists(OperationPath) ? JsonFile.Read<ClassicTransition>(OperationPath) : null;
@@ -54,10 +55,15 @@ public sealed class Classic95Setup
 
     private sealed record ClassicTransition(string Target, string Phase, bool RestartMenu, bool RestartEngine);
 
+    private string RecoveryTarget() => ReadTransition()?.Target ?? ActiveTarget
+        ?? (new MachineSeven().HasRecoveryWorkFor(MachineSeven.XpProfileId) ? "windows-xp"
+        : shellTransactions.History(false).FirstOrDefault(
+            receipt => receipt.Status != "RolledBack" && receipt.ProfileId is "windows95" or "windowsxp")?.ProfileId
+            == "windowsxp" ? "windows-xp" : "windows-95");
+
     public static void Guard()
     {
         DesktopController.EnsureLab();
-        if(WindowsBackend.Inspect().Build!=19044)throw new InvalidOperationException(UiText.Get("Classic95Setup.ClassicProfilesAreBeingTestedOnWindows"));
     }
     public SetupCheck[] Check(string target)
     {
@@ -69,7 +75,7 @@ public sealed class Classic95Setup
             catch (Exception error) { results.Add(new(name, false, error.Message)); }
         }
 
-        Verify("Windows", Guard);
+        Verify("Windows", () => { if (theme.Xp) XpCompatibility.Require(); else Guard(); });
         if (results[0].Ready)
             Verify(UiText.Get("Classic95Setup.AppearanceRequirements"), () => Prepare(theme));
         else
@@ -94,19 +100,25 @@ public sealed class Classic95Setup
     {
         if (ReadTransition() is { Phase: not "Applied" })
             throw new InvalidOperationException(UiText.Get("Classic95Setup.ThePreviousOperationWasInterruptedRestoreThe"));
+        if (theme.Xp && HasRecoveryWork && RecoveryTarget() != theme.Id)
+            throw new InvalidOperationException(UiText.Get("Classic95Setup.RestoreThePreviousAppearanceBeforeApplyingWindows"));
         if (store is null || catalog is null)
             throw new InvalidOperationException(UiText.Get("Classic95Setup.TheWinMimCatalogIsRequiredToApply"));
         if (new DesktopController().HasRecoveryWork)
             throw new InvalidOperationException(UiText.Get("Classic95Setup.RestoreThePreviousAppearanceBeforeApplyingWindows"));
         if (ClassicSession.ActiveSession < 1 || Process.GetCurrentProcess().SessionId != ClassicSession.ActiveSession)
             throw new InvalidOperationException(UiText.Get("Classic95Setup.SignInToTheActiveLocalWindows"));
-        if (!File.Exists(DesktopController.FindHelper()))
+        if (!File.Exists(DesktopController.FindHelper()) || theme.Xp && ProfilePlanner.FindController() is null)
             throw new FileNotFoundException(UiText.Get("Classic95Setup.TheWinMimHelperIsMissingRepairThe"));
         RetroBarHost.EnsureNoForeignInstance(root);
         var errors=store.VerifyAll(catalog);if(errors.Length!=0)throw new InvalidDataException(string.Join("; ",errors));
         RequireOpenShell();
         var xp = theme.Xp ? XpThemePack.ReadDefault(content) : null;
-        if (theme.Xp) XpRuntime.Check(content);
+        if (theme.Xp)
+        {
+            XpRuntime.Check(content);
+            ClassicSession.RequireThemedXpSession();
+        }
         var preview=Classic95Profile.Build(content,root,theme.Xp?XpAppearance.ReadPhysical():ClassicAppearance.Read(),target:theme.Id,xpPack:xp);
         string? iconPack = xp?.IconPackDirectory;
         var modulePlan=new ProfilePlanner(store,catalog).Build(theme.ShellProfile,autostart:true,hostExecutable:host.Executable,resumeLauncher:ProfilePlanner.FindController(),privateIconPack:iconPack);
@@ -118,7 +130,9 @@ public sealed class Classic95Setup
         =>await ApplyThemeAsync("windows-95",progress,token);
     public async Task<Receipt> ApplyThemeAsync(string target,IProgress<string>? progress=null,CancellationToken token=default)
     {
-        Guard();var theme=ClassicThemes.Get(target);using var operation=await ClassicOperationLock.AcquireAsync(Data,token);
+        var theme = ClassicThemes.Get(target);
+        if (theme.Xp) XpCompatibility.Require(); else Guard();
+        using var operation = await ClassicOperationLock.AcquireAsync(Data, token);
         var (preview, modulePlan, xp) = Prepare(theme);
         var current=desktopTransactions.History(false).FirstOrDefault(r=>r.Status!="RolledBack");
         if(current is {Status:"Applied"} && ClassicThemes.FromReceipt(current.ProfileId)==target
@@ -128,7 +142,6 @@ public sealed class Classic95Setup
             && MatchesPlan(new WindowsBackend(Path.Combine(Data,"Host")),modulePlan)
             && (target=="windows-95"||IsUnchanged(panelTransactions,new RetroBarSettingsBackend(RetroBarHost.SettingsPath))))
         {
-            if(theme.Xp){await switchSession(true);EnsureThemedSession();}
             host.Start();if(target!="windows-95")await RetroBarHost.StartAsync(root);
             var existing=JsonFile.Read<Receipt>(current.FilePath);existing.FilePath=current.FilePath;return existing;
         }
@@ -141,25 +154,32 @@ public sealed class Classic95Setup
         {
             progress?.Report(UiText.Get("Classic95Setup.StoppingThePreviousAppearance"));
             await StopMenuAsync();
-            await host.WithDesktopStoppedAsync(async()=>
+            await WithDesktopStoppedAsync(theme.Xp, async()=>
             {
             await host.StopAsync();
-            progress?.Report(theme.Xp?UiText.Get("Classic95Setup.RestoringAccessToLunaVisualStyles"):UiText.Get("Classic95Setup.EnablingNativeClassicRendering"));await switchSession(theme.Xp);
-            if(theme.Xp)EnsureThemedSession();
+            if (!theme.Xp)
+            {
+                progress?.Report(UiText.Get("Classic95Setup.EnablingNativeClassicRendering"));
+                await switchSession(false);
+            }
             token.ThrowIfCancellationRequested();progress?.Report(UiText.Get("Classic95Setup.PreparingClassicExplorerAndTheTaskbar"));
             shellTransactions.Apply(modulePlan,progress,token);
             // No Explorer may consume intermediate theme/cache state during
             // apply or an immediate transaction rollback. Start its host only
             // after all desktop settings have reached their committed state.
             desktopReceipt=desktopTransactions.Apply(plan,progress,token,allowProfileUpdate:true);
-            if(target!="windows-95")panelTransactions.Apply(RetroBarSettingsBackend.Plan(theme,Path.Combine(root,"QuickLaunch")),progress,token);
+            if(target!="windows-95")panelTransactions.Apply(RetroBarSettingsBackend.Plan(theme,Path.Combine(root,"QuickLaunch"),xp?.RetroBarTheme),progress,token);
             }, () =>
             {
                 progress?.Report(UiText.Get("Classic95Setup.RestartingTheShellFor")+theme.Name);
                 host.Start();
                 return Task.CompletedTask;
             });
-            if(theme.Xp)await host.WaitForExplorerAsync(TimeSpan.FromSeconds(45),token);
+            if(theme.Xp)
+            {
+                await host.WaitForExplorerAsync(TimeSpan.FromSeconds(45),token);
+                await new MachineSeven().EnsureConfiguredAsync(MachineSeven.XpProfileId);
+            }
             StartMenu();if(target!="windows-95")await RetroBarHost.StartAsync(root);
             DesktopIconOverrides.Refresh();
             if (theme.Xp) XpDesktopResources.RefreshCursors();
@@ -194,17 +214,29 @@ public sealed class Classic95Setup
         string[] Configuration(byte[] bytes)=>System.Text.Encoding.Unicode.GetString(bytes).Split('\n').Where(line=>!line.StartsWith("SettingsChangeTime=",StringComparison.Ordinal)).ToArray();
         return Configuration(current.Bytes).SequenceEqual(Configuration(change.Content));
     });
+    private Task WithDesktopStoppedAsync(bool xp, Func<Task> action, Func<Task> afterTransition, bool recovering = false) =>
+        xp ? host.WithXpDesktopStoppedAsync(action, afterTransition, recovering) : host.WithDesktopStoppedAsync(action, afterTransition);
+
     public async Task RestoreAsync(IProgress<string>? progress=null)
-    {Guard();using var operation=await ClassicOperationLock.AcquireAsync(Data);await RestoreCoreAsync(progress);}
+    {
+        EnsureRecoveryAllowed();
+        using var operation=await ClassicOperationLock.AcquireAsync(Data);
+        EnsureRecoveryAllowed();
+        await RestoreCoreAsync(progress);
+    }
+
+    private void EnsureRecoveryAllowed()
+    {
+        if (RecoveryTarget() == "windows-xp") XpCompatibility.Require(recovering: true); else Guard();
+    }
     private async Task RestoreCoreAsync(IProgress<string>? progress)
     {
         if (!HasRecoveryWork) return;
         // A transition can die before the first receipt, or after the last receipt
         // was rolled back but before the shell returned. Keep the marker in both cases.
-        var transition = ReadTransition() ?? new ClassicTransition(
-            ActiveTarget ?? (shellTransactions.History(false)
-                .FirstOrDefault(receipt => receipt.Status != "RolledBack")?.ProfileId == "windowsxp" ? "windows-xp" : "windows-95"),
+        var transition = ReadTransition() ?? new ClassicTransition(RecoveryTarget(),
             "Restoring", RestartMenu: true, RestartEngine: true);
+        bool xp = transition.Target == "windows-xp";
         RecordTransition(transition with { Phase = "Restoring" });
 
         var errors = new List<Exception>();
@@ -223,7 +255,7 @@ public sealed class Classic95Setup
         // other domains. Do not touch module files while their engine may be live.
         await AttemptAsync(UiText.Get("Classic95Setup.Taskbar"), () => RetroBarHost.StopAsync(root));
         await AttemptAsync(UiText.Get("Classic95Setup.StartMenu"), StopMenuAsync);
-        await AttemptAsync(UiText.Get("Classic95Setup.Shell"), () => host.WithDesktopStoppedAsync(async () =>
+        await AttemptAsync(UiText.Get("Classic95Setup.Shell"), () => WithDesktopStoppedAsync(xp, async () =>
         {
             var preserve = RetroBarSettingsBackend.Fields
                 .Select(key => new Change { Kind = ChangeKind.File, Target = key }.Identity).ToHashSet();
@@ -235,11 +267,19 @@ public sealed class Classic95Setup
                 await host.StopAsync();
                 engineStopped = true;
             });
-            await AttemptAsync(UiText.Get("Classic95Setup.DesktopSettings"), () => UndoAsync(desktopTransactions));
+            await AttemptAsync(UiText.Get("Classic95Setup.DesktopSettings"), () => UndoAsync(desktopTransactions,
+                xp ? receipt => receipt.ProfileId == "desktop-windows-xp" : null));
             if (engineStopped)
-                await AttemptAsync(UiText.Get("Classic95Setup.Modules"), () => UndoAsync(shellTransactions, receipt => receipt.ProfileId is "windows95" or "windowsxp"));
+                await AttemptAsync(UiText.Get("Classic95Setup.Modules"), () => UndoAsync(shellTransactions,
+                    receipt => receipt.ProfileId == "windowsxp" || !xp && receipt.ProfileId == "windows95"));
 
-            await AttemptAsync(UiText.Get("Classic95Setup.AccessToVisualStyles"), () => switchSession(true));
+            if (!xp) await AttemptAsync(UiText.Get("Classic95Setup.AccessToVisualStyles"), () => switchSession(true));
+            if (xp)
+            {
+                var machine = new MachineSeven();
+                if (machine.HasRecoveryWorkFor(MachineSeven.XpProfileId))
+                    await AttemptAsync(UiText.Get("SevenSetup.SystemSettings"), () => machine.RestoreElevatedAsync(MachineSeven.XpProfileId));
+            }
             ClassicAppearance.NotifyThemeChanged();
             if (transition.Target == "windows-xp") XpDesktopResources.RefreshCursors();
         }, async () =>
@@ -254,7 +294,7 @@ public sealed class Classic95Setup
                     return Task.CompletedTask;
                 });
             }
-        }));
+        }, recovering: true));
         if (transition.RestartMenu)
             await AttemptAsync(UiText.Get("Classic95Setup.StartingTheStartMenu"), () => { StartMenu(); return Task.CompletedTask; });
         DesktopIconOverrides.Refresh();
@@ -264,8 +304,10 @@ public sealed class Classic95Setup
     }
     public async Task<bool> ResumeAsync()
     {
-        Guard();
         using var operation = await ClassicOperationLock.AcquireAsync(Data);
+        if (!HasRecoveryWork) return false;
+        bool xp = RecoveryTarget() == "windows-xp";
+        if (xp) XpCompatibility.Require(recovering: true); else Guard();
         var active = desktopTransactions.History(false).FirstOrDefault(receipt => receipt.Status != "RolledBack");
         if (ReadTransition() is { Phase: not "Applied" } || (active?.Status != "Applied" && HasRecoveryWork))
         {
@@ -279,7 +321,10 @@ public sealed class Classic95Setup
         var appearance=ClassicAppearance.Parse(File.ReadAllText(SafePath.Under(root,"classic-appearance.json")));
         if(ActiveTarget=="windows-xp")
         {
-            XpRuntime.Check(content);_=XpThemePack.ReadDefault(content);await switchSession(true);EnsureThemedSession();
+            XpCompatibility.Require();
+            XpRuntime.Check(content);
+            _ = XpThemePack.ReadDefault(content);
+            ClassicSession.RequireThemedXpSession();
             if(!IsUnchanged(shellTransactions,new WindowsBackend(Path.Combine(Data,"Host")),"windowsxp"))throw new IOException(UiText.Get("Classic95Setup.XPModulesChangedAfterApplyTheChanges"));
             var backendDesktop=new DesktopBackend(root,preserveStyleMetrics:true);
             foreach(var entry in receipt.Entries.Where(e=>e.Change.Kind is ChangeKind.File or ChangeKind.VisualStyle))
@@ -295,11 +340,6 @@ public sealed class Classic95Setup
         }
         if(ActiveTarget is string target && target!="windows-95")await RetroBarHost.StartAsync(root);
         return true;
-    }
-    private static void EnsureThemedSession()
-    {
-        if(new ClassicSession(ClassicSession.ActiveSession).Inspect().Value!.Contains("(D;;LC;;;IU)",StringComparison.Ordinal))
-            throw new IOException(UiText.Get("Classic95Setup.ThemeSectionAccessIsStillRestrictedRestoreThe"));
     }
     private static string ShellPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Open-Shell","StartMenu.exe");
     private static bool IsMenuRunning()

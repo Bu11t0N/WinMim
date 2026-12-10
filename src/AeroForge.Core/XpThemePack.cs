@@ -1,10 +1,11 @@
 using System.Buffers.Binary;
+using System.IO.Compression;
 using System.Runtime.Versioning;
 
 namespace AeroForge.Core;
 
 // Only metadata is distributed. The style and Microsoft resources stay in a
-// private pack; nothing is loaded as executable code by the preparation tool.
+// user-supplied pack; nothing is loaded as executable code by WinMim.
 public sealed class XpPackManifest
 {
     public int SchemaVersion { get; set; } = 1;
@@ -28,21 +29,246 @@ public sealed class XpThemePack
     public const string PrivateAssets = @"C:\AeroForgeLab\PrivateAssets\WindowsXP";
     public static string UserAssets => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinMim", "Packs", "WindowsXP");
+    private static string Selection => Path.Combine(UserAssets, "selected-pack.json");
+
+    private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".msstyles", ".dll", ".mui", ".skin", ".ico", ".cur", ".ani", ".wav", ".jpg", ".jpeg", ".png", ".bmp", ".json"
+    };
+
+    private static readonly string[] KnownIconRoles =
+    [
+        "computer", "documents", "network", "recycle-empty", "recycle-full",
+        "programs", "settings", "search", "help", "run", "shutdown", "start",
+        "printers", "folder-closed", "folder-open", "drive-removable", "drive-fixed",
+        "drive-network", "drive-disconnected", "drive-cd", "drive-floppy", "notepad"
+    ];
+
+    public static void SelectLocalManifest(string path)
+    {
+        string manifest = Path.GetFullPath(path);
+        _ = ReadPersonalManifest(manifest);
+        JsonFile.Write(Selection, manifest);
+    }
+
+    public static XpThemePack ReadPersonalManifest(string path)
+    {
+        var file = new FileInfo(path);
+        if (!file.Exists)
+            throw new FileNotFoundException(UiText.Get("XpThemePack.InvalidPersonalXPPackManifest"), path);
+        if (file.Length > 512 * 1024)
+            throw new InvalidDataException(UiText.Get("XpThemePack.InvalidPersonalXPPackManifest"));
+        return Read(JsonFile.Read<XpPackManifest>(file.FullName), file.DirectoryName!);
+    }
 
     public static XpThemePack ReadDefault(string content)
     {
+        if (File.Exists(Selection)) return ReadPersonalManifest(JsonFile.Read<string>(Selection));
+        string userManifest = Path.Combine(UserAssets, "manifest.json");
+        if (File.Exists(userManifest)) return ReadPersonalManifest(userManifest);
         string directory = UserAssets;
-        if (!Directory.Exists(directory) && Environment.MachineName == "AEROFORGE-LAB" && Directory.Exists(PrivateAssets))
+        if (!Directory.Exists(directory) && Directory.Exists(PrivateAssets))
+        {
+            string privateManifest = Path.Combine(PrivateAssets, "manifest.json");
+            if (File.Exists(privateManifest)) return ReadPersonalManifest(privateManifest);
             directory = PrivateAssets;
+        }
         if (!Directory.Exists(directory))
             throw new DirectoryNotFoundException(UiText.Get("XpThemePack.APersonalLunaBluePackIsRequired"));
         return Read(content, directory);
     }
 
+    public static XpThemePack? TryReadDefault(string content)
+    {
+        try { return ReadDefault(content); }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// Safely imports a user-supplied XP pack ZIP (either with manifest.json or a raw Luna archive)
+    /// into a new unique immutable directory (preserving any previously imported packs and active styles),
+    /// validates all resources, and updates the selected pack pointer only after full verification.
+    /// </summary>
+    public static XpThemePack ImportZip(string zipPath, string? colorOverride = null, string? destinationRoot = null, string? selectionPath = null)
+    {
+        string fullZip = Path.GetFullPath(zipPath);
+        if (!File.Exists(fullZip)) throw new FileNotFoundException("XP ZIP archive not found.", fullZip);
+        if (new FileInfo(fullZip).Length > 256L * 1024 * 1024)
+            throw new InvalidDataException(UiText.Get("XpThemePack.TheXPPackIsTooLarge"));
+
+        string container = Path.GetFullPath(destinationRoot ?? Path.Combine(UserAssets, "Imported"));
+        string? targetSelection = selectionPath is not null ? Path.GetFullPath(selectionPath)
+            : destinationRoot is null ? Selection : null;
+        Directory.CreateDirectory(container);
+        string staging = Path.Combine(container, ".xp-import-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(staging);
+        try
+        {
+            long total = 0;
+            int fileCount = 0;
+            using (var zip = ZipFile.OpenRead(fullZip))
+            {
+                if (zip.Entries.Count is < 1 or > 512)
+                    throw new InvalidDataException(UiText.Get("XpThemePack.InvalidPersonalXPPackManifest"));
+                foreach (var entry in zip.Entries)
+                {
+                    if (entry.FullName.EndsWith('/') || entry.FullName.EndsWith('\\')) continue;
+                    if (((entry.ExternalAttributes >> 16) & 0xF000) == 0xA000)
+                        throw new InvalidDataException(UiText.Get("XpThemePack.TheXPResourceTypeIsUnsupported") + entry.FullName);
+                    string normalized = entry.FullName.Replace('\\', '/').TrimStart('/');
+                    string extension = Path.GetExtension(normalized).ToLowerInvariant();
+                    if (!SupportedExtensions.Contains(extension)) continue;
+                    if (entry.Length is < 1 or > 64L * 1024 * 1024 || total + entry.Length > 256L * 1024 * 1024 || ++fileCount > 256)
+                        throw new InvalidDataException(UiText.Get("XpThemePack.TheXPPackIsTooLarge"));
+                    string target = SafePath.Under(staging, normalized);
+                    Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                    using var reader = entry.Open();
+                    using var writer = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                    byte[] buffer = new byte[65536];
+                    long copied = 0;
+                    int read;
+                    while ((read = reader.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        copied += read;
+                        if (copied > entry.Length)
+                            throw new InvalidDataException(UiText.Get("XpThemePack.TheXPPackIsTooLarge"));
+                        writer.Write(buffer, 0, read);
+                    }
+                    total += copied;
+                }
+            }
+
+            string effectiveRoot = UnwrapSingleRoot(staging);
+            string manifestPath = Path.Combine(effectiveRoot, "manifest.json");
+            XpPackManifest manifest;
+            if (File.Exists(manifestPath))
+            {
+                manifest = JsonFile.Read<XpPackManifest>(manifestPath);
+                if (!string.IsNullOrWhiteSpace(colorOverride))
+                {
+                    manifest.Color = colorOverride;
+                    JsonFile.Write(manifestPath, manifest);
+                }
+            }
+            else
+            {
+                manifest = BuildManifestFromDirectory(effectiveRoot, Path.GetFileName(fullZip), colorOverride);
+                JsonFile.Write(manifestPath, manifest);
+            }
+
+            // Validate before moving into its durable unique directory.
+            _ = Read(manifest, effectiveRoot);
+
+            string shortHash = Hashing.File(fullZip)[..12];
+            string finalDir = Path.Combine(container, $"pack-{shortHash}-{Guid.NewGuid().ToString("N")[..8]}");
+            Directory.Move(effectiveRoot, finalDir);
+            string finalManifest = Path.Combine(finalDir, "manifest.json");
+            var pack = ReadPersonalManifest(finalManifest);
+            if (targetSelection is not null) JsonFile.Write(targetSelection, finalManifest);
+            return pack;
+        }
+        finally
+        {
+            if (Directory.Exists(staging))
+                try { Directory.Delete(staging, recursive: true); } catch { }
+        }
+    }
+
+    private static string UnwrapSingleRoot(string root)
+    {
+        string current = root;
+        while (true)
+        {
+            var files = Directory.GetFiles(current);
+            var dirs = Directory.GetDirectories(current);
+            if (files.Length == 0 && dirs.Length == 1) current = dirs[0];
+            else return current;
+        }
+    }
+
+    public static XpPackManifest BuildManifestFromDirectory(string directory, string sourceLabel, string? colorOverride = null)
+    {
+        string root = Path.GetFullPath(directory);
+        var manifest = new XpPackManifest
+        {
+            SchemaVersion = 1,
+            Build = 0,
+            Source = "User-imported XP pack: " + sourceLabel,
+            License = "User-supplied personal Windows XP theme resources; not redistributed by WinMim.",
+            Color = string.IsNullOrWhiteSpace(colorOverride) ? "NormalColor" : colorOverride,
+            Size = "NormalSize"
+        };
+
+        var relativeFiles = Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
+            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .Where(name => !name.Equals("manifest.json", StringComparison.OrdinalIgnoreCase))
+            .Where(name => SupportedExtensions.Contains(Path.GetExtension(name)))
+            .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var styles = new List<string>();
+        var images = new List<string>();
+        foreach (string rel in relativeFiles)
+        {
+            string full = SafePath.Under(root, rel);
+            byte[] bytes = File.ReadAllBytes(full);
+            string ext = Path.GetExtension(rel).ToLowerInvariant();
+            if (ext == ".json" && !rel.Equals("Resources/manifest.json", StringComparison.OrdinalIgnoreCase)) continue;
+            manifest.Files.Add(new(rel, Hashing.Bytes(bytes)));
+            if (ext == ".msstyles") styles.Add(rel);
+            else if (ext == ".skin" && manifest.MenuSkin is null) manifest.MenuSkin = rel;
+            else if (ext is ".jpg" or ".jpeg" or ".png" or ".bmp") images.Add(rel);
+            else if (ext == ".ico")
+            {
+                string stem = Path.GetFileNameWithoutExtension(rel).ToLowerInvariant();
+                if (KnownIconRoles.Contains(stem) && !manifest.Icons.ContainsKey(stem))
+                    manifest.Icons[stem] = rel;
+            }
+            else if (ext == ".cur")
+            {
+                string stem = Path.GetFileNameWithoutExtension(rel);
+                string? match = XpDesktopResources.CursorNames.FirstOrDefault(c => c.Equals(stem, StringComparison.OrdinalIgnoreCase));
+                if (match is not null && !manifest.Cursors.ContainsKey(match))
+                    manifest.Cursors[match] = rel;
+            }
+        }
+
+        manifest.Style = styles.FirstOrDefault(s => s.Contains("luna", StringComparison.OrdinalIgnoreCase))
+            ?? styles.FirstOrDefault()
+            ?? throw new InvalidDataException(UiText.Get("XpThemePack.IncompleteXPVisualStyle"));
+
+        manifest.Wallpaper = images.FirstOrDefault(i => Path.GetFileNameWithoutExtension(i).Contains("bliss", StringComparison.OrdinalIgnoreCase))
+            ?? images.OrderByDescending(i => new FileInfo(SafePath.Under(root, i)).Length).FirstOrDefault();
+
+        return manifest;
+    }
+
     public XpPackManifest Manifest { get; }
     private readonly Dictionary<string,byte[]> files;
     private readonly string directory;
+    public string DirectoryPath => directory;
     public string? IconPackDirectory=>files.ContainsKey("Resources/manifest.json")?SafePath.Under(directory,"Resources"):null;
+
+    public string RetroBarTheme => Manifest.Color.ToLowerInvariant() switch
+    {
+        "homestead" => "Windows XP Olive Green",
+        "metallic" => "Windows XP Silver",
+        _ => "Windows XP Blue"
+    };
+
+    public string OpenShellVariation => Manifest.Color.ToLowerInvariant() switch
+    {
+        "homestead" => "Olive Green",
+        "metallic" => "Silver",
+        _ => ""
+    };
+
+    public string Summary =>
+        $"{Path.GetFileName(Manifest.Style)} ({Manifest.Color}) · " +
+        $"icons: {Manifest.Icons.Count}, cursors: {Manifest.Cursors.Count}, sounds: {Manifest.Sounds.Count}" +
+        (Manifest.Wallpaper is not null ? $", wallpaper: {Path.GetFileName(Manifest.Wallpaper)}" : "") +
+        (Manifest.MenuSkin is not null ? $", menu skin: {Path.GetFileName(Manifest.MenuSkin)}" : "");
+
     private XpThemePack(XpPackManifest manifest,Dictionary<string,byte[]> files,string directory)
     { Manifest=manifest;this.files=files;this.directory=directory; }
     public static XpThemePack Read(string content,string directory)
@@ -53,7 +279,8 @@ public sealed class XpThemePack
     }
     public static XpThemePack Read(XpPackManifest manifest,string directory)
     {
-        if(manifest.SchemaVersion!=1||manifest.Build!=19044||manifest.Files.Count is <1 or >256
+        bool validBuild = manifest.Build == 0 || (manifest.Build is >= 19041 and <= 19045);
+        if(manifest.SchemaVersion!=1||!validBuild||manifest.Files.Count is <1 or >256
             ||manifest.Files.Select(f=>f.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=manifest.Files.Count
             ||string.IsNullOrWhiteSpace(manifest.Source)||string.IsNullOrWhiteSpace(manifest.License))
             throw new InvalidDataException(UiText.Get("XpThemePack.InvalidPersonalXPPackManifest"));
@@ -76,16 +303,16 @@ public sealed class XpThemePack
             }
             else if(extension==".wav" && (bytes.Length<12||!bytes.AsSpan(0,4).SequenceEqual("RIFF"u8)||!bytes.AsSpan(8,4).SequenceEqual("WAVE"u8)||BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4))!=bytes.Length-8))
                 throw new InvalidDataException(UiText.Get("XpThemePack.InvalidXPWAVFile"));
-            else if(extension==".json" && file.Name=="Resources/manifest.json")using(System.Text.Json.JsonDocument.Parse(bytes)){}
-            else if(extension is not (".jpg" or ".png" or ".bmp" or ".cur" or ".ani" or ".wav"))
+            else if(extension==".json" && file.Name.Equals("Resources/manifest.json",StringComparison.OrdinalIgnoreCase))using(System.Text.Json.JsonDocument.Parse(bytes)){}
+            else if(extension is not (".jpg" or ".jpeg" or ".png" or ".bmp" or ".cur" or ".ani" or ".wav"))
                 throw new InvalidDataException(UiText.Get("XpThemePack.TheXPResourceTypeIsUnsupported")+file.Name);
             files.Add(file.Name,bytes);
         }
         if(!manifest.Style.EndsWith(".msstyles",StringComparison.OrdinalIgnoreCase)||!files.ContainsKey(manifest.Style)
             ||manifest.Wallpaper!=null&&!files.ContainsKey(manifest.Wallpaper)||manifest.MenuSkin!=null&&(!manifest.MenuSkin.EndsWith(".skin",StringComparison.OrdinalIgnoreCase)||!files.ContainsKey(manifest.MenuSkin)))throw new InvalidDataException(UiText.Get("XpThemePack.IncompleteXPVisualStyle"));
-        foreach(string role in new[]{"computer","documents","network","recycle-empty","recycle-full","programs","settings","search","help","run","shutdown","start","printers"})
-            if(!manifest.Icons.TryGetValue(role,out var icon)||!files.ContainsKey(icon)||!icon.EndsWith(".ico",StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(UiText.Get("XpThemePack.IncompleteXPIconSet")+role);
+        foreach(var pair in manifest.Icons)
+            if(!files.ContainsKey(pair.Value)||!pair.Value.EndsWith(".ico",StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(UiText.Get("XpThemePack.IncompleteXPIconSet")+pair.Key);
         foreach(var pair in manifest.Sounds)
             if(!XpDesktopResources.SoundEvents.Contains(pair.Key)||!files.ContainsKey(pair.Value)||!pair.Value.EndsWith(".wav",StringComparison.OrdinalIgnoreCase))throw new InvalidDataException(UiText.Get("XpThemePack.UnknownXPSound")+pair.Key);
         foreach(var pair in manifest.Cursors)
@@ -121,9 +348,10 @@ public sealed class XpThemePack
         }
     }
     // DWM and the Themes service must be able to read the style. Keep it in the
-    // verified machine-readable private pack, like the existing Seven adapter,
-    // rather than an ACL-restricted LocalAppData staging directory.
+    // verified pack directory rather than a transient staging directory.
     public VisualStyleState Style=>new(SafePath.Under(directory,Manifest.Style),Manifest.Color,Manifest.Size);
+    internal byte[] GetVerifiedFileBytes(string name)=>files[name];
+    internal bool TryGetVerifiedFileBytes(string name, out byte[] bytes)=>files.TryGetValue(name, out bytes!);
     public IEnumerable<Change> Stage()=>files.Select(f=>new Change{Kind=ChangeKind.File,Target="XP/"+f.Key,Content=f.Value,Description=UiText.Get("XpThemePack.PersonalXPResource")+f.Key});
 }
 

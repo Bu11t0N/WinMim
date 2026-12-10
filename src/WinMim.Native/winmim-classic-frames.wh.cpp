@@ -1,8 +1,8 @@
 // ==WindhawkMod==
 // @id              winmim-classic-frames
 // @name            WinMim: classic window frames
-// @description     Use native non-client frames in the Classic95 lab session.
-// @version         0.3.1
+// @description     Use native classic or themed basic non-client frames on Windows 10 x64.
+// @version         0.4.0
 // @author          WinMim contributors
 // @license         GPL-3.0
 // @include         *
@@ -12,7 +12,7 @@
 // @exclude         LogonUI.exe
 // @architecture    x86
 // @architecture    x86-64
-// @compilerOptions -ldwmapi -luxtheme
+// @compilerOptions -ldwmapi -luxtheme -ladvapi32
 // ==/WindhawkMod==
 
 #include <windows.h>
@@ -81,6 +81,8 @@ static void ApplyFrame(HWND window) {
     if((GetWindowLongPtrW(window,GWL_STYLE)&WS_CAPTION)!=WS_CAPTION)return;
     DWORD process=0,targetSession=0;GetWindowThreadProcessId(window,&process);
     if(process!=GetCurrentProcessId()||!ProcessIdToSessionId(process,&targetSession)||targetSession!=session)return;
+    // With no themed non-client renderer, disabling DWM can expose a Classic frame.
+    if(basicThemed&&(!IsThemeActive()||!(GetThemeAppProperties()&STAP_ALLOW_NONCLIENT)))return;
     BOOL enabled=FALSE;
     if(FAILED(DwmGetWindowAttribute(window,DWMWA_NCRENDERING_ENABLED,&enabled,sizeof(enabled))))return;
     if(!changed.count(window)) {
@@ -137,15 +139,26 @@ static DWORD WINAPI Watch(void*) {
     }
     changed.clear();return 0;
 }
+// Keep the native OS check aligned with AeroForge.Core.XpCompatibility (Windows 10 x64 19041-19045).
+static bool SupportsWin10Frames() {
+    SYSTEM_INFO system{};
+    GetNativeSystemInfo(&system);
+    if(system.wProcessorArchitecture!=PROCESSOR_ARCHITECTURE_AMD64 || session!=WTSGetActiveConsoleSessionId())return false;
+    using GetVersion = LONG (WINAPI*)(OSVERSIONINFOW*);
+    auto getVersion=reinterpret_cast<GetVersion>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"),"RtlGetVersion"));
+    OSVERSIONINFOW version{};
+    version.dwOSVersionInfoSize=sizeof(version);
+    return getVersion && getVersion(&version)==0 && version.dwBuildNumber>=19041 && version.dwBuildNumber<=19045;
+}
+
 BOOL Wh_ModInit() {
-    Wh_Log(L"Starting the lab classic-frame observer");
-    WCHAR computer[MAX_COMPUTERNAME_LENGTH+1];DWORD size=ARRAYSIZE(computer);
-    if(!GetComputerNameW(computer,&size)||_wcsicmp(computer,L"AEROFORGE-LAB")!=0)return FALSE;
     if(!ProcessIdToSessionId(GetCurrentProcessId(),&session)||session==0)return FALSE;
+    basicThemed=Wh_GetIntSetting(L"basicThemed")!=0;
+    if(!SupportsWin10Frames())return FALSE;
+    Wh_Log(L"Starting the WinMim frame observer");
     const WCHAR* command=GetCommandLineW();
     if(wcsstr(command,L" --type=renderer")||wcsstr(command,L" --type=gpu-process")||wcsstr(command,L" --type=utility"))return FALSE;
     originalThemeFlags=GetThemeAppProperties();
-    basicThemed=Wh_GetIntSetting(L"basicThemed")!=0;
     WCHAR image[MAX_PATH];DWORD length=GetModuleFileNameW(nullptr,image,ARRAYSIZE(image));
     const WCHAR* file=length?wcsrchr(image,L'\\'):nullptr;
     explorerBasic=basicThemed&&file&&_wcsicmp(file+1,L"explorer.exe")==0;

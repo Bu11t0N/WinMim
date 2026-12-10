@@ -152,7 +152,8 @@ public sealed class NativeMainForm : F.Form
                     UiText.Get("ResourceImport.Action"), F.MessageBoxButtons.OK, F.MessageBoxIcon.Information);
             });
         };
-        options.Controls.AddRange([restart, sevenTools, sevenComponents, retroFiles, xpHelp, importResources]);
+        var selectXpPack = Button(UiText.Get("Xp.SelectPack"));
+        options.Controls.AddRange([restart, sevenTools, sevenComponents, retroFiles, xpHelp, selectXpPack, importResources]);
         layout.Controls.Add(options, 0, 3);
 
         foreach (var target in AppearanceCatalog.Targets)
@@ -168,12 +169,14 @@ public sealed class NativeMainForm : F.Form
             check.Enabled = target?.Available == true;
             options.Visible = target?.Mode == AppearanceMode.Seven || target?.Id == "windows-xp";
             restart.Visible = sevenTools.Visible = sevenComponents.Visible = target?.Mode == AppearanceMode.Seven;
-            retroFiles.Visible = xpHelp.Visible = importResources.Visible = target?.Id == "windows-xp";
+            retroFiles.Visible = xpHelp.Visible = selectXpPack.Visible = importResources.Visible = target?.Id == "windows-xp";
+            selectXpPack.Enabled = false;
             targetDetail.Text = target == null ? NoSelection : UiText.Format("NativeMainForm.0CheckingRequirements", target.Name);
             string recovery = "";
             try
             {
                 var mode = RecoveryMode();
+                selectXpPack.Enabled = mode == AppearanceMode.Unavailable;
                 restoreTheme.Enabled = mode != AppearanceMode.Unavailable;
                 if (restoreTheme.Enabled)
                     recovery = UiText.Get("NativeMainForm.ThePreviousAppearanceCanBeRestored") + Environment.NewLine;
@@ -204,13 +207,19 @@ public sealed class NativeMainForm : F.Form
             }
             catch (Exception error) { requirements = error.Message; }
             if (IsDisposed || version != checkVersion) return;
-            string preparation = ThemePreparation.DisabledReason();
+            string preparation = ThemePreparation.DisabledReason(target.Id);
             string components = UiText.Get("NativeMainForm.Components") + string.Join(", ", ThemePreparation.Components(target)) + ".";
             targetDetail.Text = recovery + target.Name + Environment.NewLine
                 + (ready ? UiText.Get("NativeMainForm.RequirementsMetTheAppearanceIsReadyTo") : requirements)
                 + Environment.NewLine + components;
             if (target.Id == "windows-xp")
-                targetDetail.AppendText(Environment.NewLine + UiText.Get("Xp.SourcePending"));
+            {
+                var pack = XpThemePack.TryReadDefault(MainWindow.FindContent());
+                if (pack is not null)
+                    targetDetail.AppendText(Environment.NewLine + UiText.Format("Xp.PackLoaded", pack.Summary));
+                else
+                    targetDetail.AppendText(Environment.NewLine + UiText.Get("Xp.SourcePending"));
+            }
             else if (ready && target.Mode == AppearanceMode.Classic)
                 targetDetail.AppendText(Environment.NewLine + UiText.Get("NativeMainForm.ClassicApplyApproval"));
             applyTheme.Enabled = ready;
@@ -219,6 +228,20 @@ public sealed class NativeMainForm : F.Form
 
         targets.SelectedIndexChanged += async (_, _) => await RefreshTargetAsync();
         check.Click += async (_, _) => await RefreshTargetAsync();
+        selectXpPack.Click += async (_, _) =>
+        {
+            using var picker = new F.OpenFileDialog { Filter = "XP pack (*.zip; manifest.json)|*.zip;manifest.json;*.json",
+                Title = UiText.Get("Xp.SelectPack"), CheckFileExists = true };
+            if (picker.ShowDialog(this) != F.DialogResult.OK) return;
+            await Run(async (token, _) => await Task.Run(() =>
+            {
+                if (picker.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    XpThemePack.ImportZip(picker.FileName);
+                else
+                    XpThemePack.SelectLocalManifest(picker.FileName);
+            }, token));
+            await RefreshTargetAsync();
+        };
         prepare.Click += async (_, _) =>
         {
             if (SelectedTarget() is not { Available: true } target) return;
@@ -359,14 +382,14 @@ public sealed class NativeMainForm : F.Form
         foreach(var component in PrivateExtras.Components)
         {
             var line=Flow();var label=Label("");var install=Button(UiText.Get("NativeMainForm.Install"));var remove=Button(UiText.Get("NativeMainForm.Uninstall"));
-            void Refresh(){bool installed=PrivateExtras.IsInstalled(component.Id),owned=PrivateExtras.IsOwned(component.Id);label.Text=component.Name+" — "+(installed?owned?UiText.Get("NativeMainForm.InstalledByWinMim"):UiText.Get("NativeMainForm.InstalledSeparately"):UiText.Get("NativeMainForm.Missing"));install.Enabled=Environment.MachineName=="AEROFORGE-LAB"&&!installed&&PrivateExtras.InstallerAvailable(component.Id);remove.Enabled=Environment.MachineName=="AEROFORGE-LAB"&&installed&&owned;}
+            void Refresh(){bool installed=PrivateExtras.IsInstalled(component.Id),owned=PrivateExtras.IsOwned(component.Id);label.Text=component.Name+" — "+(installed?owned?UiText.Get("NativeMainForm.InstalledByWinMim"):UiText.Get("NativeMainForm.InstalledSeparately"):UiText.Get("NativeMainForm.Missing"));install.Enabled=!installed&&PrivateExtras.InstallerAvailable(component.Id);remove.Enabled=installed&&owned;}
             Refresh();install.Click+=async(_,_)=>{await Run(async(_,p)=>await PrivateExtras.EnsureInstalledAsync([component.Id],p),false);Refresh();};remove.Click+=async(_,_)=>{await Run(async(_,_)=>await PrivateExtras.RemoveElevatedAsync(component.Id),false);Refresh();};
             line.Controls.Add(label);line.Controls.Add(install);line.Controls.Add(remove);stack.Controls.Add(line);
         }
         var sounds=Flow();sounds.Controls.Add(Label(UiText.Get("NativeMainForm.Windows7SoundsLab")));
         var soundApply=Button(UiText.Get("NativeMainForm.ApplySounds"));var soundRestore=Button(UiText.Get("NativeMainForm.RestoreSounds"));
-        soundApply.Enabled=Environment.MachineName=="AEROFORGE-LAB" && Directory.Exists(SevenSounds.PrivateAssets);
-        soundRestore.Enabled=Environment.MachineName=="AEROFORGE-LAB";
+        soundApply.Enabled=Directory.Exists(SevenSounds.PrivateAssets);
+        soundRestore.Enabled=true;
         soundApply.Click+=async(_,_)=>await Run(async(token,p)=>{var result=await Task.Run(()=>new SevenSoundsController().Apply(p,token));status.Text=UiText.Get("NativeMainForm.Windows7Sounds")+result.Status;});
         soundRestore.Click+=async(_,_)=>await Run(async(_,p)=>{var result=await Task.Run(()=>new SevenSoundsController().Restore(p));status.Text=UiText.Get("NativeMainForm.SoundRecovery")+result.Status;});
         sounds.Controls.Add(soundApply);sounds.Controls.Add(soundRestore);stack.Controls.Add(sounds);

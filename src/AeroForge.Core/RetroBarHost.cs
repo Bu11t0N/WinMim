@@ -13,10 +13,10 @@ public sealed class RetroBarSettingsBackend(string path):IChangeBackend
     private JsonObject Load()=>File.Exists(path)?JsonNode.Parse(File.ReadAllText(path)) as JsonObject??throw new InvalidDataException("Invalid RetroBar settings"):new();
     public ValueState Read(Change c){Validate(c);var json=Load();return json.ContainsKey(c.Target)?new(){Exists=true,Kind="File",Bytes=JsonSerializer.SerializeToUtf8Bytes(json[c.Target])}:new();}
     public void Write(Change c,ValueState state){Validate(c);var json=Load();if(state.Exists){if(state.Kind!="File")throw new InvalidDataException("Invalid JSON snapshot");json[c.Target]=JsonNode.Parse(state.Bytes!);}else json.Remove(c.Target);if(json.Count==0){if(File.Exists(path))File.Delete(path);}else JsonFile.Write(path,json);}
-    public static Plan Plan(ClassicTheme theme,string quickLaunch)
+    public static Plan Plan(ClassicTheme theme,string quickLaunch,string? taskbarThemeOverride=null)
     {
         var p=new Plan{ProfileId="retrobar-settings",ProfileName="Параметры классической панели",Exclusive=true};
-        var values=new Dictionary<string,object>{{"Theme",theme.Taskbar},{"ShowQuickLaunch",theme.QuickLaunch},{"QuickLaunchPath",quickLaunch},{"ShowInputLanguage",true},{"CollapseNotifyIcons",theme.Xp},{"CheckForUpdates",false},{"ShowDesktopButton",false},{"TaskbarScale",1},{"ShowMultiMon",false},{"AutoHide",false}};
+        var values=new Dictionary<string,object>{{"Theme",taskbarThemeOverride??theme.Taskbar},{"ShowQuickLaunch",theme.QuickLaunch},{"QuickLaunchPath",quickLaunch},{"ShowInputLanguage",true},{"CollapseNotifyIcons",theme.Xp},{"CheckForUpdates",false},{"ShowDesktopButton",false},{"TaskbarScale",1},{"ShowMultiMon",false},{"AutoHide",false}};
         foreach(var (key,value) in values)p.Changes.Add(new(){Kind=ChangeKind.File,Target=key,Content=JsonSerializer.SerializeToUtf8Bytes(value),Description="RetroBar: "+key});return p;
     }
 }

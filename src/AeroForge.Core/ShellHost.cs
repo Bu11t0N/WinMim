@@ -129,7 +129,17 @@ public sealed class ShellHost(string hostRoot, Catalog catalog)
         new WindowsBackend(root).CleanupRetiredModules();
     }
     public Task StopDesktopAsync()=>WithDesktopStoppedAsync(StopAsync);
-    public async Task WithDesktopStoppedAsync(Func<Task> action, Func<Task>? afterTransition = null)
+    public Task WithDesktopStoppedAsync(Func<Task> action, Func<Task>? afterTransition = null)
+    {
+        DesktopController.EnsureLab();
+        return RunWithExplorerStoppedAsync(action, afterTransition);
+    }
+    internal Task WithXpDesktopStoppedAsync(Func<Task> action, Func<Task>? afterTransition = null, bool recovering = false)
+    {
+        XpCompatibility.Require(recovering);
+        return RunWithExplorerStoppedAsync(action, afterTransition);
+    }
+    private static async Task RunWithExplorerStoppedAsync(Func<Task> action, Func<Task>? afterTransition)
     {
         // Some upstream Explorer modules leave a window subclass behind when
         // unloaded (notably Aero Tray's Customize link). End the owned lab
@@ -137,21 +147,20 @@ public sealed class ShellHost(string hostRoot, Catalog catalog)
         // auto-restart from racing unload AND visual-style rollback, then
         // bring the desktop back at its final state. This is a transition,
         // not a persistent process/window polling service.
-        DesktopController.EnsureLab();
         using var finished = new CancellationTokenSource();
         Task monitor = Task.CompletedTask;
         try
         {
             try
             {
-                DesktopController.StopExplorer();
+                DesktopController.StopOwnedExplorer();
                 monitor = Task.Run(async () =>
                 {
                     while (true)
                     {
                         await Task.Delay(100, finished.Token);
                         finished.Token.ThrowIfCancellationRequested();
-                        DesktopController.StopExplorer();
+                        DesktopController.StopOwnedExplorer();
                     }
                 });
                 await action();

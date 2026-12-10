@@ -56,7 +56,8 @@ public sealed class SevenSetup
 
         // Preserve the per-user journals if the system settings still need restoration.
         var machine = new MachineSeven();
-        if (machine.HasRecoveryWork) await machine.RestoreElevatedAsync();
+        if (machine.HasRecoveryWorkFor(MachineSeven.DefaultProfileId))
+            await machine.RestoreElevatedAsync(MachineSeven.DefaultProfileId);
 
         await host.WithDesktopStoppedAsync(async () =>
         {

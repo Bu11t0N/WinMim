@@ -22,8 +22,6 @@ public sealed class DesktopController
             throw new InvalidOperationException(UiText.Format("DesktopController.TheLabRequiresWindows10X64Build", info.Architecture, info.Build, info.Revision));
         if (info.IsAdministrator)
             throw new InvalidOperationException(UiText.Get("DesktopController.RunWinMimInAStandardSessionWithout"));
-        if (Environment.MachineName!="AEROFORGE-LAB")
-            throw new InvalidOperationException(UiText.Get("DesktopController.ApplyAndRestoreRequireAPreparedLab"));
     }
     public static string? FindHelper() => new[]
     {
@@ -101,6 +99,10 @@ public sealed class DesktopController
     internal static void StopExplorer()
     {
         EnsureLab();
+        StopOwnedExplorer();
+    }
+    internal static void StopOwnedExplorer()
+    {
         int session=Process.GetCurrentProcess().SessionId;
         string executable=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
         foreach(var process in Process.GetProcessesByName("explorer"))

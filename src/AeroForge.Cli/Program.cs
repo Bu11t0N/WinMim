@@ -30,6 +30,22 @@ try
         }
         return 0;
     }
+    if (command == "xp-import")
+    {
+        string zip = Get("--zip");
+        if (string.IsNullOrWhiteSpace(zip))
+            throw new ArgumentException("Specify the XP pack archive with --zip FILE.");
+        string? color = args.Contains("--color") ? Get("--color") : null;
+        var imported = XpThemePack.ImportZip(zip, colorOverride: color);
+        Console.WriteLine(JsonSerializer.Serialize(new { directory = imported.DirectoryPath, summary = imported.Summary, manifest = imported.Manifest }, JsonFile.Options));
+        return 0;
+    }
+    if (command == "xp-pack-info")
+    {
+        var pack = XpThemePack.ReadDefault(content);
+        Console.WriteLine(JsonSerializer.Serialize(new { directory = pack.DirectoryPath, summary = pack.Summary, retroBarTheme = pack.RetroBarTheme, manifest = pack.Manifest }, JsonFile.Options));
+        return 0;
+    }
     if (command == "prepare-theme")
     {
         if (!args.Contains("--accept-experimental"))
@@ -97,8 +113,13 @@ try
     if(command is "machine-seven-apply" or "machine-seven-restore")
     {
         if(!args.Contains("--accept-experimental"))throw new InvalidOperationException(command+" requires --accept-experimental");
-        var machine=new MachineSeven();var receipt=command=="machine-seven-apply"?machine.Apply():machine.Restore();
-        Console.WriteLine(JsonSerializer.Serialize(receipt,JsonFile.Options));return receipt.Status is "Applied" or "RolledBack"?0:3;
+        string? profileId = args.Contains("--profile") ? Get("--profile") : null;
+        var machine=new MachineSeven();
+        var receipt=command=="machine-seven-apply"
+            ? machine.Apply(profileId ?? MachineSeven.DefaultProfileId)
+            : machine.Restore(profileId);
+        Console.WriteLine(JsonSerializer.Serialize(receipt,JsonFile.Options));
+        return receipt==null || receipt.Status is "Applied" or "RolledBack" ? 0 : 3;
     }
     if(command=="taskbar-get")
     {Console.WriteLine(JsonSerializer.Serialize(new DesktopController().TaskbarSettings(),JsonFile.Options));return 0;}
@@ -120,6 +141,7 @@ try
             "desktop-apply requires --accept-experimental. Options: --desktop-root DIR --desktop-state DIR --assets DIR --style FILE --wallpaper FILE --button FILE.\n" +
             "desktop-refresh closes Explorer folder windows. Desktop changes are restricted to AEROFORGE-LAB.");
         Console.WriteLine("Sound lab: sounds-apply / sounds-restore --accept-experimental; sounds-history");
+        Console.WriteLine("XP packs: xp-import --zip FILE [--color NormalColor|Homestead|Metallic]; xp-pack-info");
         Console.WriteLine("Preparation: prepare-theme --target ID --accept-experimental");
         Console.WriteLine("Authorized resource ZIPs: prepare-resource --package FILE [--archive FILE]; clear-resource-cache --package FILE");
         Console.WriteLine("Descriptor fields: id, version, source (local:LABEL or the approved GitHub release ZIP URL), sha256, approved.");

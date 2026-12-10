@@ -50,10 +50,21 @@ public sealed class ClassicSession
     }
     private void Guard(bool elevated)
     {
-        if(Environment.MachineName!="AEROFORGE-LAB" || WindowsBackend.Inspect() is not {Build:19044,Architecture:"X64"} info || elevated&&!info.IsAdministrator || session!=ActiveSession || session<1)
+        if(WindowsBackend.Inspect() is not {KnownBase:true} info || elevated&&!info.IsAdministrator || session!=ActiveSession || session<1)
             throw new InvalidOperationException(UiText.Get("ClassicSession.ClassicRenderingCanBeToggledInThe"));
     }
     public ValueState Inspect(){Guard(false);return backend.Read(backend.Change);}
+    internal static void RequireThemedXpSession()
+    {
+        XpCompatibility.Require();
+        var current = new SectionBackend(ActiveSession);
+        var descriptor = new RawSecurityDescriptor(current.Read(current.Change).Value!);
+        var interactive = new SecurityIdentifier(WellKnownSidType.InteractiveSid, null);
+        if (descriptor.DiscretionaryAcl?.Cast<GenericAce>().OfType<CommonAce>().Any(
+            ace => ace.AceQualifier == AceQualifier.AccessDenied && (ace.AccessMask & 4) != 0 &&
+                ace.SecurityIdentifier.Equals(interactive)) == true)
+            throw new IOException(UiText.Get("Classic95Setup.ThemeSectionAccessIsStillRestrictedRestoreThe"));
+    }
     public static string LockReadAccess(string original)
     {
         var descriptor=new RawSecurityDescriptor(original);

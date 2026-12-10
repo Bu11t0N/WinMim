@@ -8,6 +8,7 @@ namespace AeroForge.Core;
 public static class DesktopRegistryPolicy
 {
     public const string Shell = @"HKCU\Software\OpenShell\StartMenu\Settings";
+    public const string Explorer = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer";
     public const string Advanced = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
     public const string Dwm = @"HKCU\Software\Microsoft\Windows\DWM";
     public const string Libraries = @"HKCU\Software\Classes\CLSID\{031E4825-7B94-4DC3-B131-E946B44C8DD5}";
@@ -20,16 +21,17 @@ public static class DesktopRegistryPolicy
     {
         [Shell] = Names("MenuStyle EnableStartButton MouseClick WinKey CustomTaskbar TaskbarLook TaskbarOpacity TaskbarColor TaskbarTextColor TaskbarTileH TaskbarTileV SkipMetro ShowNextToTaskbar SkinW7 TaskbarTexture TaskbarBordersV StartButtonType StartButtonPath StartButtonSize ProgramsWidth MinMainHeight GlassOverride EnableGlass GlassColor GlassOpacity StartScreenShortcut PinnedPrograms PinnedItemsPath MenuItems7 RecentMetroApps"),
         [@"HKCU\Software\OpenShell\StartMenu"] = Names("ShowedStyle2"),
-        [Advanced] = Names("TaskbarSmallIcons ShowTaskViewButton TaskbarGlomLevel MMTaskbarGlomLevel ShowStatusBar TaskbarSizeMove DisablePreviewDesktop"),
+        [Explorer] = Names("AltTabSettings"),
+        [Advanced] = Names("TaskbarSmallIcons ShowTaskViewButton TaskbarGlomLevel MMTaskbarGlomLevel ShowStatusBar TaskbarSizeMove DisablePreviewDesktop NavPaneExpandToCurrentFolder"),
         [Libraries] = Names("System.IsPinnedToNameSpaceTree SortOrderIndex"),
         [FavoritesNamespace] = new(StringComparer.OrdinalIgnoreCase){""},
-        [HiddenDesktopIcons] = Names("{323CA680-C24D-4099-B94D-446DD2D7249E}"),
+        [HiddenDesktopIcons] = Names("{323CA680-C24D-4099-B94D-446DD2D7249E} {20D04FE0-3AEA-1069-A2D8-08002B30309D} {59031A47-3F72-44A7-89C5-5595FE6B30EE} {F02C1A0D-BE21-4350-88B0-7367FC96EF3C}"),
         [Computer] = Names("LocalizedString"),
         [Favorites] = Names("System.IsPinnedToNameSpaceTree SortOrderIndex"),
         [QuickAccess] = Names("System.IsPinnedToNameSpaceTree"),
         [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Search"] = Names("SearchboxTaskbarMode"),
         [Advanced + @"\People"] = Names("PeopleBand"),
-        [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"] = Names("EnableTransparency AppsUseLightTheme"),
+        [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"] = Names("EnableTransparency AppsUseLightTheme SystemUsesLightTheme"),
         [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"] = Names("AeroForge"),
         [Dwm] = Names("GlassType CaptionButtons RoundRectRadius TextGlowMode BlurDeviation ColorizationColorBalanceOverride ColorizationAfterglowBalanceOverride ColorizationBlurBalanceOverride ColorizationOpaqueBlend ColorPrevalence EnableWindowColorization DisableModernBorders DisableGlassOnBattery ColorizationColorCaption")
     };

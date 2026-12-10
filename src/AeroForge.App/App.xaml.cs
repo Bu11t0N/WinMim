@@ -25,9 +25,10 @@ public partial class App : Application
                     string content = Path.Combine(AppContext.BaseDirectory, "content");
                     await Task.Run(async () =>
                     {
-                        if (e.Args[0] == "--restore-classic" || Classic95Setup.HasRecoveryWork)
+                        bool classicRecovery = e.Args[0] == "--restore-classic" || Classic95Setup.HasRecoveryWork;
+                        if (classicRecovery)
                             await Classic95Setup.ForRecovery(content).RestoreAsync();
-                        if (e.Args[0] == "--restore-theme")
+                        if (e.Args[0] == "--restore-theme" && new SevenSetup(content).HasRecoveryWork)
                             await new SevenSetup(content).RestoreAsync();
                     });
                     MessageBox.Show(UiText.Get("App.xaml.RecoveryCompleted"),
@@ -46,15 +47,15 @@ public partial class App : Application
             if(e.Args.FirstOrDefault()=="--resume-shell")
             {
                 ShutdownMode=ShutdownMode.OnExplicitShutdown;
-                if(Environment.MachineName!="AEROFORGE-LAB"){Shutdown(2);return;}
                 string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AeroForge");
                 try
                 {
-                    DesktopController.EnsureLab();
-                    var catalog=new ContentStore(AeroForge.App.MainWindow.FindContent()).Load();
+                    bool classicRecovery = Classic95Setup.HasRecoveryWork;
+                    if (!classicRecovery) DesktopController.EnsureLab();
+                    string content = AeroForge.App.MainWindow.FindContent();
+                    bool startEngine = !classicRecovery || await new Classic95Setup(content).ResumeAsync();
+                    var catalog=new ContentStore(content).Load();
                     var runtime=new ShellHost(Path.Combine(root,"Host"),catalog);
-                    bool startEngine = !Classic95Setup.HasRecoveryWork
-                        || await new Classic95Setup(AeroForge.App.MainWindow.FindContent()).ResumeAsync();
                     if (startEngine && File.Exists(Path.Combine(root, "Host", "active-profile.json"))) runtime.Start();
                     File.Delete(Path.Combine(root,"resume-error.txt"));
                     JsonFile.Write(Path.Combine(root,"resume-status.json"),new{requestedAt=DateTimeOffset.UtcNow,state="StartRequested",executable=runtime.Executable});

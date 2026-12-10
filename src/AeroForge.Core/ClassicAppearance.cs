@@ -19,10 +19,10 @@ public static class ClassicAppearance
         var icon=new LogFont();if(!Font(0x1F,(uint)Marshal.SizeOf<LogFont>(),ref icon,0))throw new Win32Exception();
         return new(ColorIndices.Select(GetSysColor).ToArray(),Encode(metrics),Encode(icon),Bool(0x1008),Bool(0x1022));
     }
-    public static ClassicAppearanceState Desired(ClassicAppearanceState current,string target="windows-95")
+    public static ClassicAppearanceState Desired(ClassicAppearanceState current,string target="windows-95",string? colorScheme=null)
     {
         var theme=ClassicThemes.Get(target);
-        if(theme.Xp)return XpAppearance.Desired(current,XpAppearance.SystemDpi);
+        if(theme.Xp)return XpAppearance.Desired(current,XpAppearance.SystemDpi,colorScheme??"NormalColor");
         var m=Decode<Ncm>(current.Metrics);var font=new LogFont{Height=-11,Weight=400,CharSet=1,Quality=3,Pitch=0,Face=theme.Font};
         m.Border=1;m.ScrollWidth=16;m.ScrollHeight=16;m.CaptionWidth=18;m.CaptionHeight=18;m.SmallCaptionWidth=15;m.SmallCaptionHeight=15;m.MenuWidth=18;m.MenuHeight=18;m.PaddedBorder=0;
         m.CaptionFont=font;m.CaptionFont.Weight=700;m.SmallCaptionFont=font;m.SmallCaptionFont.Weight=700;m.MenuFont=font;m.StatusFont=font;m.MessageFont=font;

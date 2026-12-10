@@ -14,66 +14,94 @@ public static class Classic95Profile
         (change.Target==ColorsKey && ClassicAppearance.ColorNames.Contains(change.ValueName)
         ||change.Target==MetricsKey && MetricNames.Contains(change.ValueName)
         ||change.Target==DesktopRegistryPolicy.Shell && ShellNames.Contains(change.ValueName)
-        ||change.Target==DesktopRegistryPolicy.Advanced && new[]{"TaskbarGlomLevel","MMTaskbarGlomLevel","TaskbarSmallIcons","ListviewShadow","LaunchTo","AlwaysShowMenus","AutoCheckSelect","ShowTaskViewButton","TaskbarSizeMove","DisablePreviewDesktop"}.Contains(change.ValueName)
+        ||change.Target==DesktopRegistryPolicy.Advanced && new[]{"TaskbarGlomLevel","MMTaskbarGlomLevel","TaskbarSmallIcons","ListviewShadow","LaunchTo","AlwaysShowMenus","AutoCheckSelect","ShowTaskViewButton","TaskbarSizeMove","DisablePreviewDesktop","NavPaneExpandToCurrentFolder"}.Contains(change.ValueName)
         ||change.Target==DesktopRegistryPolicy.Computer && change.ValueName=="LocalizedString");
     public static Plan Build(string content,string root,ClassicAppearanceState original,string? privateIcons=null,string target="windows-95",XpThemePack? xpPack=null)
     {
         var theme=ClassicThemes.Get(target);
         var xp=theme.Xp?xpPack??XpThemePack.ReadDefault(content):null;
-        var desired=ClassicAppearance.Desired(original,target);
+        var desired=ClassicAppearance.Desired(original,target,xp?.Manifest.Color);
         var plan=new Plan{ProfileId=target=="windows-95"?"desktop-windows95":"desktop-"+target,ProfileName=theme.Name+" — экспериментальный профиль",Exclusive=true};
+        bool russian = !UiText.Language.Equals("en", StringComparison.OrdinalIgnoreCase);
         if(xp!=null)
         {
             plan.Changes.AddRange(xp.Stage());
             plan.Changes.AddRange(XpDesktopResources.Build(xp.Manifest,root));
-            plan.Changes.Add(new(){Kind=ChangeKind.VisualStyle,Target="Windows.VisualStyle",ValueKind="VisualStyle",Value=xp.Style.Encode(),Description="Визуальный стиль Luna Blue (личный пакет)"});
+            plan.Changes.Add(new(){Kind=ChangeKind.VisualStyle,Target="Windows.VisualStyle",ValueKind="VisualStyle",Value=xp.Style.Encode(),Description="Визуальный стиль Windows XP Luna"});
         }
         void Set(string key,string name,string value,string kind="String")=>plan.Changes.Add(new(){Kind=ChangeKind.Registry,Target=key,ValueName=name,ValueKind=kind,Value=value,Description=theme.Name+": "+name});
         for(int i=0;i<ClassicAppearance.ColorNames.Length;i++)Set(ColorsKey,ClassicAppearance.ColorNames[i],ClassicAppearance.RgbText(desired.Colors[i]));
         plan.Changes.AddRange(theme.Xp?XpAppearance.PersistentMetrics(desired,XpAppearance.SystemDpi):ClassicAppearance.PersistentMetrics(desired));
-        foreach(var (name,value) in new[]{("MenuStyle","Classic1"),("SkinC1","Classic Skin"),("SkinVariationC1",""),("SearchBox","Hide"),("TaskbarLook","Opaque"),("TaskbarTexture",""),("StartButtonType","ClasicButton"),("StartButtonText","Пуск"),("StartButtonIcon",@"%SystemRoot%\System32\slui.exe, 2"),("StartButtonPath",""),("MouseClick","ClassicMenu"),("WinKey","ClassicMenu")})Set(DesktopRegistryPolicy.Shell,name,value);
+        foreach(var (name,value) in new[]{("MenuStyle","Classic1"),("SkinC1","Classic Skin"),("SkinVariationC1",""),("SearchBox","Hide"),("TaskbarLook","Opaque"),("TaskbarTexture",""),("StartButtonType","ClasicButton"),("StartButtonText",russian?"Пуск":"Start"),("StartButtonIcon",@"%SystemRoot%\System32\slui.exe, 2"),("StartButtonPath",""),("MouseClick","ClassicMenu"),("WinKey","ClassicMenu")})Set(DesktopRegistryPolicy.Shell,name,value);
         Set(DesktopRegistryPolicy.Shell,"MenuCaption",theme.Name);
-        Set(DesktopRegistryPolicy.Shell,"RecentPrograms","0","DWord");
+        Set(DesktopRegistryPolicy.Shell,"RecentPrograms",theme.Xp?"6":"0","DWord");
         Set(DesktopRegistryPolicy.Shell,"PinnedPrograms","PinnedItems");
         Set(DesktopRegistryPolicy.Shell,"PinnedItemsPath",SafePath.Under(root,theme.Xp?"Pinned":"EmptyPinned"));
         Set(DesktopRegistryPolicy.Shell,"SmallIconSize","16","DWord");
         Set(DesktopRegistryPolicy.Shell,"SkinOptionsC1",System.Text.Json.JsonSerializer.Serialize(new[]{"CAPTION=1","USER_IMAGE=0","USER_NAME=0","SMALL_ICONS=1","THICK_BORDER=1","SOLID_SELECTION=1"}),"MultiString");
-        string[] menu=["Items=ProgramsMenu, DocumentsMenu, SettingsMenu, FindMenu, HelpItem, RunItem, SEPARATOR, ShutdownItem",
-            "ProgramsMenu.Command=programs","ProgramsMenu.Label=Программы","ProgramsMenu.Icon=shell32.dll,326",
-            "DocumentsMenu.Command=recent_documents","DocumentsMenu.Label=Документы","DocumentsMenu.Icon=shell32.dll,327",
-            "SettingsMenu.Command=settings","SettingsMenu.Label=Настройка","SettingsMenu.Items=ControlPanelItem, PrintersItem, TaskbarItem","SettingsMenu.Icon=shell32.dll,330",
-            "ControlPanelItem.Command=control_panel","ControlPanelItem.Label=Панель управления",
-            "PrintersItem.Command=printers","PrintersItem.Label=Принтеры",
-            "TaskbarItem.Command=taskbar_settings","TaskbarItem.Label=Панель задач",
-            "FindMenu.Command=search","FindMenu.Label=Найти","FindMenu.Icon=shell32.dll,323",
-            "HelpItem.Command=help","HelpItem.Label=Справка","HelpItem.Icon=imageres.dll,99",
-            "RunItem.Command=run","RunItem.Label=Выполнить…","RunItem.Icon=shell32.dll,328",
-            "ShutdownItem.Command=shutdown_box","ShutdownItem.Label=Завершение работы…","ShutdownItem.Icon=shell32.dll,329"];
+        string[] menu=[
+            "Items=ProgramsMenu, DocumentsMenu, SettingsMenu, FindMenu, HelpItem, RunItem, SEPARATOR, ShutdownItem",
+            "ProgramsMenu.Command=programs","ProgramsMenu.Label="+(russian?"Программы":"Programs"),"ProgramsMenu.Icon=shell32.dll,326",
+            "DocumentsMenu.Command=recent_documents","DocumentsMenu.Label="+(russian?"Документы":"Documents"),"DocumentsMenu.Icon=shell32.dll,327",
+            "SettingsMenu.Command=settings","SettingsMenu.Label="+(russian?"Настройка":"Settings"),"SettingsMenu.Items=ControlPanelItem, PrintersItem, TaskbarItem","SettingsMenu.Icon=shell32.dll,330",
+            "ControlPanelItem.Command=control_panel","ControlPanelItem.Label="+(russian?"Панель управления":"Control Panel"),
+            "PrintersItem.Command=printers","PrintersItem.Label="+(russian?"Принтеры и факсы":"Printers and Faxes"),
+            "TaskbarItem.Command=taskbar_settings","TaskbarItem.Label="+(russian?"Панель задач и меню «Пуск»":"Taskbar and Start Menu"),
+            "FindMenu.Command=search","FindMenu.Label="+(russian?"Поиск":"Search"),"FindMenu.Icon=shell32.dll,323",
+            "HelpItem.Command=help","HelpItem.Label="+(russian?"Справка и поддержка":"Help and Support"),"HelpItem.Icon=imageres.dll,99",
+            "RunItem.Command=run","RunItem.Label="+(russian?"Выполнить…":"Run..."),"RunItem.Icon=shell32.dll,328",
+            "ShutdownItem.Command=shutdown_box","ShutdownItem.Label="+(russian?"Выключение…":"Turn Off Computer..."),"ShutdownItem.Icon=shell32.dll,329"];
         if(theme.QuickLaunch)
             menu=menu.Select(line=>line.StartsWith("Items=")?line.Replace("DocumentsMenu, SettingsMenu","DocumentsMenu, FavoritesItem, SettingsMenu"):line)
-                .Concat(new[]{"FavoritesItem.Command=favorites","FavoritesItem.Label=Избранное"}).ToArray();
+                .Concat(new[]{"FavoritesItem.Command=favorites","FavoritesItem.Label="+(russian?"Избранное":"Favorites")}).ToArray();
         if(theme.Xp)
             menu=menu.Where(line=>!line.StartsWith("Items=")).Concat(new[]{
-                "Items=COLUMN_PADDING, ProgramsMenu, SEPARATOR, RunItem, COLUMN_BREAK, UserDocumentsItem, UserPicturesItem, UserMusicItem, ComputerItem, SettingsMenu, FindMenu, HelpItem, SEPARATOR, LogOffItem, ShutdownItem",
-                "UserDocumentsItem.Command=user_documents","UserDocumentsItem.Label=Мои документы",
-                "UserPicturesItem.Command=user_pictures","UserPicturesItem.Label=Мои рисунки",
-                "UserMusicItem.Command=user_music","UserMusicItem.Label=Моя музыка",
-                "ComputerItem.Command=computer","ComputerItem.Label=Мой компьютер",
-                "LogOffItem.Command=logoff","LogOffItem.Label=Выход из системы…"}).ToArray();
-        string iconDirectory=privateIcons??(theme.Xp?XpThemePack.PrivateAssets:PrivateIcons);
-        bool originals=theme.Xp||Directory.Exists(iconDirectory);
-        var manifest=xp!=null?new AssetManifest{Icons=xp.Manifest.Icons,Files=xp.Manifest.Files.Select(f=>new Asset{Name=f.Name,Sha256=f.Sha256}).ToArray()}:JsonFile.Read<AssetManifest>(SafePath.Under(content,originals?"classic95/original-reference.json":"classic95/sources.json"));
+                "Items=COLUMN_PADDING, ProgramsMenu, SEPARATOR, RunItem, COLUMN_BREAK, UserDocumentsItem, DocumentsMenu, UserPicturesItem, UserMusicItem, ComputerItem, NetworkItem, SEPARATOR, ControlPanelItem, PrintersItem, SEPARATOR, HelpItem, FindMenu, RunItem2, SEPARATOR, LogOffItem, ShutdownItem",
+                "UserDocumentsItem.Command=user_documents","UserDocumentsItem.Label="+(russian?"Мои документы":"My Documents"),
+                "UserPicturesItem.Command=user_pictures","UserPicturesItem.Label="+(russian?"Мои рисунки":"My Pictures"),
+                "UserMusicItem.Command=user_music","UserMusicItem.Label="+(russian?"Моя музыка":"My Music"),
+                "ComputerItem.Command=computer","ComputerItem.Label="+(russian?"Мой компьютер":"My Computer"),
+                "NetworkItem.Command=network_connections","NetworkItem.Label="+(russian?"Сетевое окружение":"My Network Places"),
+                "RunItem2.Command=run","RunItem2.Label="+(russian?"Выполнить…":"Run..."),
+                "LogOffItem.Command=logoff","LogOffItem.Label="+(russian?"Выход из системы…":"Log Off...")}).ToArray();
+
+        string iconDirectory = privateIcons ?? PrivateIcons;
+        bool originals = xp is not null || Directory.Exists(iconDirectory);
+        var manifest=xp!=null
+            ? new AssetManifest{Icons=xp.Manifest.Icons,Files=xp.Manifest.Files.Select(f=>new Asset{Name=f.Name,Sha256=f.Sha256}).ToArray()}
+            : JsonFile.Read<AssetManifest>(SafePath.Under(content,originals?"classic95/original-reference.json":"classic95/sources.json"));
         var icons=originals?manifest.Icons:new Dictionary<string,string>{{"computer","mycomputer_1_G3M_icon.ico"},{"documents","mydocuments_vlJ_icon.ico"},{"network","network_1_jsM_icon.ico"},{"recycle-empty","bin1_1_9fQ_icon.ico"},{"recycle-full","bin2_1_3l0_icon.ico"}};
-        foreach(string role in new[]{"computer","documents","network","recycle-empty","recycle-full"})
-            if(!icons.TryGetValue(role,out string? name)||!manifest.Files.Any(f=>f.Name==name))throw new InvalidDataException("Неполный набор значков "+theme.Name+": "+role);
+        if (!theme.Xp)
+        {
+            foreach(string role in new[]{"computer","documents","network","recycle-empty","recycle-full"})
+                if(!icons.TryGetValue(role,out string? name)||!manifest.Files.Any(f=>f.Name==name))throw new InvalidDataException("Неполный набор значков "+theme.Name+": "+role);
+        }
+        bool HasIcon(string role, out string path)
+        {
+            if (icons.TryGetValue(role, out string? name) && manifest.Files.Any(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+            {
+                path = SafePath.Under(root, "Assets/" + name) + ",0";
+                return true;
+            }
+            path = "";
+            return false;
+        }
         if(originals)
         {
-            var menuIcons=new Dictionary<string,string>{{"ProgramsMenu","programs"},{"DocumentsMenu","documents"},{"SettingsMenu","settings"},{"FindMenu","search"},{"HelpItem","help"},{"RunItem","run"},{"ShutdownItem","shutdown"}};
-            menu=menu.Select(line=>{int at=line.IndexOf(".Icon=",StringComparison.Ordinal);return at>0&&menuIcons.TryGetValue(line[..at],out string? role)?line[..(at+6)]+SafePath.Under(root,"Assets/"+icons[role])+",0":line;}).ToArray();
-            menu=menu.Concat(new[]{"PrintersItem.Icon="+SafePath.Under(root,"Assets/"+icons["printers"])+",0","ControlPanelItem.Icon="+SafePath.Under(root,"Assets/"+icons["settings"])+",0"}).ToArray();
-            plan.Changes.Single(c=>c.Kind==ChangeKind.Registry&&c.Target==DesktopRegistryPolicy.Shell&&c.ValueName=="StartButtonIcon").Value=SafePath.Under(root,"Assets/"+icons["start"])+",0";
-            foreach(string clsid in new[]{"{26EE0668-A00A-44D7-9371-BEB064C98683}","{21EC2020-3AEA-1069-A2DD-08002B30309D}","{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}"})
-                foreach(string prefix in new[]{@"HKCU\Software\Classes\CLSID\",@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID\"})Set(prefix+clsid+@"\DefaultIcon","",SafePath.Under(root,"Assets/"+icons["settings"])+",0");
+            var menuIcons=new Dictionary<string,string>{{"ProgramsMenu","programs"},{"DocumentsMenu","documents"},{"SettingsMenu","settings"},{"FindMenu","search"},{"HelpItem","help"},{"RunItem","run"},{"RunItem2","run"},{"ShutdownItem","shutdown"}};
+            menu=menu.Select(line=>{int at=line.IndexOf(".Icon=",StringComparison.Ordinal);return at>0&&menuIcons.TryGetValue(line[..at],out string? role)&&HasIcon(role,out string iconPath)?line[..(at+6)]+iconPath:line;}).ToArray();
+            var extraMenuIcons = new List<string>();
+            if (HasIcon("printers", out string printersIcon)) extraMenuIcons.Add("PrintersItem.Icon=" + printersIcon);
+            if (HasIcon("settings", out string settingsIcon)) extraMenuIcons.Add("ControlPanelItem.Icon=" + settingsIcon);
+            if (HasIcon("computer", out string computerIcon)) extraMenuIcons.Add("ComputerItem.Icon=" + computerIcon);
+            if (HasIcon("documents", out string documentsIcon)) extraMenuIcons.Add("UserDocumentsItem.Icon=" + documentsIcon);
+            if (HasIcon("network", out string networkIcon)) extraMenuIcons.Add("NetworkItem.Icon=" + networkIcon);
+            if (extraMenuIcons.Count > 0) menu = menu.Concat(extraMenuIcons).ToArray();
+            if (HasIcon("start", out string startIcon))
+                plan.Changes.Single(c=>c.Kind==ChangeKind.Registry&&c.Target==DesktopRegistryPolicy.Shell&&c.ValueName=="StartButtonIcon").Value=startIcon;
+            if (HasIcon("settings", out string cplIcon))
+                foreach(string clsid in new[]{"{26EE0668-A00A-44D7-9371-BEB064C98683}","{21EC2020-3AEA-1069-A2DD-08002B30309D}","{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}"})
+                    foreach(string prefix in new[]{@"HKCU\Software\Classes\CLSID\",@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID\"})Set(prefix+clsid+@"\DefaultIcon","",cplIcon);
         }
         Set(DesktopRegistryPolicy.Shell,theme.Xp?"MenuItems2":"MenuItems1",System.Text.Json.JsonSerializer.Serialize(menu),"MultiString");
         if(theme.Xp){
@@ -81,8 +109,24 @@ public static class Classic95Profile
             Set(DesktopRegistryPolicy.Advanced,"AlwaysShowMenus","1","DWord");
             Set(DesktopRegistryPolicy.Advanced,"ShowStatusBar","1","DWord");
             Set(DesktopRegistryPolicy.Advanced,"AutoCheckSelect","0","DWord");
+            Set(DesktopRegistryPolicy.Advanced,"NavPaneExpandToCurrentFolder","0","DWord");
+            // Native Windows XP Alt+Tab dialog (built into Windows 10 Explorer).
+            Set(DesktopRegistryPolicy.Explorer,"AltTabSettings","1","DWord");
+            // Show classic XP desktop icons: My Computer, My Documents, My Network Places.
+            Set(DesktopRegistryPolicy.HiddenDesktopIcons,"{20D04FE0-3AEA-1069-A2D8-08002B30309D}","0","DWord");
+            Set(DesktopRegistryPolicy.HiddenDesktopIcons,"{59031A47-3F72-44A7-89C5-5595FE6B30EE}","0","DWord");
+            Set(DesktopRegistryPolicy.HiddenDesktopIcons,"{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}","0","DWord");
+            // Hide modern Windows 10 Quick Access, Search box, People band, and dark/transparent UI.
+            Set(DesktopRegistryPolicy.QuickAccess,"System.IsPinnedToNameSpaceTree","0","DWord");
+            Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Search","SearchboxTaskbarMode","0","DWord");
+            Set(DesktopRegistryPolicy.Advanced + @"\People","PeopleBand","0","DWord");
+            Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","EnableTransparency","0","DWord");
+            Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme","1","DWord");
+            Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","SystemUsesLightTheme","1","DWord");
+
             plan.Changes.Single(c=>c.Target==DesktopRegistryPolicy.Shell&&c.ValueName=="MenuStyle").Value="Classic2";
-            Set(DesktopRegistryPolicy.Shell,"SkinC2","Windows XP Luna");Set(DesktopRegistryPolicy.Shell,"SkinVariationC2","");
+            Set(DesktopRegistryPolicy.Shell,"SkinC2","Windows XP Luna");
+            Set(DesktopRegistryPolicy.Shell,"SkinVariationC2",xp?.OpenShellVariation ?? "");
             if(xp?.Manifest.MenuSkin is string menuSkin)
             {
                 string skins=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Open-Shell","Skins");
@@ -94,32 +138,41 @@ public static class Classic95Profile
             Set(DesktopRegistryPolicy.Shell,"UserPictureCommand","control.exe /name Microsoft.UserAccounts");
         }
         foreach(var (name,value) in new[]{("EnableStartButton",target=="windows-95"?1:0),("CustomTaskbar",target=="windows-95"?1:0),("TaskbarOpacity",100),("TaskbarColor",theme.Face),("TaskbarTextColor",0),("StartButtonSize",0),("StartButtonIconSize",16),("SkipMetro",1),("StartScreenShortcut",0),("RecentMetroApps",0),("GlassOverride",1),("EnableGlass",0)})Set(DesktopRegistryPolicy.Shell,name,value.ToString(CultureInfo.InvariantCulture),"DWord");
-        foreach(var (name,value) in new[]{("TaskbarGlomLevel",2),("MMTaskbarGlomLevel",2),("TaskbarSmallIcons",1),("ListviewShadow",0),("ShowTaskViewButton",0),("TaskbarSizeMove",0),("DisablePreviewDesktop",1)})Set(DesktopRegistryPolicy.Advanced,name,value.ToString(CultureInfo.InvariantCulture),"DWord");
-        Set(DesktopRegistryPolicy.Computer,"LocalizedString","Мой компьютер");
+        foreach(var (name,value) in new[]{("TaskbarGlomLevel",2),("MMTaskbarGlomLevel",2),("TaskbarSmallIcons",1),("ListviewShadow",theme.Xp?1:0),("ShowTaskViewButton",0),("TaskbarSizeMove",0),("DisablePreviewDesktop",1)})Set(DesktopRegistryPolicy.Advanced,name,value.ToString(CultureInfo.InvariantCulture),"DWord");
+        Set(DesktopRegistryPolicy.Computer,"LocalizedString",russian?"Мой компьютер":"My Computer");
+        var hashComparison = xp is null ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         foreach(var asset in manifest.Files)
         {
             if(!asset.Name.EndsWith(".ico",StringComparison.OrdinalIgnoreCase))continue;
-            string file=originals?SafePath.Under(iconDirectory,asset.Name):SafePath.Under(content,"classic95/"+asset.Name);byte[] bytes=File.ReadAllBytes(file);
-            if(Hashing.Bytes(bytes)!=asset.Sha256)throw new InvalidDataException("Ресурс "+theme.Name+" изменён: "+asset.Name);
+            byte[] bytes = xp?.GetVerifiedFileBytes(asset.Name) ?? File.ReadAllBytes(originals
+                ? SafePath.Under(iconDirectory, asset.Name) : SafePath.Under(content, "classic95/" + asset.Name));
+            if(!Hashing.Bytes(bytes).Equals(asset.Sha256, hashComparison))throw new InvalidDataException("Ресурс "+theme.Name+" изменён: "+asset.Name);
             if(bytes.Length<22||bytes[0]!=0||bytes[1]!=0||bytes[2]!=1||bytes[3]!=0)throw new InvalidDataException("Неверный ICO: "+asset.Name);
             plan.Changes.Add(new(){Kind=ChangeKind.File,Target="Assets/"+asset.Name,Content=bytes,Description="Классический ресурс: "+asset.Name});
         }
-        foreach(var (clsid,file,name) in new[]{("{20D04FE0-3AEA-1069-A2D8-08002B30309D}",icons["computer"],""),("{59031A47-3F72-44A7-89C5-5595FE6B30EE}",icons["documents"],""),("{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}",icons["network"],""),("{645FF040-5081-101B-9F08-00AA002F954E}",icons["recycle-empty"],"empty"),("{645FF040-5081-101B-9F08-00AA002F954E}",icons["recycle-full"],"full")})
-            foreach(var prefix in new[]{@"HKCU\Software\Classes\CLSID\",@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID\"})Set(prefix+clsid+@"\DefaultIcon",name,SafePath.Under(root,"Assets/"+file)+",0");
+        foreach(var (clsid,role,name) in new[]{("{20D04FE0-3AEA-1069-A2D8-08002B30309D}","computer",""),("{59031A47-3F72-44A7-89C5-5595FE6B30EE}","documents",""),("{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}","network",""),("{645FF040-5081-101B-9F08-00AA002F954E}","recycle-empty","empty"),("{645FF040-5081-101B-9F08-00AA002F954E}","recycle-full","full")})
+            if(HasIcon(role, out string iconPath))
+                foreach(var prefix in new[]{@"HKCU\Software\Classes\CLSID\",@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID\"})Set(prefix+clsid+@"\DefaultIcon",name,iconPath);
         plan.Changes.Add(new(){Kind=ChangeKind.Wallpaper,Target="Windows.Wallpaper",ValueKind="Wallpaper",Value=xp?.Manifest.Wallpaper is string wallpaper?SafePath.Under(root,"XP/"+wallpaper).ToUpperInvariant():"",Description="Фон рабочего стола "+theme.Name});
         plan.Changes.Add(new(){Kind=theme.Xp?ChangeKind.XpAppearance:ChangeKind.ClassicAppearance,Target="Windows.ClassicAppearance",ValueKind="ClassicAppearance",Value=ClassicAppearance.Serialize(desired),Description="Палитра, системные шрифты и метрики "+theme.Name});
         plan.Changes.Add(new(){Kind=ChangeKind.File,Target="classic-appearance.json",Content=System.Text.Encoding.UTF8.GetBytes(ClassicAppearance.Serialize(desired)),Description="Состояние Classic для возобновления"});
         if(target!="windows-95"){
             RetroBarHost.AddFiles(plan,content);
             string system=Environment.GetFolderPath(Environment.SpecialFolder.System);
-            foreach(var (label,file) in new[]{("Проводник","explorer.exe"),("Блокнот","notepad.exe")}){
+            string explorerLabel = russian ? "Проводник" : "Windows Explorer";
+            string notepadLabel = russian ? "Блокнот" : "Notepad";
+            foreach(var (label,file) in new[]{(explorerLabel,"explorer.exe"),(notepadLabel,"notepad.exe")}){
                 string executable=Path.Combine(file=="explorer.exe"?Environment.GetFolderPath(Environment.SpecialFolder.Windows):system,file);
                 if(File.Exists(executable))
                 {
-                    string? icon=theme.Xp?SafePath.Under(root,"Assets/"+icons.GetValueOrDefault(file=="explorer.exe"?"folder-closed":"notepad",icons["programs"])):null;
-                    string? browser = theme.Xp && file == "explorer.exe" ? ProfilePlanner.FindController() : null;
-                    byte[] shortcut = DesktopShortcuts.Create(browser ?? executable,
-                        arguments: browser is null ? "" : "--retro-files", iconLocation: icon);
+                    string? icon = null;
+                    if (theme.Xp)
+                    {
+                        string role = file == "explorer.exe" ? "folder-closed" : "notepad";
+                        if (icons.TryGetValue(role, out string? roleFile) || icons.TryGetValue("programs", out roleFile))
+                            icon = SafePath.Under(root, "Assets/" + roleFile);
+                    }
+                    byte[] shortcut = DesktopShortcuts.Create(executable, arguments: "", iconLocation: icon);
                     plan.Changes.Add(new(){Kind=ChangeKind.File,Target="QuickLaunch/"+label+".lnk",Content=shortcut,Description="Быстрый запуск: "+label});
                     if(theme.Xp)plan.Changes.Add(new(){Kind=ChangeKind.File,Target="Pinned/"+label+".lnk",Content=shortcut,Description="Закреплённая рабочая команда XP: "+label});
                 }
