@@ -15,7 +15,15 @@ public static class XpThemesCatalog
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Microsoft", "Windows", "Themes");
 
-    public static Plan BuildPlan(XpThemePack pack, string stagedRoot, bool? russianOverride = null)
+    /// <summary>
+    /// Control Panel Personalization (themecpl.dll) only applies [VisualStyles] Path=
+    /// from .theme files when the .msstyles resides under %SystemRoot%\Resources\Themes\.
+    /// </summary>
+    public static string SystemThemesMirrorDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+        "Resources", "Themes", "WinMimXP");
+
+    public static Plan BuildPlan(XpThemePack pack, string stagedRoot, bool? russianOverride = null, bool useSystemThemesMirror = false)
     {
         bool russian = russianOverride ?? !UiText.Language.Equals("en", StringComparison.OrdinalIgnoreCase);
         var plan = new Plan
@@ -37,9 +45,11 @@ public static class XpThemesCatalog
             string safeStem = new string(stem.Where(ch => char.IsLetterOrDigit(ch) || ch is '-' or '_').ToArray());
             if (safeStem.Length == 0) safeStem = "Style";
             string fileName = $"WinMim-XP-{safeStem}.theme";
-            string styleFullPath = SafePath.Under(pack.DirectoryPath, styleRel);
+            string stylePath = useSystemThemesMirror
+                ? @"%ResourceDir%\Themes\WinMimXP\" + styleRel.Replace('/', '\\')
+                : SafePath.Under(pack.DirectoryPath, styleRel);
             string displayName = DisplayNameFor(stem, russian);
-            string content = RenderThemeFile(displayName, styleFullPath, pack, stagedRoot);
+            string content = RenderThemeFile(displayName, stylePath, pack, stagedRoot);
             plan.Changes.Add(new Change
             {
                 Kind = ChangeKind.File,
@@ -73,17 +83,58 @@ public static class XpThemesCatalog
         return "Windows XP Blue";
     }
 
+    public static string DetectOpenShellVariation(string? stylePath, string? colorStyle)
+    {
+        string stem = string.IsNullOrWhiteSpace(stylePath) ? "" : Path.GetFileNameWithoutExtension(stylePath).ToLowerInvariant();
+        string color = (colorStyle ?? "").ToLowerInvariant();
+        if (stem == "homestead" || color == "homestead") return "Olive Green";
+        if (stem == "metallic" || color == "metallic") return "Silver";
+        return "";
+    }
+
     public static bool IsStyleFromPack(XpThemePack pack, string stylePath)
     {
         if (string.IsNullOrWhiteSpace(stylePath)) return false;
-        string full = Path.GetFullPath(stylePath);
-        string root = Path.GetFullPath(pack.DirectoryPath).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        return full.StartsWith(root, StringComparison.OrdinalIgnoreCase)
-            && full.EndsWith(".msstyles", StringComparison.OrdinalIgnoreCase)
-            && File.Exists(full);
+        string full = Path.GetFullPath(Environment.ExpandEnvironmentVariables(stylePath));
+        if (!full.EndsWith(".msstyles", StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
+            return false;
+        string packRoot = Path.GetFullPath(pack.DirectoryPath).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (full.StartsWith(packRoot, StringComparison.OrdinalIgnoreCase))
+            return true;
+        string mirrorRoot = Path.GetFullPath(SystemThemesMirrorDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return full.StartsWith(mirrorRoot, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string RenderThemeFile(string displayName, string styleFullPath, XpThemePack pack, string stagedRoot)
+    /// <summary>
+    /// Returns true for desktop settings that Windows themecpl.dll legitimately rewrites
+    /// when a user switches between Windows XP .theme files in Control Panel Personalization.
+    /// Accepting these during XP Restore prevents false third-party Conflict errors.
+    /// </summary>
+    public static bool IsThemeSwitchManagedChange(Change change)
+    {
+        if (change.Kind is ChangeKind.XpAppearance or ChangeKind.ClassicAppearance or ChangeKind.Wallpaper)
+            return true;
+        if (change.Kind != ChangeKind.Registry)
+            return false;
+        string target = change.Target;
+        if (target.Equals(Classic95Profile.ColorsKey, StringComparison.OrdinalIgnoreCase)
+            || target.Equals(Classic95Profile.MetricsKey, StringComparison.OrdinalIgnoreCase)
+            || target.Equals(@"HKCU\Control Panel\Cursors", StringComparison.OrdinalIgnoreCase)
+            || target.Equals(@"HKCU\Control Panel\Desktop", StringComparison.OrdinalIgnoreCase)
+            || target.Equals(DesktopRegistryPolicy.Dwm, StringComparison.OrdinalIgnoreCase)
+            || target.StartsWith(@"HKCU\AppEvents\Schemes\", StringComparison.OrdinalIgnoreCase)
+            || (target.StartsWith(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID\", StringComparison.OrdinalIgnoreCase)
+                && target.EndsWith(@"\DefaultIcon", StringComparison.OrdinalIgnoreCase))
+            || (target.StartsWith(@"HKCU\Software\Classes\CLSID\", StringComparison.OrdinalIgnoreCase)
+                && target.EndsWith(@"\DefaultIcon", StringComparison.OrdinalIgnoreCase)))
+            return true;
+        if (target.Equals(DesktopRegistryPolicy.Shell, StringComparison.OrdinalIgnoreCase)
+            && change.ValueName.Equals("SkinVariationC2", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return false;
+    }
+
+    private static string RenderThemeFile(string displayName, string stylePath, XpThemePack pack, string stagedRoot)
     {
         var sb = new StringBuilder();
         sb.AppendLine("; Registered by WinMim for Windows Control Panel Personalization");
@@ -102,7 +153,7 @@ public static class XpThemesCatalog
             if (pack.Manifest.Icons.TryGetValue(role, out string? iconRel))
             {
                 sb.AppendLine($"[CLSID\\{clsid}\\DefaultIcon]");
-                sb.AppendLine($"{key}={SafePath.Under(stagedRoot, "XP/" + iconRel)},0");
+                sb.AppendLine($"{key}={SafePath.Under(stagedRoot, "Assets/" + iconRel)},0");
                 sb.AppendLine();
             }
         }
@@ -110,8 +161,8 @@ public static class XpThemesCatalog
             && pack.Manifest.Icons.TryGetValue("recycle-empty", out string? emptyBin))
         {
             sb.AppendLine("[CLSID\\{645FF040-5081-101B-9F08-00AA002F954E}\\DefaultIcon]");
-            sb.AppendLine($"Full={SafePath.Under(stagedRoot, "XP/" + fullBin)},0");
-            sb.AppendLine($"Empty={SafePath.Under(stagedRoot, "XP/" + emptyBin)},0");
+            sb.AppendLine($"Full={SafePath.Under(stagedRoot, "Assets/" + fullBin)},0");
+            sb.AppendLine($"Empty={SafePath.Under(stagedRoot, "Assets/" + emptyBin)},0");
             sb.AppendLine();
         }
 
@@ -134,7 +185,7 @@ public static class XpThemesCatalog
         }
 
         sb.AppendLine("[VisualStyles]");
-        sb.AppendLine("Path=" + styleFullPath);
+        sb.AppendLine("Path=" + stylePath);
         sb.AppendLine("ColorStyle=" + (string.IsNullOrWhiteSpace(pack.Manifest.Color) ? "NormalColor" : pack.Manifest.Color));
         sb.AppendLine("Size=" + (string.IsNullOrWhiteSpace(pack.Manifest.Size) ? "NormalSize" : pack.Manifest.Size));
         sb.AppendLine("AutoColorization=0");
@@ -143,5 +194,83 @@ public static class XpThemesCatalog
         sb.AppendLine("[MasterThemeSelector]");
         sb.AppendLine("MTSM=RJSPBS");
         return sb.ToString();
+    }
+}
+
+/// <summary>
+/// Elevated WAL-journaled mirror of verified resource-only XP visual style files (.msstyles,
+/// shellstyle.dll, .mui) into %SystemRoot%\Resources\Themes\WinMimXP so Control Panel Personalization
+/// (themecpl.dll) can switch natively between Blue, Olive Green, and Silver with one click.
+/// </summary>
+[SupportedOSPlatform("windows")]
+public static class XpSystemThemesMirror
+{
+    public static string StateDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+        "WinMim", "XpThemesMirrorState");
+
+    public static bool HasRecoveryWork => HasRecoveryWorkIn(StateDirectory, XpThemesCatalog.SystemThemesMirrorDirectory);
+
+    internal static bool HasRecoveryWorkIn(string stateDirectory, string targetDirectory) =>
+        Directory.Exists(stateDirectory)
+        && new TransactionManager(new WindowsBackend(targetDirectory), stateDirectory)
+            .History(false).Any(receipt => receipt.Status != "RolledBack");
+
+    public static Plan BuildPlan(XpThemePack pack)
+    {
+        var plan = new Plan
+        {
+            ProfileId = "xp-system-themes-mirror",
+            ProfileName = "Визуальные стили Windows XP в Resources\\Themes",
+            Exclusive = true
+        };
+        foreach (var file in pack.Manifest.Files)
+        {
+            if (file.Name.StartsWith("Resources/", StringComparison.OrdinalIgnoreCase))
+                continue;
+            string ext = Path.GetExtension(file.Name).ToLowerInvariant();
+            if (ext is not (".msstyles" or ".dll" or ".mui"))
+                continue;
+            byte[] bytes = pack.GetVerifiedFileBytes(file.Name);
+            XpThemePack.ValidateResourcePe(bytes);
+            plan.Changes.Add(new Change
+            {
+                Kind = ChangeKind.File,
+                Target = file.Name,
+                Content = bytes,
+                Description = "Стиль Windows XP для Панели управления: " + file.Name
+            });
+        }
+        return plan;
+    }
+
+    public static Receipt Apply(string manifestPath, string? targetDirectory = null, string? stateDirectory = null)
+    {
+        var pack = XpThemePack.ReadPersonalManifest(manifestPath);
+        string dest = Path.GetFullPath(targetDirectory ?? XpThemesCatalog.SystemThemesMirrorDirectory);
+        string state = Path.GetFullPath(stateDirectory ?? StateDirectory);
+        Directory.CreateDirectory(dest);
+        XpThemePack.EnsureDwmReadableDirectory(dest);
+        var manager = new TransactionManager(new WindowsBackend(dest), state);
+        return manager.Apply(BuildPlan(pack), allowProfileUpdate: true);
+    }
+
+    public static void Restore(string? targetDirectory = null, string? stateDirectory = null)
+    {
+        string dest = Path.GetFullPath(targetDirectory ?? XpThemesCatalog.SystemThemesMirrorDirectory);
+        string state = Path.GetFullPath(stateDirectory ?? StateDirectory);
+        if (!HasRecoveryWorkIn(state, dest)) return;
+        var manager = new TransactionManager(new WindowsBackend(dest), state);
+        manager.RollbackOwned();
+        TryDeleteEmptyTree(dest);
+    }
+
+    private static void TryDeleteEmptyTree(string directory)
+    {
+        if (!Directory.Exists(directory)) return;
+        foreach (string sub in Directory.GetDirectories(directory))
+            TryDeleteEmptyTree(sub);
+        if (Directory.GetFiles(directory).Length == 0 && Directory.GetDirectories(directory).Length == 0)
+            try { Directory.Delete(directory); } catch { }
     }
 }

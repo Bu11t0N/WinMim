@@ -149,7 +149,7 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
         catch (Exception ex)
         {
             receipt.Error = ex.Message;
-            RollbackInternal(receipt, progress);
+            RollbackInternal(receipt, progress, rollbackFailedPending: true);
             throw new ApplyException(UiText.Get("Transactions.ApplyWasInterruptedRollbackStatus") + receipt.Status, receipt, ex);
         }
     }
@@ -196,7 +196,7 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
         return RollbackInternal(receipt, progress, preserveUserChanges, acceptCurrentState);
     }
     private Receipt RollbackInternal(Receipt receipt, IProgress<string>? progress, IReadOnlySet<string>? preserveUserChanges = null,
-        Func<JournalEntry, ValueState, bool>? acceptCurrentState = null)
+        Func<JournalEntry, ValueState, bool>? acceptCurrentState = null, bool rollbackFailedPending = false)
     {
         receipt.Status = "RollingBack"; Save(receipt);
         foreach (var entry in receipt.Entries.AsEnumerable().Reverse())
@@ -209,7 +209,8 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
                 string current = currentState.Fingerprint;
                 if (current != entry.Before.Fingerprint)
                 {
-                    if (current != entry.ExpectedAfter && acceptCurrentState?.Invoke(entry, currentState) != true)
+                    bool failedOwnPending = rollbackFailedPending && entry.State == "Pending";
+                    if (!failedOwnPending && current != entry.ExpectedAfter && acceptCurrentState?.Invoke(entry, currentState) != true)
                     {
                         if(preserveUserChanges?.Contains(entry.Change.Identity)==true)
                         {entry.State="Preserved";entry.Error=null;Save(receipt);continue;}

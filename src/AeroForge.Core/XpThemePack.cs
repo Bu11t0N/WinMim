@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 
 namespace AeroForge.Core;
 
@@ -27,9 +29,16 @@ public sealed record XpPackFile(string Name, string Sha256);
 public sealed class XpThemePack
 {
     public const string PrivateAssets = @"C:\AeroForgeLab\PrivateAssets\WindowsXP";
+    /// <summary>
+    /// Machine-wide readable location for XP packs so Window Manager\DWM-1,
+    /// the Themes service, and UWP apps can read .msstyles and shellstyle.dll.
+    /// Storing .msstyles inside %USERPROFILE% causes DWM ACCESS_DENIED (0xe0464645) crashes.
+    /// </summary>
     public static string UserAssets => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "WinMim", "Packs", "WindowsXP");
+    private static string LegacyUserAssets => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinMim", "Packs", "WindowsXP");
-    private static string Selection => Path.Combine(UserAssets, "selected-pack.json");
+    private static string Selection => Path.Combine(LegacyUserAssets, "selected-pack.json");
 
     private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -47,8 +56,9 @@ public sealed class XpThemePack
     public static void SelectLocalManifest(string path)
     {
         string manifest = Path.GetFullPath(path);
-        _ = ReadPersonalManifest(manifest);
-        JsonFile.Write(Selection, manifest);
+        var pack = ReadPersonalManifest(manifest);
+        string safeManifest = EnsureDwmAccessiblePack(pack, manifest);
+        JsonFile.Write(Selection, safeManifest);
     }
 
     public static XpThemePack ReadPersonalManifest(string path)
@@ -63,9 +73,28 @@ public sealed class XpThemePack
 
     public static XpThemePack ReadDefault(string content)
     {
-        if (File.Exists(Selection)) return ReadPersonalManifest(JsonFile.Read<string>(Selection));
+        if (File.Exists(Selection))
+        {
+            string selected = JsonFile.Read<string>(Selection);
+            var pack = ReadPersonalManifest(selected);
+            string safeManifest = EnsureDwmAccessiblePack(pack, selected);
+            if (!safeManifest.Equals(selected, StringComparison.OrdinalIgnoreCase))
+            {
+                JsonFile.Write(Selection, safeManifest);
+                return ReadPersonalManifest(safeManifest);
+            }
+            return pack;
+        }
         string userManifest = Path.Combine(UserAssets, "manifest.json");
         if (File.Exists(userManifest)) return ReadPersonalManifest(userManifest);
+        string legacyManifest = Path.Combine(LegacyUserAssets, "manifest.json");
+        if (File.Exists(legacyManifest))
+        {
+            var pack = ReadPersonalManifest(legacyManifest);
+            string safeManifest = EnsureDwmAccessiblePack(pack, legacyManifest);
+            JsonFile.Write(Selection, safeManifest);
+            return ReadPersonalManifest(safeManifest);
+        }
         string directory = UserAssets;
         if (!Directory.Exists(directory) && Directory.Exists(PrivateAssets))
         {
@@ -76,6 +105,91 @@ public sealed class XpThemePack
         if (!Directory.Exists(directory))
             throw new DirectoryNotFoundException(UiText.Get("XpThemePack.APersonalLunaBluePackIsRequired"));
         return Read(content, directory);
+    }
+
+    private static bool IsInsideUserProfile(string path)
+    {
+        string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (string.IsNullOrWhiteSpace(profile)) return false;
+        string full = Path.GetFullPath(path);
+        string prefix = Path.GetFullPath(profile).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// If an XP pack lives inside %USERPROFILE% (where Window Manager\DWM-1 has no read/traverse rights),
+    /// mirror its verified files into %ProgramData%\WinMim\Packs\WindowsXP\Imported with DWM-readable ACLs.
+    /// </summary>
+    private static string EnsureDwmAccessiblePack(XpThemePack pack, string manifestPath)
+    {
+        if (!IsInsideUserProfile(pack.DirectoryPath)) return Path.GetFullPath(manifestPath);
+        string container = Path.Combine(UserAssets, "Imported");
+        Directory.CreateDirectory(container);
+        EnsureDwmReadableDirectory(UserAssets);
+        EnsureDwmReadableDirectory(container);
+        string hash = Hashing.File(manifestPath)[..12];
+        string targetDir = Path.Combine(container, $"pack-migrated-{hash}");
+        string targetManifest = Path.Combine(targetDir, "manifest.json");
+        if (File.Exists(targetManifest))
+        {
+            try
+            {
+                _ = ReadPersonalManifest(targetManifest);
+                EnsureDwmReadableDirectory(targetDir);
+                return targetManifest;
+            }
+            catch { }
+        }
+        string staging = Path.Combine(container, ".xp-migrate-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(staging);
+        try
+        {
+            foreach (var file in pack.Manifest.Files)
+            {
+                string dest = SafePath.Under(staging, file.Name);
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                File.WriteAllBytes(dest, pack.GetVerifiedFileBytes(file.Name));
+            }
+            JsonFile.Write(Path.Combine(staging, "manifest.json"), pack.Manifest);
+            if (Directory.Exists(targetDir))
+                targetDir = Path.Combine(container, $"pack-migrated-{hash}-{Guid.NewGuid().ToString("N")[..6]}");
+            Directory.Move(staging, targetDir);
+            EnsureDwmReadableDirectory(targetDir);
+            return Path.Combine(targetDir, "manifest.json");
+        }
+        finally
+        {
+            if (Directory.Exists(staging))
+                try { Directory.Delete(staging, recursive: true); } catch { }
+        }
+    }
+
+    internal static void EnsureDwmReadableDirectory(string directory)
+    {
+        if (!OperatingSystem.IsWindows() || !Directory.Exists(directory)) return;
+        try
+        {
+            var info = new DirectoryInfo(directory);
+            var acl = info.GetAccessControl();
+            var inherit = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+            SecurityIdentifier[] sids =
+            [
+                new(WellKnownSidType.BuiltinUsersSid, null),
+                new("S-1-15-2-1"),  // ALL APPLICATION PACKAGES
+                new("S-1-5-90-0"),  // Window Manager\Window Manager Group (DWM-1, DWM-2, ...)
+            ];
+            foreach (var sid in sids)
+            {
+                try
+                {
+                    acl.AddAccessRule(new FileSystemAccessRule(
+                        sid, FileSystemRights.ReadAndExecute, inherit, PropagationFlags.None, AccessControlType.Allow));
+                }
+                catch (IdentityNotMappedException) { }
+            }
+            info.SetAccessControl(acl);
+        }
+        catch (UnauthorizedAccessException) { }
     }
 
     public static XpThemePack? TryReadDefault(string content)
@@ -162,6 +276,12 @@ public sealed class XpThemePack
             string shortHash = Hashing.File(fullZip)[..12];
             string finalDir = Path.Combine(container, $"pack-{shortHash}-{Guid.NewGuid().ToString("N")[..8]}");
             Directory.Move(effectiveRoot, finalDir);
+            if (destinationRoot is null)
+            {
+                EnsureDwmReadableDirectory(UserAssets);
+                EnsureDwmReadableDirectory(container);
+            }
+            EnsureDwmReadableDirectory(finalDir);
             string finalManifest = Path.Combine(finalDir, "manifest.json");
             var pack = ReadPersonalManifest(finalManifest);
             if (targetSelection is not null) JsonFile.Write(targetSelection, finalManifest);
@@ -247,6 +367,7 @@ public sealed class XpThemePack
     private readonly Dictionary<string,byte[]> files;
     private readonly string directory;
     public string DirectoryPath => directory;
+    public string ManifestPath => Path.Combine(directory, "manifest.json");
     public string? IconPackDirectory=>files.ContainsKey("Resources/manifest.json")?SafePath.Under(directory,"Resources"):null;
 
     public string RetroBarTheme => Manifest.Color.ToLowerInvariant() switch

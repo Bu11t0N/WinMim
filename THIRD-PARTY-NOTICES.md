@@ -60,7 +60,7 @@ The optional legacy Microsoft display.dll provider is verified and supplied sepa
 | Enable SyslistView32 | anixx | 2.0.0 | MIT (Windhawk mods contribution policy) | [source](https://github.com/ramensoftware/windhawk-mods/blob/3f11069419fad9103a56cf78b28d293fee6c20cf/mods/syslistview32-enabler.wh.cpp) |
 | Classic Taskbar 3D buttons Lite | Anixx | 1.4 | MIT (Windhawk mods contribution policy) | [source](https://github.com/ramensoftware/windhawk-mods/blob/3f11069419fad9103a56cf78b28d293fee6c20cf/mods/classic-taskbar-buttons-lite.wh.cpp) |
 | Disable Taskbar Thumbnails | m417z | 1.2 | GNU General Public License v3.0 | [source](https://github.com/ramensoftware/windhawk-mods/blob/3f11069419fad9103a56cf78b28d293fee6c20cf/mods/taskbar-thumbnails.wh.cpp) |
-| WinMim: классические переходы оболочки | WinMim contributors | 0.2.0 | GPL-3.0 | [source](src/WinMim.Native/winmim-shell-behavior.wh.cpp) |
+| WinMim: классические переходы оболочки | WinMim contributors | 0.3.0 | GPL-3.0 | [source](src/WinMim.Native/winmim-shell-behavior.wh.cpp) |
 | WinMim: классические рамки окон | WinMim contributors | 0.4.0 | GPL-3.0 | [source](src/WinMim.Native/winmim-classic-frames.wh.cpp) |
 | Fix Basic Caption Text | aubymori | 1.1.1 | MIT (Windhawk mods contribution policy) | [source](https://github.com/ramensoftware/windhawk-mods/blob/3f11069419fad9103a56cf78b28d293fee6c20cf/mods/fix-basic-caption-text.wh.cpp) |
 

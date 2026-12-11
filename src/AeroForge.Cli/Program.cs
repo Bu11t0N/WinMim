@@ -114,12 +114,26 @@ try
     {
         if(!args.Contains("--accept-experimental"))throw new InvalidOperationException(command+" requires --accept-experimental");
         string? profileId = args.Contains("--profile") ? Get("--profile") : null;
+        string? xpPackManifest = args.Contains("--xp-pack") ? Get("--xp-pack") : null;
         var machine=new MachineSeven();
-        var receipt=command=="machine-seven-apply"
-            ? machine.Apply(profileId ?? MachineSeven.DefaultProfileId)
-            : machine.Restore(profileId);
-        Console.WriteLine(JsonSerializer.Serialize(receipt,JsonFile.Options));
-        return receipt==null || receipt.Status is "Applied" or "RolledBack" ? 0 : 3;
+        if (command == "machine-seven-apply")
+        {
+            var receipt = machine.Apply(profileId ?? MachineSeven.DefaultProfileId);
+            if (profileId == MachineSeven.XpProfileId && !string.IsNullOrWhiteSpace(xpPackManifest))
+                XpSystemThemesMirror.Apply(xpPackManifest);
+            Console.WriteLine(JsonSerializer.Serialize(receipt, JsonFile.Options));
+            return receipt.Status is "Applied" or "RolledBack" ? 0 : 3;
+        }
+        else
+        {
+            if (profileId is null or MachineSeven.XpProfileId)
+                XpSystemThemesMirror.Restore();
+            var receipt = machine.HasRecoveryWorkFor(profileId ?? MachineSeven.DefaultProfileId) || profileId is null
+                ? machine.Restore(profileId)
+                : null;
+            Console.WriteLine(JsonSerializer.Serialize(receipt, JsonFile.Options));
+            return receipt == null || receipt.Status is "Applied" or "RolledBack" ? 0 : 3;
+        }
     }
     if(command=="taskbar-get")
     {Console.WriteLine(JsonSerializer.Serialize(new DesktopController().TaskbarSettings(),JsonFile.Options));return 0;}

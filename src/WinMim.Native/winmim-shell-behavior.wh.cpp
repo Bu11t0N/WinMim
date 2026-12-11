@@ -13,6 +13,73 @@ using LoadMenuFn=HMENU(WINAPI*)(HINSTANCE,LPCWSTR);
 LoadMenuFn originalLoadMenu=nullptr;
 std::wstring controller;
 bool useOwnTaskbarDialog=true;
+HANDLE themeWatcherThread=nullptr;
+HWND themeWatcherWindow=nullptr;
+constexpr UINT_PTR kThemeSyncTimerId=1;
+
+void LaunchXpThemeSync() {
+    if(controller.empty() || GetFileAttributesW(controller.c_str())==INVALID_FILE_ATTRIBUTES)return;
+    std::wstring cmd=L"\""+controller+L"\" --sync-xp-theme";
+    STARTUPINFOW si{sizeof(si)};
+    PROCESS_INFORMATION pi{};
+    if(CreateProcessW(controller.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi)) {
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+}
+
+LRESULT CALLBACK ThemeWatcherProc(HWND hwnd,UINT msg,WPARAM wParam,LPARAM lParam) {
+    if(msg==WM_THEMECHANGED) {
+        SetTimer(hwnd,kThemeSyncTimerId,500,nullptr);
+        return 0;
+    }
+    if(msg==WM_TIMER && wParam==kThemeSyncTimerId) {
+        KillTimer(hwnd,kThemeSyncTimerId);
+        LaunchXpThemeSync();
+        return 0;
+    }
+    if(msg==WM_CLOSE) {
+        DestroyWindow(hwnd);
+        return 0;
+    }
+    if(msg==WM_DESTROY) {
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(hwnd,msg,wParam,lParam);
+}
+
+DWORD WINAPI ThemeWatcherMain(LPVOID) {
+    HINSTANCE inst=GetModuleHandleW(nullptr);
+    WNDCLASSW wc{};
+    wc.lpfnWndProc=ThemeWatcherProc;
+    wc.hInstance=inst;
+    wc.lpszClassName=L"WinMimThemeSyncWatcher";
+    RegisterClassW(&wc);
+    // Must be a hidden top-level window (not HWND_MESSAGE) to receive broadcast WM_THEMECHANGED.
+    HWND hwnd=CreateWindowExW(0,wc.lpszClassName,L"",WS_OVERLAPPED,0,0,0,0,nullptr,nullptr,inst,nullptr);
+    themeWatcherWindow=hwnd;
+    if(hwnd) {
+        MSG msg{};
+        while(GetMessageW(&msg,nullptr,0,0)>0) {
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    themeWatcherWindow=nullptr;
+    UnregisterClassW(wc.lpszClassName,inst);
+    return 0;
+}
+
+bool IsExplorerProcess() {
+    wchar_t path[MAX_PATH]{};
+    DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);
+    if(n==0 || n>=MAX_PATH)return false;
+    std::wstring s(path,n);
+    for(auto& c:s)c=std::towlower(c);
+    const std::wstring suffix=L"\\explorer.exe";
+    return s.size()>=suffix.size() && s.compare(s.size()-suffix.size(),suffix.size(),suffix)==0;
+}
 
 void CleanTaskbarMenu(HMENU menu) {
     for(int position=GetMenuItemCount(menu)-1;position>=0;--position) {
@@ -70,7 +137,7 @@ Destination Route(LPCWSTR file) {
     if(uri==L"ms-settings:appsfeatures")return {L"control.exe",L"appwiz.cpl"};
     if(uri==L"ms-settings:notifications")return {L"explorer.exe",L"shell:::{05D7B0F4-2121-4EFF-BF6B-ED3F69B894D9}"};
     if(uri==L"ms-settings:themes" || uri==L"ms-settings:personalization" || uri==L"ms-settings:personalization-background" || uri==L"ms-settings:personalization-colors" || uri==L"ms-settings:personalization-start")
-        return {L"control.exe",L"/name Microsoft.Personalization"};
+        return {L"explorer.exe",L"shell:::{ED834ED6-4B5A-4bfe-8F11-A626DCB6A921}"};
     if(uri==L"ms-settings:display")return {L"control.exe",L"desk.cpl"};
     if(uri==L"ms-settings:defaultapps")return {L"control.exe",L"/name Microsoft.DefaultPrograms"};
     if(uri==L"ms-settings:easeofaccess-mousepointer" || uri==L"ms-settings:mousetouchpad")return {L"control.exe",L"main.cpl"};
@@ -111,7 +178,22 @@ BOOL Wh_ModInit() {
     auto shell=GetModuleHandleW(L"shell32.dll");
     if(!shell)shell=LoadLibraryW(L"shell32.dll");
     if(!shell)return FALSE;
-    return Wh_SetFunctionHook(reinterpret_cast<void*>(GetProcAddress(shell,"ShellExecuteExW")),reinterpret_cast<void*>(ExecuteExHook),reinterpret_cast<void**>(&originalEx))
+    bool ok = Wh_SetFunctionHook(reinterpret_cast<void*>(GetProcAddress(shell,"ShellExecuteExW")),reinterpret_cast<void*>(ExecuteExHook),reinterpret_cast<void**>(&originalEx))
         && Wh_SetFunctionHook(reinterpret_cast<void*>(GetProcAddress(shell,"ShellExecuteW")),reinterpret_cast<void*>(ExecuteHook),reinterpret_cast<void**>(&original))
         && Wh_SetFunctionHook(reinterpret_cast<void*>(LoadMenuW),reinterpret_cast<void*>(LoadMenuHook),reinterpret_cast<void**>(&originalLoadMenu));
+    if(ok && IsExplorerProcess() && !controller.empty()) {
+        themeWatcherThread=CreateThread(nullptr,0,ThemeWatcherMain,nullptr,0,nullptr);
+    }
+    return ok;
+}
+
+void Wh_ModUninit() {
+    if(themeWatcherWindow) {
+        PostMessageW(themeWatcherWindow,WM_CLOSE,0,0);
+    }
+    if(themeWatcherThread) {
+        WaitForSingleObject(themeWatcherThread,2000);
+        CloseHandle(themeWatcherThread);
+        themeWatcherThread=nullptr;
+    }
 }

@@ -37,23 +37,56 @@ public static class RetroBarHost
             plan.Changes.Add(new(){Kind=ChangeKind.File,Target="Runtime/RetroBar/"+name,Content=File.ReadAllBytes(path),Description="Классическая панель RetroBar: "+name});
         }
     }
+    private static bool IsExited(Process process)
+    {
+        try { return process.HasExited; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
+        catch (InvalidOperationException) { return true; }
+    }
+    private static bool HasLiveInstance()
+    {
+        foreach(var p in Process.GetProcessesByName("RetroBar"))using(p)
+            if(!IsExited(p))return true;
+        return false;
+    }
     public static void EnsureNoForeignInstance(string root)
     {
         foreach(var p in Process.GetProcessesByName("RetroBar"))using(p)
-            if(!string.Equals(WindowsProcessInfo.ImagePath(p.Id),Executable(root),StringComparison.OrdinalIgnoreCase))throw new IOException("Уже работает отдельный RetroBar. Завершите его перед применением.");
+        {
+            if(IsExited(p))continue;
+            string? image=WindowsProcessInfo.ImagePath(p.Id);
+            if(image==null&&IsExited(p))continue;
+            if(!string.Equals(image,Executable(root),StringComparison.OrdinalIgnoreCase))throw new IOException("Уже работает отдельный RetroBar. Завершите его перед применением.");
+        }
     }
     public static async Task StopAsync(string root)
     {
         EnsureNoForeignInstance(root);
         foreach(var p in Process.GetProcessesByName("RetroBar"))using(p)
         {
-            p.CloseMainWindow();try{await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(3));}
-            catch(TimeoutException){p.Kill();await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));}
+            try
+            {
+                if(IsExited(p))continue;
+                p.CloseMainWindow();
+                try{await p.WaitForExitAsync().WaitAsync(TimeSpan.FromMilliseconds(1500));}
+                catch(TimeoutException)
+                {
+                    if(!IsExited(p))
+                    {
+                        p.Kill();
+                        await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+                    }
+                }
+            }
+            catch(InvalidOperationException){}
+            catch(System.ComponentModel.Win32Exception){}
         }
+        var settle=DateTime.UtcNow.AddSeconds(2);
+        while(DateTime.UtcNow<settle&&HasLiveInstance())await Task.Delay(100);
     }
     public static async Task StartAsync(string root)
     {
-        EnsureNoForeignInstance(root);if(Process.GetProcessesByName("RetroBar").Length!=0)return;
+        EnsureNoForeignInstance(root);if(HasLiveInstance())return;
         string path=Executable(root);if(!File.Exists(path)||Hashing.Bytes(File.ReadAllBytes(path))!=ExecutableHash)throw new IOException("RetroBar отсутствует или изменён");
         using var p=Process.Start(new ProcessStartInfo(path){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(path)!,CreateNoWindow=true})??throw new IOException("Не удалось запустить RetroBar");
         // A process handle alone is not readiness. Wait for its taskbar window.

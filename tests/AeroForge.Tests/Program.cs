@@ -248,11 +248,12 @@ Test("all classic and XP targets build distinct real plans", () =>
     Assert(!snapshots["windows-95"].Colors.SequenceEqual(snapshots["windows-2000"].Colors));
     Assert(snapshots["windows-95"].Metrics!=snapshots["windows-me"].Metrics);
     var xp=Classic95Profile.Build(content,NewState(),before,target:"windows-xp",xpPack:fixture.Pack);
-    foreach(var (name,value) in new[]{("LaunchTo","1"),("AlwaysShowMenus","1"),("ShowStatusBar","1"),("AutoCheckSelect","0"),("ListviewShadow","1")})
+    foreach(var (name,value) in new[]{("LaunchTo","1"),("AlwaysShowMenus","1"),("ShowStatusBar","0"),("AutoCheckSelect","0"),("ListviewShadow","1")})
     {
         var setting=xp.Changes.Single(c=>c.Target==DesktopRegistryPolicy.Advanced&&c.ValueName==name);
         Assert(setting.ValueKind=="DWord"&&setting.Value==value&&DesktopRegistryPolicy.Allows(setting));
     }
+    Assert(xp.Changes.Any(c=>c.Target==@"HKCU\Software\OpenShell\StartMenu"&&c.ValueName=="ShowedStyle2"&&c.Value=="1"));
     Assert(xp.Changes.Any(c=>c.Target==DesktopRegistryPolicy.Explorer&&c.ValueName=="AltTabSettings"&&c.Value=="1"));
     Assert(xp.Changes.Any(c=>c.Target==DesktopRegistryPolicy.HiddenDesktopIcons&&c.ValueName=="{20D04FE0-3AEA-1069-A2D8-08002B30309D}"&&c.Value=="0"));
     Assert(xp.Changes.Any(c=>c.Target==DesktopRegistryPolicy.QuickAccess&&c.ValueName=="System.IsPinnedToNameSpaceTree"&&c.Value=="0"));
@@ -1092,6 +1093,42 @@ Test("XP shell profile includes classic file picker and classic desktop icons wi
     Assert(shell.Modules.Contains("winmim-shell-behavior"),"Missing winmim-shell-behavior in windowsxp");
     Assert(shell.Modules.Contains("winmim-classic-frames"),"Missing winmim-classic-frames in windowsxp");
 });
+Test("XP pack default path stays outside USERPROFILE and failed pending entries roll back cleanly",()=>
+{
+    string profile=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar;
+    Assert(!Path.GetFullPath(XpThemePack.UserAssets).StartsWith(profile,StringComparison.OrdinalIgnoreCase),"XpThemePack.UserAssets must not be inside USERPROFILE (DWM-1 cannot read it)");
+    // A partially written Pending entry that fails read-after-write verification must roll back cleanly, not become Conflict.
+    var backend=new PartialWriteBackend();
+    var manager=new TransactionManager(backend,NewState());
+    var change=FileChange("partial","desired");
+    backend.Write(change,ValueState.Desired(FileChange("partial","before")));
+    Throws(()=>manager.Apply(PlanOf(change)));
+    Assert(manager.History().Single().Status=="RolledBack","Failed pending entry must roll back cleanly");
+    Assert(Encoding.UTF8.GetString(backend.Read(change).Bytes!)=="before");
+});
+Test("XP system themes mirror and Control Panel theme-switch restore filter work cleanly",()=>
+{
+    var fixture=XpFixture();
+    string manifestPath=Path.Combine(fixture.Directory,"manifest.json");
+    JsonFile.Write(manifestPath,fixture.Pack.Manifest);
+    string mirrorDir=Path.Combine(NewState(),"Mirror"),mirrorState=Path.Combine(NewState(),"MirrorState");
+    var receipt=XpSystemThemesMirror.Apply(manifestPath,mirrorDir,mirrorState);
+    Assert(receipt.Status=="Applied"&&File.Exists(Path.Combine(mirrorDir,"test.msstyles"))&&!File.Exists(Path.Combine(mirrorDir,"test.ico")));
+    Assert(XpSystemThemesMirror.HasRecoveryWorkIn(mirrorState,mirrorDir));
+    XpSystemThemesMirror.Restore(mirrorDir,mirrorState);
+    Assert(!XpSystemThemesMirror.HasRecoveryWorkIn(mirrorState,mirrorDir)&&!File.Exists(Path.Combine(mirrorDir,"test.msstyles")));
+    var mirrorPlan=XpThemesCatalog.BuildPlan(fixture.Pack,NewState(),useSystemThemesMirror:true);
+    string themeText=Encoding.Unicode.GetString(mirrorPlan.Changes.Single().Content!);
+    Assert(themeText.Contains(@"%ResourceDir%\Themes\WinMimXP\test.msstyles",StringComparison.Ordinal));
+    Assert(themeText.Contains(@"Assets\test.ico,0",StringComparison.Ordinal));
+    Assert(XpThemesCatalog.IsThemeSwitchManagedChange(new(){Kind=ChangeKind.Registry,Target=Classic95Profile.ColorsKey,ValueName="Hilight"}));
+    Assert(XpThemesCatalog.IsThemeSwitchManagedChange(new(){Kind=ChangeKind.Registry,Target=@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}\DefaultIcon",ValueName=""}));
+    Assert(XpThemesCatalog.IsThemeSwitchManagedChange(new(){Kind=ChangeKind.Registry,Target=DesktopRegistryPolicy.Shell,ValueName="SkinVariationC2"}));
+    Assert(!XpThemesCatalog.IsThemeSwitchManagedChange(new(){Kind=ChangeKind.Registry,Target=@"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",ValueName="AeroForge"}));
+    Assert(XpThemesCatalog.DetectOpenShellVariation(@"C:\Themes\Homestead.msstyles",null)=="Olive Green");
+    Assert(XpThemesCatalog.DetectOpenShellVariation(@"C:\Themes\Metallic.msstyles",null)=="Silver");
+    Assert(XpThemesCatalog.DetectOpenShellVariation(@"C:\Themes\Luna.msstyles",null)=="");
+});
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;
 
@@ -1121,5 +1158,23 @@ sealed class SyntheticRelease(byte[] bytes) : HttpMessageHandler
         Requests++;
         if (Offline) throw new HttpRequestException("Synthetic connection failure");
         return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+    }
+}
+
+sealed class PartialWriteBackend : IChangeBackend
+{
+    private readonly Dictionary<string, ValueState> values = [];
+    private bool corrupted;
+    public void Validate(Change change) { }
+    public ValueState Read(Change c) => values.GetValueOrDefault(c.Target) ?? new();
+    public void Write(Change c, ValueState s)
+    {
+        if (!corrupted && s.Bytes is not null && Encoding.UTF8.GetString(s.Bytes) == "desired")
+        {
+            corrupted = true;
+            values[c.Target] = new() { Exists = true, Kind = "File", Bytes = Encoding.UTF8.GetBytes("mutated-by-os") };
+            return;
+        }
+        if (s.Exists) values[c.Target] = s; else values.Remove(c.Target);
     }
 }

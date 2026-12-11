@@ -113,15 +113,16 @@ public sealed class MachineSeven
     public static Dictionary<string,ValueState> Inspect() => new MachineSeven().InspectCurrent();
     public static bool IsConfigured() => new MachineSeven().IsCurrentConfigured();
 
-    public async Task<bool> EnsureConfiguredAsync(string profileId = DefaultProfileId, Func<string, Task>? elevatedRunner = null)
+    public async Task<bool> EnsureConfiguredAsync(string profileId = DefaultProfileId, Func<string, Task>? elevatedRunner = null, string? xpPackManifest = null)
     {
         string id = ValidateProfileId(profileId);
         Guard(false);
         if(transactions.History(false).Any(r=>r.Status is not ("Applied" or "RolledBack")))
             throw new InvalidOperationException(UiText.Get("MachineSeven.AWinMimSystemOperationIsIncompleteRestore"));
-        if(IsCurrentConfigured())return false;
+        bool needMirror = id == XpProfileId && !string.IsNullOrWhiteSpace(xpPackManifest);
+        if(IsCurrentConfigured() && !needMirror)return false;
         if (elevatedRunner is not null) await elevatedRunner(id);
-        else await ElevatedAsync("machine-seven-apply", id);
+        else await ElevatedAsync("machine-seven-apply", id, xpPackManifest);
         if(!IsCurrentConfigured())throw new IOException(UiText.Get("MachineSeven.SevenSystemSettingsFailedVerification"));
         return true;
     }
@@ -129,12 +130,13 @@ public sealed class MachineSeven
     public async Task RestoreElevatedAsync(string? ownerProfileId = null, Func<string?, Task>? elevatedRunner = null)
     {
         string? id = ownerProfileId is null ? null : ValidateProfileId(ownerProfileId);
-        if (id is not null && !HasRecoveryWorkFor(id)) return;
+        bool mirrorPending = id is null or XpProfileId && XpSystemThemesMirror.HasRecoveryWork;
+        if (id is not null && !HasRecoveryWorkFor(id) && !mirrorPending) return;
         if (elevatedRunner is not null) await elevatedRunner(id);
         else await ElevatedAsync("machine-seven-restore", id);
     }
 
-    private async Task ElevatedAsync(string operation, string? profileId = null)
+    private async Task ElevatedAsync(string operation, string? profileId = null, string? xpPackManifest = null)
     {
         Guard(false);
         string cli=DesktopController.FindHelper()
@@ -145,6 +147,11 @@ public sealed class MachineSeven
         {
             start.ArgumentList.Add("--profile");
             start.ArgumentList.Add(profileId);
+        }
+        if (!string.IsNullOrEmpty(xpPackManifest))
+        {
+            start.ArgumentList.Add("--xp-pack");
+            start.ArgumentList.Add(xpPackManifest);
         }
         start.ArgumentList.Add("--accept-experimental");
         using var child=Process.Start(start)??throw new IOException(UiText.Get("MachineSeven.CouldNotStartTheSystemAdapter"));

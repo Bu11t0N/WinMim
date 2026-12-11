@@ -5,7 +5,7 @@ def register(catalog):
     source=ROOT/'src/WinMim.Native/winmim-shell-behavior.wh.cpp'
     module={'id':'winmim-shell-behavior','name':'WinMim: классические переходы оболочки',
       'description':'Свойства панели задач и классические страницы Панели управления (Персонализация, Экран, Звук, Мышь и др.) вместо Параметров.',
-      'category':'Поведение','author':'WinMim contributors','version':'0.2.0','license':'GPL-3.0',
+      'category':'Поведение','author':'WinMim contributors','version':'0.3.0','license':'GPL-3.0',
       'sourceUrl':'src/WinMim.Native/winmim-shell-behavior.wh.cpp',
       'sourcePath':'src/WinMim.Native/winmim-shell-behavior.wh.cpp','sourceSha256':sha(source),
       'includes':['explorer.exe','StartMenu.exe','WinMim.ShellProbe.exe'],'excludes':[], 'architecture':['x86-64'],

@@ -44,6 +44,22 @@ public partial class App : Application
                 }
                 return;
             }
+            if(e.Args.FirstOrDefault()=="--sync-xp-theme")
+            {
+                ShutdownMode=ShutdownMode.OnExplicitShutdown;
+                string errFile=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AeroForge","xp-sync-error.txt");
+                try
+                {
+                    string content = AeroForge.App.MainWindow.FindContent();
+                    await Classic95Setup.SyncActiveXpThemeAsync(content);
+                    if(File.Exists(errFile))File.Delete(errFile);
+                }
+                catch(Exception error)
+                {
+                    try{Directory.CreateDirectory(Path.GetDirectoryName(errFile)!);File.WriteAllText(errFile,error.ToString());}catch{}
+                }
+                Shutdown();return;
+            }
             if(e.Args.FirstOrDefault()=="--resume-shell")
             {
                 ShutdownMode=ShutdownMode.OnExplicitShutdown;

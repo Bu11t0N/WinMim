@@ -56,14 +56,14 @@ public static class Classic95Profile
                 .Concat(new[]{"FavoritesItem.Command=favorites","FavoritesItem.Label="+(russian?"Избранное":"Favorites")}).ToArray();
         if(theme.Xp)
             menu=menu.Where(line=>!line.StartsWith("Items=")).Concat(new[]{
-                "Items=COLUMN_PADDING, ProgramsMenu, SEPARATOR, RunItem, COLUMN_BREAK, UserDocumentsItem, DocumentsMenu, UserPicturesItem, UserMusicItem, ComputerItem, NetworkItem, SEPARATOR, ControlPanelItem, PrintersItem, SEPARATOR, HelpItem, FindMenu, RunItem2, SEPARATOR, LogOffItem, ShutdownItem",
+                "Items=COLUMN_PADDING, ProgramsMenu, COLUMN_BREAK, UserDocumentsItem, DocumentsMenu, UserPicturesItem, UserMusicItem, ComputerItem, NetworkItem, SEPARATOR, ControlPanelItem, PrintersItem, SEPARATOR, HelpItem, FindMenu, RunItem2, SEPARATOR, LogOffItem, ShutdownItem",
                 "UserDocumentsItem.Command=user_documents","UserDocumentsItem.Label="+(russian?"Мои документы":"My Documents"),
                 "UserPicturesItem.Command=user_pictures","UserPicturesItem.Label="+(russian?"Мои рисунки":"My Pictures"),
                 "UserMusicItem.Command=user_music","UserMusicItem.Label="+(russian?"Моя музыка":"My Music"),
                 "ComputerItem.Command=computer","ComputerItem.Label="+(russian?"Мой компьютер":"My Computer"),
                 "NetworkItem.Command=network_connections","NetworkItem.Label="+(russian?"Сетевое окружение":"My Network Places"),
-                "RunItem2.Command=run","RunItem2.Label="+(russian?"Выполнить…":"Run..."),
-                "LogOffItem.Command=logoff","LogOffItem.Label="+(russian?"Выход из системы…":"Log Off...")}).ToArray();
+                "RunItem2.Command=run","RunItem2.Label="+(russian?"Выполнить…":"Run..."),"RunItem2.Icon=shell32.dll,328",
+                "LogOffItem.Command=logoff","LogOffItem.Label="+(russian?"Выход из системы…":"Log Off..."),"LogOffItem.Icon=shell32.dll,44"}).ToArray();
 
         string iconDirectory = privateIcons ?? PrivateIcons;
         bool originals = xp is not null || Directory.Exists(iconDirectory);
@@ -88,7 +88,7 @@ public static class Classic95Profile
         }
         if(originals)
         {
-            var menuIcons=new Dictionary<string,string>{{"ProgramsMenu","programs"},{"DocumentsMenu","documents"},{"SettingsMenu","settings"},{"FindMenu","search"},{"HelpItem","help"},{"RunItem","run"},{"RunItem2","run"},{"ShutdownItem","shutdown"}};
+            var menuIcons=new Dictionary<string,string>{{"ProgramsMenu","programs"},{"DocumentsMenu","documents"},{"SettingsMenu","settings"},{"FindMenu","search"},{"HelpItem","help"},{"RunItem","run"},{"RunItem2","run"},{"LogOffItem","shutdown"},{"ShutdownItem","shutdown"}};
             menu=menu.Select(line=>{int at=line.IndexOf(".Icon=",StringComparison.Ordinal);return at>0&&menuIcons.TryGetValue(line[..at],out string? role)&&HasIcon(role,out string iconPath)?line[..(at+6)]+iconPath:line;}).ToArray();
             var extraMenuIcons = new List<string>();
             if (HasIcon("printers", out string printersIcon)) extraMenuIcons.Add("PrintersItem.Icon=" + printersIcon);
@@ -103,11 +103,14 @@ public static class Classic95Profile
                 foreach(string clsid in new[]{"{26EE0668-A00A-44D7-9371-BEB064C98683}","{21EC2020-3AEA-1069-A2DD-08002B30309D}","{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}"})
                     foreach(string prefix in new[]{@"HKCU\Software\Classes\CLSID\",@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID\"})Set(prefix+clsid+@"\DefaultIcon","",cplIcon);
         }
+        // Suppress Open-Shell's first-run Settings dialog so clicking Start opens the menu immediately.
+        Set(@"HKCU\Software\OpenShell\StartMenu","ShowedStyle2","1","DWord");
         Set(DesktopRegistryPolicy.Shell,theme.Xp?"MenuItems2":"MenuItems1",System.Text.Json.JsonSerializer.Serialize(menu),"MultiString");
         if(theme.Xp){
             Set(DesktopRegistryPolicy.Advanced,"LaunchTo","1","DWord");
             Set(DesktopRegistryPolicy.Advanced,"AlwaysShowMenus","1","DWord");
-            Set(DesktopRegistryPolicy.Advanced,"ShowStatusBar","1","DWord");
+            // classic-explorer-statusbar provides the XP status bar; keep Win10's modern bar off to prevent duplicates.
+            Set(DesktopRegistryPolicy.Advanced,"ShowStatusBar","0","DWord");
             Set(DesktopRegistryPolicy.Advanced,"AutoCheckSelect","0","DWord");
             Set(DesktopRegistryPolicy.Advanced,"NavPaneExpandToCurrentFolder","0","DWord");
             // Native Windows XP Alt+Tab dialog (built into Windows 10 Explorer).

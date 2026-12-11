@@ -15,10 +15,11 @@ if (!$Version) {
     $projectProperties = [xml](Get-Content -LiteralPath (Join-Path $root 'Directory.Build.props') -Raw)
     $Version = $projectProperties.Project.PropertyGroup.Version
 }
-if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid MSI version' }
-if (!$Output) { $Output = Join-Path $root "build/installer/WinMim-Preview-$Version-x64.msi" }
-$Output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
+if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid installer version' }
+if (!$BundleOutput) { $BundleOutput = if ($Output) { $Output } else { Join-Path $root "build/installer/WinMim-Preview-$Version-x64-Setup.exe" } }
+$BundleOutput = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BundleOutput)
 $staging = Join-Path $root ('build/installer/staging-' + [Guid]::NewGuid().ToString('N'))
+$internalMsi = Join-Path $staging "WinMim-Internal-$Version.msi"
 $payload = Join-Path $staging 'payload'
 New-Item -ItemType Directory -Path $payload -Force | Out-Null
 
@@ -85,19 +86,19 @@ try {
     $licenseText = $licenseText -replace '\r?\n', '\par '
     $rtf = '{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}\fs20 Preview for Windows 10/11 x64. Requires the x64 .NET 10 Desktop Runtime.\par\par ' + $licenseText + '}'
     Set-Content -LiteralPath $licenseRtf -Value $rtf -Encoding ascii
-    New-Item -ItemType Directory -Path (Split-Path -Parent $Output) -Force | Out-Null
+    New-Item -ItemType Directory -Path (Split-Path -Parent $BundleOutput) -Force | Out-Null
 
-    & $Wix build installer/WinMim.wxs -arch x64 -ext $UiExtension -ext $NetFxExtension -d "Version=$Version" -d "Payload=$payload" -d "LicenseRtf=$licenseRtf" -pdbtype none -out $Output
-    if ($LASTEXITCODE -ne 0) { throw 'WiX MSI build failed' }
-    Get-FileHash -LiteralPath $Output -Algorithm SHA256
+    & $Wix build installer/WinMim.wxs -arch x64 -ext $UiExtension -ext $NetFxExtension -d "Version=$Version" -d "Payload=$payload" -d "LicenseRtf=$licenseRtf" -pdbtype none -out $internalMsi
+    if ($LASTEXITCODE -ne 0) { throw 'WiX embedded MSI build failed' }
 
-    if (!$BundleOutput) { $BundleOutput = Join-Path $root "build/installer/WinMim-Preview-$Version-x64-Setup.exe" }
-    $BundleOutput = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BundleOutput)
     $iconPath = Join-Path $root 'assets/branding/WinMim.ico'
-    & $Wix build installer/WinMimBundle.wxs -arch x64 -ext $BalExtension -ext $NetFxExtension -d "Version=$Version" -d "MsiPath=$Output" -d "LicenseRtf=$licenseRtf" -d "IconPath=$iconPath" -pdbtype none -out $BundleOutput
-    if ($LASTEXITCODE -ne 0) { throw 'WiX Setup Bundle build failed' }
+    & $Wix build installer/WinMimBundle.wxs -arch x64 -ext $BalExtension -ext $NetFxExtension -d "Version=$Version" -d "MsiPath=$internalMsi" -d "LicenseRtf=$licenseRtf" -d "IconPath=$iconPath" -pdbtype none -out $BundleOutput
+    if ($LASTEXITCODE -ne 0) { throw 'WiX Setup.exe build failed' }
     Get-FileHash -LiteralPath $BundleOutput -Algorithm SHA256
 }
 finally {
     Pop-Location
+    if (Test-Path -LiteralPath $staging) {
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }

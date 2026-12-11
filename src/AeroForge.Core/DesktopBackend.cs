@@ -66,7 +66,12 @@ public sealed class DesktopBackend(string root,bool preserveStyleMetrics=false) 
         {
             if(preserveStyleMetrics)RefreshProcessThemeCache();
             var path = new StringBuilder(32768); var color = new StringBuilder(256); var size = new StringBuilder(256);
-            Marshal.ThrowExceptionForHR(GetCurrentThemeName(path,path.Capacity,color,color.Capacity,size,size.Capacity));
+            int hr = GetCurrentThemeName(path, path.Capacity, color, color.Capacity, size, size.Capacity);
+            // 0x80070490 (ERROR_NOT_FOUND / E_PROP_ID_UNSUPPORTED) means no visual style is currently active.
+            // Return an absent state instead of throwing so rollback can cleanly restore the original style.
+            if (hr == unchecked((int)0x80070490))
+                return new() { Exists = false, Kind = "VisualStyle", Value = "" };
+            Marshal.ThrowExceptionForHR(hr);
             return new() { Exists=true,Kind="VisualStyle",Value=new VisualStyleState(path.ToString(),color.ToString(),size.ToString()).Encode() };
         }
         if (change.Kind == ChangeKind.Wallpaper)

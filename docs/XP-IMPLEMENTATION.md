@@ -2,20 +2,18 @@
 
 [Русский](XP-IMPLEMENTATION.ru.md) · [WinMim on GitHub](https://github.com/Bu11t0N/WinMim)
 
-The Windows XP mode in WinMim 0.1.8 Preview transforms Windows 10 x64 (19041–19045) into an authentic Windows XP environment out of the box, without manually searching for theme files or picking Luna color variants inside WinMim.
-
-> A full apply → Control Panel theme switch → restore cycle in a clean Windows 10 VM should be verified before tagging `v0.1.8`.
+The Windows XP mode in WinMim 0.1.9 Preview transforms Windows 10 x64 (19041–19045) into an authentic Windows XP environment out of the box, without manually searching for theme files or picking Luna color variants inside WinMim.
 
 ## Quick Start (Zero Manual Setup)
 
-1. Install WinMim using **`WinMim-Preview-0.1.8-x64-Setup.exe`** (automatically installs the required Microsoft **.NET 10 Desktop Runtime (x64)** if missing).
+1. Install WinMim using **`WinMim-Preview-0.1.9-x64-Setup.exe`** (automatically installs the required Microsoft **.NET 10 Desktop Runtime (x64)** if missing).
 2. Launch WinMim **as a standard user (not elevated)**.
 3. Select **Windows XP** and click **Prepare Theme**:
    - Downloads and installs **Open-Shell 4.4.198** (official GitHub release, SHA-256 verified)
-   - Automatically downloads and imports the verified **Windows XP resource pack** (`WinMim-XP-Pack-0.1.8.zip`, SHA-256 verified via `content/xp/pack-source.json`)
+   - Automatically downloads and imports the verified **Windows XP resource pack** (`WinMim-XP-Pack-0.1.9.zip`, SHA-256 verified via `content/xp/pack-source.json`) into DWM-readable `%ProgramData%\WinMim\Packs\WindowsXP`
    - Downloads and installs **SecureUxTheme 4.0.0** (reboot Windows once when prompted)
 4. After reboot, open WinMim and click **Apply**.
-5. To switch between **Windows XP (Blue)**, **Windows XP (Olive Green)**, and **Windows XP (Silver)** — just like on real Windows XP — open **Windows Control Panel → Personalization** (WinMim registers all XP styles as standard `.theme` files in `%LOCALAPPDATA%\Microsoft\Windows\Themes\`).
+5. To switch between **Windows XP (Blue)**, **Windows XP (Olive Green)**, and **Windows XP (Silver)** — just like on real Windows XP — open **Control Panel → Personalization** (`shell:::{ED834ED6-4B5A-4bfe-8F11-A626DCB6A921}`): window frames, RetroBar taskbar color, and Open-Shell Start Menu skin all switch together automatically.
 6. To revert everything cleanly back to Windows 10, click **Restore previous appearance** or run `WinMim.exe --restore-theme`.
 
 ## What It Transforms

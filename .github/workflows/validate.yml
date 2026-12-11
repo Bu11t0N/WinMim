@@ -25,7 +25,7 @@ jobs:
         run: python -m unittest discover -s tests -p 'test_*.py'
       - name: Verify native binaries
         run: python tools/verify_native.py
-      - name: Build WinMim Preview MSI
+      - name: Build WinMim Preview Setup.exe
         shell: pwsh
         run: |
           $wixRoot = Join-Path $env:RUNNER_TEMP 'winmim-wix'
@@ -47,11 +47,9 @@ jobs:
           $netfx = Join-Path $wixRoot '.wix/extensions/WixToolset.Netfx.wixext/6.0.2/wixext6/WixToolset.Netfx.wixext.dll'
           $bal = Join-Path $wixRoot '.wix/extensions/WixToolset.BootstrapperApplications.wixext/6.0.2/wixext6/WixToolset.BootstrapperApplications.wixext.dll'
           ./tools/build-installer.ps1 -Wix $wix -UiExtension $ui -NetFxExtension $netfx -BalExtension $bal
-      - name: Upload WinMim Preview Installers
+      - name: Upload WinMim Preview Installer
         uses: actions/upload-artifact@v4
         with:
-          name: WinMim-Preview-x64
-          path: |
-            build/installer/*.msi
-            build/installer/*-Setup.exe
+          name: WinMim-Preview-x64-Setup
+          path: build/installer/*-Setup.exe
           if-no-files-found: error
