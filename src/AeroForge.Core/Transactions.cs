@@ -155,7 +155,7 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
     }
     // Stop at another owner's latest layer. Older entries can depend on it.
     public void RollbackOwned(IProgress<string>? progress = null, Func<Receipt,bool>? owns = null,
-        IReadOnlySet<string>? preserveUserChanges = null)
+        IReadOnlySet<string>? preserveUserChanges = null, Func<JournalEntry, ValueState, bool>? acceptCurrentState = null)
     {
         using var transactionLock = Lock();
         var active = History(false).Where(item => item.Status != "RolledBack").ToArray();
@@ -168,7 +168,7 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
         foreach (var receipt in active)
         {
             if (owns is not null && !owns(receipt)) return;
-            var result = RestoreReceipt(ReadReceipt(receipt.FilePath), progress, preserveUserChanges);
+            var result = RestoreReceipt(ReadReceipt(receipt.FilePath), progress, preserveUserChanges, acceptCurrentState);
             if (result.Status != "RolledBack")
                 throw new IOException(UiText.Get("Transactions.TheJournalNeedsAnotherRecoveryAttempt") + receipt.ProfileName + " (" + receipt.Id + "). "
                     + string.Join(" ", result.Entries.Where(entry => entry.Error is not null).Select(entry => entry.Error)));
@@ -189,12 +189,14 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
         return RestoreReceipt(receipt, progress, preserveUserChanges);
     }
 
-    private Receipt RestoreReceipt(Receipt receipt, IProgress<string>? progress, IReadOnlySet<string>? preserveUserChanges)
+    private Receipt RestoreReceipt(Receipt receipt, IProgress<string>? progress, IReadOnlySet<string>? preserveUserChanges,
+        Func<JournalEntry, ValueState, bool>? acceptCurrentState = null)
     {
         foreach (var entry in receipt.Entries) backend.Validate(entry.Change);
-        return RollbackInternal(receipt, progress,preserveUserChanges);
+        return RollbackInternal(receipt, progress, preserveUserChanges, acceptCurrentState);
     }
-    private Receipt RollbackInternal(Receipt receipt, IProgress<string>? progress,IReadOnlySet<string>? preserveUserChanges=null)
+    private Receipt RollbackInternal(Receipt receipt, IProgress<string>? progress, IReadOnlySet<string>? preserveUserChanges = null,
+        Func<JournalEntry, ValueState, bool>? acceptCurrentState = null)
     {
         receipt.Status = "RollingBack"; Save(receipt);
         foreach (var entry in receipt.Entries.AsEnumerable().Reverse())
@@ -203,10 +205,11 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
             try
             {
                 progress?.Report(UiText.Get("Transactions.Restoring") + entry.Change.Description);
-                string current = backend.Read(entry.Change).Fingerprint;
+                var currentState = backend.Read(entry.Change);
+                string current = currentState.Fingerprint;
                 if (current != entry.Before.Fingerprint)
                 {
-                    if (current != entry.ExpectedAfter)
+                    if (current != entry.ExpectedAfter && acceptCurrentState?.Invoke(entry, currentState) != true)
                     {
                         if(preserveUserChanges?.Contains(entry.Change.Identity)==true)
                         {entry.State="Preserved";entry.Error=null;Save(receipt);continue;}

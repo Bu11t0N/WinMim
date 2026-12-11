@@ -15,7 +15,7 @@
     <netfx:DotNetCompatibilityCheck Property="WINMIMDESKTOPRUNTIME" Platform="x64"
                                     RuntimeType="desktop" Version="10.0.0" RollForward="latestPatch" />
     <Launch Condition='Installed OR WINMIMDESKTOPRUNTIME = "0"'
-            Message="Install the x64 .NET 10 Desktop Runtime before installing WinMim." />
+            Message="WinMim requires the x64 .NET 10 Desktop Runtime. Use WinMim-Preview-$(var.Version)-x64-Setup.exe to install it automatically, or download it from Microsoft: https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/Bu11t0N/WinMim" />
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="WinMim" />

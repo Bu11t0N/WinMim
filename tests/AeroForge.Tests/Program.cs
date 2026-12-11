@@ -1,4 +1,4 @@
-﻿using AeroForge.Core;
+using AeroForge.Core;
 using System.Text;
 using System.Diagnostics;
 
@@ -1006,6 +1006,94 @@ Test("runtime status reads live delete-on-close UTF16 metadata and distinguishes
         Assert(host.ExplorerStates().Single().Status=="Loaded");
     }
     Assert(new ShellHost(root,new Catalog()).ExplorerStates().Length==0);
+});
+Test("XP themes catalog generates Control Panel .theme files for all pack styles and maps RetroBar themes",()=>
+{
+    string dir=NewState(),lunaDir=Path.Combine(dir,"Luna");Directory.CreateDirectory(lunaDir);
+    byte[] pe=new byte[128];pe[0]=77;pe[1]=90;pe[60]=64;pe[64]=80;pe[65]=69;
+    byte[] icon=Convert.FromHexString("0000010001000101000001002000300000001600000028000000010000000200000001002000000000000400000000000000000000000000000000000000FF00FFFF00000000");
+    byte[] jpg=[0xFF,0xD8,0xFF,0xD9];
+    File.WriteAllBytes(Path.Combine(lunaDir,"Luna.msstyles"),pe);
+    File.WriteAllBytes(Path.Combine(lunaDir,"Homestead.msstyles"),pe);
+    File.WriteAllBytes(Path.Combine(lunaDir,"Metallic.msstyles"),pe);
+    File.WriteAllBytes(Path.Combine(dir,"test.ico"),icon);
+    File.WriteAllBytes(Path.Combine(dir,"Bliss.jpg"),jpg);
+    var manifest=new XpPackManifest
+    {
+        Source="unit-test multi-style fixture",License="test only",Style="Luna/Luna.msstyles",Wallpaper="Bliss.jpg",
+        Files=[new("Luna/Luna.msstyles",Hashing.Bytes(pe)),new("Luna/Homestead.msstyles",Hashing.Bytes(pe)),new("Luna/Metallic.msstyles",Hashing.Bytes(pe)),new("test.ico",Hashing.Bytes(icon)),new("Bliss.jpg",Hashing.Bytes(jpg))],
+        Icons=new[]{"computer","documents","network","recycle-empty","recycle-full","programs","settings","search","help","run","shutdown","printers","start"}.ToDictionary(r=>r,_=>"test.ico")
+    };
+    var pack=XpThemePack.Read(manifest,dir);
+    string stagedRoot=Path.Combine(NewState(),"Root");
+    var plan=XpThemesCatalog.BuildPlan(pack,stagedRoot);
+    Assert(plan.Changes.Count==3,$"Expected 3 .theme files, got {plan.Changes.Count}");
+    var names=plan.Changes.Select(c=>c.Target).OrderBy(x=>x,StringComparer.Ordinal).ToArray();
+    Assert(names.SequenceEqual(["WinMim-XP-Homestead.theme","WinMim-XP-Luna.theme","WinMim-XP-Metallic.theme"]));
+    string lunaTheme=Encoding.Unicode.GetString(plan.Changes.Single(c=>c.Target=="WinMim-XP-Luna.theme").Content!);
+    Assert(lunaTheme.Contains("[VisualStyles]",StringComparison.Ordinal)&&lunaTheme.Contains("Luna.msstyles",StringComparison.Ordinal)&&lunaTheme.Contains("Bliss.jpg",StringComparison.Ordinal));
+    Assert(XpThemesCatalog.DetectRetroBarTheme(@"C:\XP\Luna\Luna.msstyles",null)=="Windows XP Blue");
+    Assert(XpThemesCatalog.DetectRetroBarTheme(@"C:\XP\Luna\Homestead.msstyles",null)=="Windows XP Olive Green");
+    Assert(XpThemesCatalog.DetectRetroBarTheme(@"C:\XP\Luna\Metallic.msstyles",null)=="Windows XP Silver");
+    Assert(XpThemesCatalog.IsStyleFromPack(pack,Path.Combine(dir,"Luna","Metallic.msstyles")));
+    string unrelatedStyle = Path.Combine(lunaDir, "Unlisted.msstyles");
+    File.WriteAllBytes(unrelatedStyle, pe);
+    Assert(!XpThemesCatalog.IsStyleFromPack(pack, unrelatedStyle));
+    Assert(!XpThemesCatalog.IsStyleFromPack(pack,@"C:\Windows\Resources\Themes\Aero\Aero.msstyles"));
+});
+Test("Control Panel XP style switching rolls back cleanly while rejecting unrelated external styles",()=>
+{
+    var backend=new MemoryBackend();var manager=new TransactionManager(backend,NewState());
+    var style=new Change{Kind=ChangeKind.VisualStyle,Target="Windows.VisualStyle",ValueKind="VisualStyle",Value=new VisualStyleState(@"C:\XP\Luna\Luna.msstyles","NormalColor","NormalSize").Encode()};
+    backend.Write(style,new(){Exists=true,Kind="VisualStyle",Value=new VisualStyleState(@"C:\Windows\Resources\Themes\Aero\Aero.msstyles","NormalColor","NormalSize").Encode()});
+    var plan=PlanOf(style);plan.Exclusive=true;
+    manager.Apply(plan);
+    // Simulate user switching from Luna Blue to Luna Silver inside Windows Control Panel
+    backend.Write(style,new(){Exists=true,Kind="VisualStyle",Value=new VisualStyleState(@"C:\XP\Luna\Metallic.msstyles","NormalColor","NormalSize").Encode()});
+    bool AcceptPackStyle(JournalEntry e,ValueState cur)=>e.Change.Kind==ChangeKind.VisualStyle&&cur.Value is not null&&VisualStyleState.Decode(cur.Value).Path.StartsWith(@"C:\XP\Luna\",StringComparison.OrdinalIgnoreCase);
+    manager.RollbackOwned(acceptCurrentState:AcceptPackStyle);
+    Assert(VisualStyleState.Decode(backend.Read(style).Value!).Path.Equals(@"C:\Windows\Resources\Themes\Aero\Aero.msstyles",StringComparison.OrdinalIgnoreCase));
+    // Now verify an external non-XP style is still protected as a conflict
+    manager.Apply(plan);
+    backend.Write(style,new(){Exists=true,Kind="VisualStyle",Value=new VisualStyleState(@"C:\Custom\ThirdParty.msstyles","NormalColor","NormalSize").Encode()});
+    Throws(()=>manager.RollbackOwned(acceptCurrentState:AcceptPackStyle));
+    Assert(VisualStyleState.Decode(backend.Read(style).Value!).Path.Equals(@"C:\Custom\ThirdParty.msstyles",StringComparison.OrdinalIgnoreCase));
+});
+Test("XP pack auto-download verifies SHA-256 and imports into an immutable folder",()=>
+{
+    var fixture=XpFixture();
+    string zipDir=NewState();Directory.CreateDirectory(zipDir);
+    string zipPath=Path.Combine(zipDir,"pack.zip");
+    JsonFile.Write(Path.Combine(fixture.Directory,"manifest.json"),fixture.Pack.Manifest);
+    System.IO.Compression.ZipFile.CreateFromDirectory(fixture.Directory,zipPath);
+    byte[] zipBytes=File.ReadAllBytes(zipPath);
+    string contentDir=NewState();
+    string xpDir=Path.Combine(contentDir,"xp");Directory.CreateDirectory(xpDir);
+    var dep=new Dependency{Id="xp-pack",Name="WinMim XP Pack",Version="0.1.8",FileName="WinMim-XP-Pack-0.1.8.zip",DownloadUrl="https://github.com/Bu11t0N/WinMim/releases/download/v0.1.8/WinMim-XP-Pack-0.1.8.zip",Sha256=Hashing.Bytes(zipBytes)};
+    JsonFile.Write(Path.Combine(xpDir,"pack-source.json"),dep);
+    var transport=new SyntheticRelease(zipBytes);
+    string cacheDir=NewState(),destRoot=NewState(),selPath=Path.Combine(NewState(),"xp-pack.json");
+    bool downloaded=ThemePreparation.PrepareXpPackAsync(contentDir,cacheDir,transport:transport,destinationRoot:destRoot,selectionPath:selPath).GetAwaiter().GetResult();
+    Assert(downloaded&&transport.Requests==1);
+    Assert(File.Exists(selPath));
+    string selectedManifest=JsonFile.Read<string>(selPath);
+    var imported=XpThemePack.ReadPersonalManifest(selectedManifest);
+    Assert(imported.Manifest.Style=="test.msstyles");
+    // Corrupt SHA-256 must fail
+    dep.Sha256=new string('0',64);
+    JsonFile.Write(Path.Combine(xpDir,"pack-source.json"),dep);
+    Throws(()=>ThemePreparation.PrepareXpPackAsync(contentDir,NewState(),transport:new SyntheticRelease(zipBytes),destinationRoot:NewState(),selectionPath:Path.Combine(NewState(),"bad.json")).GetAwaiter().GetResult());
+});
+Test("XP shell profile includes classic file picker and classic desktop icons without blockers",()=>
+{
+    string content=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"../../../../../content"));
+    var store=new ContentStore(content);var catalog=store.Load();
+    var shell=new ProfilePlanner(store,catalog).Build("windowsxp");
+    Assert(shell.Blockers.Count==0,string.Join("; ",shell.Blockers));
+    Assert(shell.Modules.Contains("classic-file-picker-dialog"),"Missing classic-file-picker-dialog in windowsxp");
+    Assert(shell.Modules.Contains("classic-desktop-icons"),"Missing classic-desktop-icons in windowsxp");
+    Assert(shell.Modules.Contains("winmim-shell-behavior"),"Missing winmim-shell-behavior in windowsxp");
+    Assert(shell.Modules.Contains("winmim-classic-frames"),"Missing winmim-classic-frames in windowsxp");
 });
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;

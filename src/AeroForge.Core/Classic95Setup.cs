@@ -10,6 +10,7 @@ public sealed class Classic95Setup
     private readonly Catalog? catalog;
     private readonly TransactionManager shellTransactions,desktopTransactions;
     private readonly TransactionManager panelTransactions;
+    private readonly TransactionManager themeFilesTransactions;
     private readonly ShellHost host;
     private readonly string root;
     private readonly Func<bool,Task> switchSession;
@@ -34,6 +35,7 @@ public sealed class Classic95Setup
         shellTransactions=new(new WindowsBackend(Path.Combine(Data,"Host")),Path.Combine(Data,"State"));
         desktopTransactions=new(new DesktopBackend(root,preserveStyleMetrics:true),Path.Combine(Data,"Classic95State"));
         panelTransactions=new(new RetroBarSettingsBackend(RetroBarHost.SettingsPath),Path.Combine(Data,"ClassicPanelState"));
+        themeFilesTransactions=new(new WindowsBackend(XpThemesCatalog.UserThemesDirectory),Path.Combine(Data,"ClassicThemesState"));
     }
     public static bool IsActive=>Directory.Exists(Path.Combine(Data,"Classic95State")) && new TransactionManager(new DesktopBackend(Path.Combine(Data,"Classic95")),Path.Combine(Data,"Classic95State")).History(false).Any(r=>r.Status!="RolledBack");
     public static string? ActiveTarget=>Directory.Exists(Path.Combine(Data,"Classic95State"))?new TransactionManager(new DesktopBackend(Path.Combine(Data,"Classic95")),Path.Combine(Data,"Classic95State")).History(false).Where(r=>r.Status!="RolledBack").Select(r=>ClassicThemes.FromReceipt(r.ProfileId)).FirstOrDefault():null;
@@ -46,6 +48,8 @@ public sealed class Classic95Setup
             .History(false).Any(receipt => receipt.Status != "RolledBack" && receipt.ProfileId is "windows95" or "windowsxp")
         || new TransactionManager(new RetroBarSettingsBackend(RetroBarHost.SettingsPath), Path.Combine(Data, "ClassicPanelState"))
             .History(false).Any(receipt => receipt.Status != "RolledBack")
+        || new TransactionManager(new WindowsBackend(XpThemesCatalog.UserThemesDirectory), Path.Combine(Data, "ClassicThemesState"))
+            .History(false).Any(receipt => receipt.Status != "RolledBack")
         || new MachineSeven().HasRecoveryWorkFor(MachineSeven.XpProfileId);
 
     private static ClassicTransition? ReadTransition() =>
@@ -56,7 +60,8 @@ public sealed class Classic95Setup
     private sealed record ClassicTransition(string Target, string Phase, bool RestartMenu, bool RestartEngine);
 
     private string RecoveryTarget() => ReadTransition()?.Target ?? ActiveTarget
-        ?? (new MachineSeven().HasRecoveryWorkFor(MachineSeven.XpProfileId) ? "windows-xp"
+        ?? (new MachineSeven().HasRecoveryWorkFor(MachineSeven.XpProfileId)
+            || themeFilesTransactions.History(false).Any(receipt => receipt.Status != "RolledBack") ? "windows-xp"
         : shellTransactions.History(false).FirstOrDefault(
             receipt => receipt.Status != "RolledBack" && receipt.ProfileId is "windows95" or "windowsxp")?.ProfileId
             == "windowsxp" ? "windows-xp" : "windows-95");
@@ -168,6 +173,7 @@ public sealed class Classic95Setup
             // apply or an immediate transaction rollback. Start its host only
             // after all desktop settings have reached their committed state.
             desktopReceipt=desktopTransactions.Apply(plan,progress,token,allowProfileUpdate:true);
+            if(xp!=null)themeFilesTransactions.Apply(XpThemesCatalog.BuildPlan(xp,root),progress,token,allowProfileUpdate:true);
             if(target!="windows-95")panelTransactions.Apply(RetroBarSettingsBackend.Plan(theme,Path.Combine(root,"QuickLaunch"),xp?.RetroBarTheme),progress,token);
             }, () =>
             {
@@ -245,9 +251,10 @@ public sealed class Classic95Setup
             try { await action(); }
             catch (Exception error) { errors.Add(new IOException(stage + ": " + error.Message, error)); }
         }
-        Task UndoAsync(TransactionManager manager, Func<Receipt,bool>? owns = null, IReadOnlySet<string>? preserve = null)
+        Task UndoAsync(TransactionManager manager, Func<Receipt,bool>? owns = null, IReadOnlySet<string>? preserve = null,
+            Func<JournalEntry, ValueState, bool>? acceptCurrentState = null)
         {
-            manager.RollbackOwned(progress, owns, preserve);
+            manager.RollbackOwned(progress, owns, preserve, acceptCurrentState);
             return Task.CompletedTask;
         }
 
@@ -267,8 +274,14 @@ public sealed class Classic95Setup
                 await host.StopAsync();
                 engineStopped = true;
             });
+            var xpPack = xp && content.Length != 0 ? XpThemePack.TryReadDefault(content) : null;
+            Func<JournalEntry, ValueState, bool>? acceptXpThemeSwitch = xpPack is null ? null : (entry, state) =>
+                entry.Change.Kind == ChangeKind.VisualStyle && state.Value is not null
+                && XpThemesCatalog.IsStyleFromPack(xpPack, VisualStyleState.Decode(state.Value).Path);
             await AttemptAsync(UiText.Get("Classic95Setup.DesktopSettings"), () => UndoAsync(desktopTransactions,
-                xp ? receipt => receipt.ProfileId == "desktop-windows-xp" : null));
+                xp ? receipt => receipt.ProfileId == "desktop-windows-xp" : null, acceptCurrentState: acceptXpThemeSwitch));
+            if (xp)
+                await AttemptAsync(UiText.Get("Classic95Setup.DesktopSettings"), () => UndoAsync(themeFilesTransactions));
             if (engineStopped)
                 await AttemptAsync(UiText.Get("Classic95Setup.Modules"), () => UndoAsync(shellTransactions,
                     receipt => receipt.ProfileId == "windowsxp" || !xp && receipt.ProfileId == "windows95"));
@@ -323,14 +336,23 @@ public sealed class Classic95Setup
         {
             XpCompatibility.Require();
             XpRuntime.Check(content);
-            _ = XpThemePack.ReadDefault(content);
+            var xpPack = XpThemePack.ReadDefault(content);
             ClassicSession.RequireThemedXpSession();
             if(!IsUnchanged(shellTransactions,new WindowsBackend(Path.Combine(Data,"Host")),"windowsxp"))throw new IOException(UiText.Get("Classic95Setup.XPModulesChangedAfterApplyTheChanges"));
             var backendDesktop=new DesktopBackend(root,preserveStyleMetrics:true);
             foreach(var entry in receipt.Entries.Where(e=>e.Change.Kind is ChangeKind.File or ChangeKind.VisualStyle))
-                if(backendDesktop.Read(entry.Change).Fingerprint!=entry.ExpectedAfter)throw new IOException(UiText.Get("Classic95Setup.XPResourceOrStyleChangedAfterApply")+entry.Change.Target);
-            // The style is retained by Windows. Do not overwrite later user
-            // appearance edits or rewrite unchanged metrics on every logon.
+            {
+                var currentState = backendDesktop.Read(entry.Change);
+                if (currentState.Fingerprint == entry.ExpectedAfter) continue;
+                // Allow users to switch between Windows XP styles (Blue / Olive Green / Silver)
+                // directly inside Windows Control Panel without blocking logon resume.
+                if (entry.Change.Kind == ChangeKind.VisualStyle && currentState.Value is not null)
+                {
+                    var activeStyle = VisualStyleState.Decode(currentState.Value);
+                    if (XpThemesCatalog.IsStyleFromPack(xpPack, activeStyle.Path)) continue;
+                }
+                throw new IOException(UiText.Get("Classic95Setup.XPResourceOrStyleChangedAfterApply")+entry.Change.Target);
+            }
         }
         else
         {

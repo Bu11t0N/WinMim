@@ -45,7 +45,9 @@
       "syslistview32-enabler": "f3f563308c83cfda2f07506e574d1d985a0bb53ebc6fa7a51882ea3e7f543a86",
       "classic-taskbar-buttons-lite": "1d06e083a58437fbd8bc99f64f7385d65020ab401696f4df791c8aedc8e6ac91",
       "taskbar-thumbnails": "f46265753cbe0a9ed46f17ee6a36e737e5e1084e809c9c1c30097ce7d026b3db",
-      "fix-basic-caption-text": "bb531f4ba900921f4a3702bc2054dd3b201a166d509e05664ab416b2d66db0df"
+      "fix-basic-caption-text": "bb531f4ba900921f4a3702bc2054dd3b201a166d509e05664ab416b2d66db0df",
+      "classic-file-picker-dialog": "92f57752024e9707e162bea3be06605b73739e0e8929a033a6e849ca64ead6f9",
+      "classic-desktop-icons": "213e7ce40a6c1651f8f7e0dbf9a10a0c85d04d2cd562a6880d3e46022b8261f2"
     },
     "additionalGitBlobs": {
       "settings-to-control-panel": "c09d21c0b8cfa10321a553228b2b774c29d08c0c",

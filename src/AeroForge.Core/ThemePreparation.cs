@@ -21,7 +21,7 @@ public sealed class ThemePreparation(string content)
     public static string[] Components(AppearanceTarget theme) => theme.Mode switch
     {
         AppearanceMode.Seven => ["Open-Shell 4.4.198", "SecureUxTheme 4.0.0", UiText.Get("ThemePreparation.OpenGlassAndSevenResourcesAnApprovedPreparation")],
-        AppearanceMode.Classic when theme.Id == "windows-xp" => ["Open-Shell 4.4.198", "SecureUxTheme 4.0.0", UiText.Get("ThemePreparation.PersonalLunaBluePackSupplyAPack")],
+        AppearanceMode.Classic when theme.Id == "windows-xp" => ["Open-Shell 4.4.198", "SecureUxTheme 4.0.0", UiText.Get("ThemePreparation.XpResourcePackAuto")],
         AppearanceMode.Classic when theme.Id == "windows-95" => ["Open-Shell 4.4.198"],
         AppearanceMode.Classic => ["Open-Shell 4.4.198", UiText.Get("ThemePreparation.RetroBarIncludedWithWinMim")],
         _ => []
@@ -51,8 +51,45 @@ public sealed class ThemePreparation(string content)
             throw new InvalidOperationException(UiText.Get("ThemePreparation.RestoreThePreviousAppearanceBeforeInstallingDependencies"));
 
         await PrepareDependencyAsync("open-shell", OpenShellReady, progress, cancellationToken);
+        if (theme.Id == "windows-xp")
+            await PrepareXpPackAsync(content, Cache, progress, cancellationToken);
         if (theme.Mode == AppearanceMode.Seven || theme.Id == "windows-xp")
             await PrepareDependencyAsync("secureuxtheme", () => SecureUxReady(content), progress, cancellationToken);
+    }
+
+    internal static async Task<bool> PrepareXpPackAsync(string contentRoot, string cacheDirectory,
+        IProgress<string>? progress = null, CancellationToken token = default,
+        HttpMessageHandler? transport = null, string? destinationRoot = null, string? selectionPath = null)
+    {
+        if (destinationRoot is null && XpThemePack.TryReadDefault(contentRoot) is not null)
+        {
+            progress?.Report(UiText.Get("ThemePreparation.XpPackAlreadyReady"));
+            return false;
+        }
+        string sourcePath = SafePath.Under(contentRoot, "xp/pack-source.json");
+        if (!File.Exists(sourcePath)) return false;
+        var descriptor = JsonFile.Read<Dependency>(sourcePath);
+        if (string.IsNullOrWhiteSpace(descriptor.DownloadUrl) || string.IsNullOrWhiteSpace(descriptor.Sha256))
+            return false;
+        progress?.Report(UiText.Format("ThemePreparation.Downloading0", descriptor.Name));
+        string archive;
+        try
+        {
+            archive = await new PackageCache(cacheDirectory, transport).DownloadAsync(descriptor, progress, token);
+        }
+        catch (HttpRequestException error)
+        {
+            throw new IOException(UiText.Format("ThemePreparation.0TheOfficialSourceIsUnavailableRetry", descriptor.Name), error);
+        }
+        catch (TaskCanceledException error) when (!token.IsCancellationRequested)
+        {
+            throw new IOException(UiText.Format("ThemePreparation.0TheDownloadTimedOutYouCan", descriptor.Name), error);
+        }
+        token.ThrowIfCancellationRequested();
+        progress?.Report(UiText.Get("ThemePreparation.ImportingXpPack"));
+        _ = XpThemePack.ImportZip(archive, destinationRoot: destinationRoot, selectionPath: selectionPath);
+        progress?.Report(UiText.Get("ThemePreparation.XpPackReady"));
+        return true;
     }
 
     internal static bool OpenShellReady()

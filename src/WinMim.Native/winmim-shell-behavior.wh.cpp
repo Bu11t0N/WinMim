@@ -69,6 +69,16 @@ Destination Route(LPCWSTR file) {
         return {L"control.exe",L"/name Microsoft.NetworkAndSharingCenter"};
     if(uri==L"ms-settings:appsfeatures")return {L"control.exe",L"appwiz.cpl"};
     if(uri==L"ms-settings:notifications")return {L"explorer.exe",L"shell:::{05D7B0F4-2121-4EFF-BF6B-ED3F69B894D9}"};
+    if(uri==L"ms-settings:themes" || uri==L"ms-settings:personalization" || uri==L"ms-settings:personalization-background" || uri==L"ms-settings:personalization-colors" || uri==L"ms-settings:personalization-start")
+        return {L"control.exe",L"/name Microsoft.Personalization"};
+    if(uri==L"ms-settings:display")return {L"control.exe",L"desk.cpl"};
+    if(uri==L"ms-settings:defaultapps")return {L"control.exe",L"/name Microsoft.DefaultPrograms"};
+    if(uri==L"ms-settings:easeofaccess-mousepointer" || uri==L"ms-settings:mousetouchpad")return {L"control.exe",L"main.cpl"};
+    if(uri==L"ms-settings:regionlanguage" || uri==L"ms-settings:regionformatting")return {L"control.exe",L"intl.cpl"};
+    if(uri==L"ms-settings:accounts" || uri==L"ms-settings:yourinfo")return {L"control.exe",L"/name Microsoft.UserAccounts"};
+    if(uri==L"ms-settings:powersleep")return {L"control.exe",L"powercfg.cpl"};
+    if(uri==L"ms-settings:printers")return {L"control.exe",L"/name Microsoft.DevicesAndPrinters"};
+    if(uri==L"ms-settings:about")return {L"control.exe",L"sysdm.cpl"};
     return {};
 }
 BOOL WINAPI ExecuteExHook(SHELLEXECUTEINFOW* info) {

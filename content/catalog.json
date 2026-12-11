@@ -1415,16 +1415,87 @@
       "compilerOptions": "-luser32 -luxtheme"
     },
     {
+      "id": "classic-desktop-icons",
+      "name": "Classic Desktop Icons",
+      "description": "Классическое выделение и отступы значков рабочего стола в стиле Windows XP.",
+      "category": "Рабочий стол",
+      "author": "aubymori",
+      "version": "1.4.4",
+      "license": "MIT (Windhawk mods contribution policy)",
+      "sourceUrl": "https://github.com/ramensoftware/windhawk-mods/blob/3f11069419fad9103a56cf78b28d293fee6c20cf/mods/classic-desktop-icons.wh.cpp",
+      "sourceSha256": "213e7ce40a6c1651f8f7e0dbf9a10a0c85d04d2cd562a6880d3e46022b8261f2",
+      "includes": [
+        "explorer.exe"
+      ],
+      "excludes": [],
+      "architecture": [
+        "x86-64"
+      ],
+      "defaultSettings": {
+        "oldselection": "1",
+        "background": "0",
+        "noselect": "0",
+        "margin_top": "0",
+        "limit_to_working_space": "1"
+      },
+      "criticalProcess": false,
+      "requiresResources": false,
+      "conflicts": [],
+      "status": "built",
+      "binaries": [
+        {
+          "path": "modules/64/aeroforge-classic-desktop-icons_1.4.4.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-classic-desktop-icons_1.4.4.dll",
+          "sha256": "1dcc3eaea63468b9a69613a7ee20bd7509e892fb319014512f17b09e76e19317"
+        }
+      ],
+      "compilerOptions": "-luser32 -luxtheme -lcomctl32"
+    },
+    {
+      "id": "classic-file-picker-dialog",
+      "name": "Classic File Picker dialog",
+      "description": "Классический диалог открытия и сохранения файлов в стиле Windows XP.",
+      "category": "Диалоги",
+      "author": "Anixx",
+      "version": "1.1.1",
+      "license": "MIT (Windhawk mods contribution policy)",
+      "sourceUrl": "https://github.com/ramensoftware/windhawk-mods/blob/3f11069419fad9103a56cf78b28d293fee6c20cf/mods/classic-file-picker-dialog.wh.cpp",
+      "sourceSha256": "92f57752024e9707e162bea3be06605b73739e0e8929a033a6e849ca64ead6f9",
+      "includes": [
+        "*"
+      ],
+      "excludes": [],
+      "architecture": [],
+      "defaultSettings": {},
+      "criticalProcess": false,
+      "requiresResources": false,
+      "conflicts": [],
+      "status": "built",
+      "binaries": [
+        {
+          "path": "modules/32/aeroforge-classic-file-picker-dialog_1.1.1.dll",
+          "target": "Data/Engine/Mods/32/aeroforge-classic-file-picker-dialog_1.1.1.dll",
+          "sha256": "f676ab8391bc77000c496823762d449a987109d8ea35c813e997408665e41e0f"
+        },
+        {
+          "path": "modules/64/aeroforge-classic-file-picker-dialog_1.1.1.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-classic-file-picker-dialog_1.1.1.dll",
+          "sha256": "4ed2068984c04bfa5eb366ec16952cc7eacaa462d36f3c36f2062bbd6968fd54"
+        }
+      ],
+      "compilerOptions": ""
+    },
+    {
       "id": "winmim-shell-behavior",
       "name": "WinMim: классические переходы оболочки",
-      "description": "Свойства панели задач и классические страницы вместо выбранных переходов в Параметры.",
+      "description": "Свойства панели задач и классические страницы Панели управления (Персонализация, Экран, Звук, Мышь и др.) вместо Параметров.",
       "category": "Поведение",
       "author": "WinMim contributors",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "license": "GPL-3.0",
       "sourceUrl": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
       "sourcePath": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
-      "sourceSha256": "38f6e129bcae0976e8a3d69a5fe23058d3c01e4372fd9b4d82b87cb08db68b1c",
+      "sourceSha256": "5d6d4694ce30ebeb9f95294e7c19f0d7e0d7f85eb8ee01168cb949e72ef73b3b",
       "includes": [
         "explorer.exe",
         "StartMenu.exe",
@@ -1444,9 +1515,9 @@
       "status": "built",
       "binaries": [
         {
-          "path": "modules/64/aeroforge-winmim-shell-behavior_0.1.0-38f6e129bc.dll",
-          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.1.0-38f6e129bc.dll",
-          "sha256": "d08a97ccc7ad0e78951332252bd1e17137e6512bfcf694dccec260bbcae6233a"
+          "path": "modules/64/aeroforge-winmim-shell-behavior_0.2.0-5d6d4694ce.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.2.0-5d6d4694ce.dll",
+          "sha256": "b99bae706ae8d6aeb4afcde6ac8a92973f2d77492cb60cc26d57da3285954d02"
         }
       ],
       "compilerOptions": "-lshell32"
@@ -1640,9 +1711,9 @@
     },
     {
       "id": "windowsxp",
-      "name": "Windows XP Luna",
+      "name": "Windows XP",
       "accent": "#0054E3",
-      "description": "Полный профиль Windows XP Luna: рамки, Проводник, панель задач, меню «Пуск», диалоги и Панель управления.",
+      "description": "Полное преобразование рабочего стола Windows 10 в Windows XP: рамки, Проводник, панель задач, меню «Пуск», диалоги, значки рабочего стола и Панель управления.",
       "modules": [
         "winmim-shell-behavior",
         "winmim-classic-frames",
@@ -1650,6 +1721,8 @@
         "aerexplorer",
         "classic-explorer-treeview",
         "classic-explorer-statusbar",
+        "classic-desktop-icons",
+        "classic-file-picker-dialog",
         "syslistview32-enabler",
         "eradicate-immersive-menus",
         "legacy-file-copy",
@@ -1667,6 +1740,13 @@
         },
         "msg-box-font-fix": {
           "style": "xp"
+        },
+        "classic-desktop-icons": {
+          "oldselection": "1",
+          "background": "0",
+          "noselect": "0",
+          "margin_top": "0",
+          "limit_to_working_space": "1"
         },
         "aerexplorer": {
           "noribbon": "1",

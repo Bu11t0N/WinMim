@@ -39,14 +39,19 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'WiX UI extension installation failed' }
             & $wix extension add WixToolset.Netfx.wixext/6.0.2
             if ($LASTEXITCODE -ne 0) { throw 'WiX NetFx extension installation failed' }
+            & $wix extension add WixToolset.BootstrapperApplications.wixext/6.0.2
+            if ($LASTEXITCODE -ne 0) { throw 'WiX Bal extension installation failed' }
           }
           finally { Pop-Location }
           $ui = Join-Path $wixRoot '.wix/extensions/WixToolset.UI.wixext/6.0.2/wixext6/WixToolset.UI.wixext.dll'
           $netfx = Join-Path $wixRoot '.wix/extensions/WixToolset.Netfx.wixext/6.0.2/wixext6/WixToolset.Netfx.wixext.dll'
-          ./tools/build-installer.ps1 -Wix $wix -UiExtension $ui -NetFxExtension $netfx
-      - name: Upload WinMim Preview MSI
+          $bal = Join-Path $wixRoot '.wix/extensions/WixToolset.BootstrapperApplications.wixext/6.0.2/wixext6/WixToolset.BootstrapperApplications.wixext.dll'
+          ./tools/build-installer.ps1 -Wix $wix -UiExtension $ui -NetFxExtension $netfx -BalExtension $bal
+      - name: Upload WinMim Preview Installers
         uses: actions/upload-artifact@v4
         with:
           name: WinMim-Preview-x64
-          path: build/installer/*.msi
+          path: |
+            build/installer/*.msi
+            build/installer/*-Setup.exe
           if-no-files-found: error

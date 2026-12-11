@@ -12,6 +12,8 @@ Every change WinMim makes to files, registry values, visual styles, icons, curso
 
 ---
 
+The source tree contains the next 0.1.8 preview. The latest published installer is 0.1.7 Preview.
+
 ## Preview 0.1.7
 
 [Download v0.1.7 Preview](https://github.com/Bu11t0N/WinMim/releases/tag/v0.1.7) · [What’s New](CHANGELOG.md#017-preview)
@@ -47,7 +49,7 @@ Every change WinMim makes to files, registry values, visual styles, icons, curso
 2. Open **WinMim Preview** (without “Run as administrator”) and select a profile on the **Appearances** tab to see its requirements.
 3. Click **Prepare Theme** to download and install pinned external dependencies (`Open-Shell 4.4.198`, and `SecureUxTheme 4.0.0` for XP/7).
    - If `SecureUxTheme` is installed, **restart Windows** before continuing.
-4. *(For Windows XP)* Click **Select XP pack (ZIP / manifest.json)…** and choose a ZIP archive containing your Windows 10-compatible `Luna.msstyles` (and optional wallpaper, icons, cursors, sounds, or `.skin`). You can also assemble a full pack with [`tools/pack_xp_theme.py`](docs/XP-IMPLEMENTATION.md#method-2--building-a-full-xp-pack-with-toolspack_xp_themepy).
+4. In 0.1.8 builds, import your compatible Luna pack under **Advanced → Components**. In the published 0.1.7 Preview, use **Select XP pack** on the Appearances screen. See the [XP guide](docs/XP-IMPLEMENTATION.md).
 5. Click **Apply**. Explorer restarts briefly while the profile is staged and verified.
 6. **To revert:** click **Restore previous appearance** in WinMim, run **WinMim Restore Desktop** from Start, or execute `"C:\Program Files\WinMim\WinMim.exe" --restore-theme` from Task Manager (`Ctrl+Shift+Esc`) as the same Windows user.
 

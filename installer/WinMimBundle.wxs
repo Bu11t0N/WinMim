@@ -1,0 +1,48 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
+     xmlns:netfx="http://wixtoolset.org/schemas/v4/wxs/netfx">
+  <Bundle Name="WinMim $(var.Version) Preview"
+          Manufacturer="WinMim contributors"
+          Version="$(var.Version)"
+          UpgradeCode="{9E82B41A-6B9F-4C2E-8F7A-3D4A5E61B208}"
+          IconSourceFile="$(var.IconPath)"
+          AboutUrl="https://github.com/Bu11t0N/WinMim">
+    <BootstrapperApplication>
+      <bal:WixStandardBootstrapperApplication
+        LicenseFile="$(var.LicenseRtf)"
+        Theme="rtfLicense"
+        ShowVersion="yes"
+        SuppressOptionsUI="yes" />
+    </BootstrapperApplication>
+
+    <netfx:DotNetCoreSearch
+      Id="SearchDotNet10DesktopX64"
+      RuntimeType="desktop"
+      Platform="x64"
+      MajorVersion="10"
+      Variable="DOTNET10_DESKTOP_X64_VER" />
+
+    <Chain>
+      <ExePackage Id="DotNet10DesktopRuntimeX64"
+                  DisplayName="Microsoft .NET 10 Desktop Runtime (x64)"
+                  Cache="remove"
+                  PerMachine="yes"
+                  Permanent="yes"
+                  Vital="yes"
+                  DetectCondition="DOTNET10_DESKTOP_X64_VER &gt;= v10.0.0"
+                  InstallArguments="/install /quiet /norestart"
+                  RepairArguments="/repair /quiet /norestart">
+        <ExePackagePayload
+          Name="windowsdesktop-runtime-10.0.16-win-x64.exe"
+          Compressed="no"
+          DownloadUrl="https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.16/windowsdesktop-runtime-10.0.16-win-x64.exe"
+          Size="60025416"
+          Hash="1e4789b5cae57483bf4f2f1e8fe7580e0fec466fb440eefd39230765b2eed77f32bcbe661ca3bc68450446ffb082798c3e628a0388f53096a738a464bf13d58d" />
+      </ExePackage>
+      <MsiPackage Id="WinMimMsi"
+                  SourceFile="$(var.MsiPath)"
+                  Vital="yes"
+                  Visible="no" />
+    </Chain>
+  </Bundle>
+</Wix>

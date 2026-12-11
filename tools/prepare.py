@@ -56,6 +56,8 @@ DESCRIPTIONS={
 'taskbar-show-desktop-button-aero-peek':('Панель задач','Поведение кнопки «Показать рабочий стол» и Aero Peek.'),
 'classic-explorer-statusbar':('Проводник','Классическая строка состояния Проводника.'),
 'classic-explorer-treeview':('Проводник','Классическая панель дерева каталогов.'),
+'classic-file-picker-dialog':('Диалоги','Классический диалог открытия и сохранения файлов в стиле Windows XP.'),
+'classic-desktop-icons':('Рабочий стол','Классическое выделение и отступы значков рабочего стола в стиле Windows XP.'),
 'control-panel-revival':('Панель управления','Возвращение доступных классических страниц панели управления.')}
 
 def sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()

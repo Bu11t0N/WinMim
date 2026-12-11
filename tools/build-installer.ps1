@@ -4,7 +4,9 @@ param(
     [string]$UiExtension = 'WixToolset.UI.wixext',
     [string]$Output,
     [ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version,
-    [string]$NetFxExtension = 'WixToolset.Netfx.wixext'
+    [string]$NetFxExtension = 'WixToolset.Netfx.wixext',
+    [string]$BalExtension = 'WixToolset.BootstrapperApplications.wixext',
+    [string]$BundleOutput
 )
 
 $ErrorActionPreference = 'Stop'
@@ -52,19 +54,22 @@ try {
         Copy-PayloadFile $file $file
     }
 
-    $tracked = git ls-files -- content/catalog.json content/classic95 content/licenses content/xp
+    $tracked = @(git -c safe.directory=* ls-files -- content/catalog.json content/classic95 content/licenses content/xp)
     if ($LASTEXITCODE -ne 0) { throw 'Cannot enumerate tracked content' }
+    if ((Test-Path -LiteralPath 'content/xp/pack-source.json') -and ($tracked -notcontains 'content/xp/pack-source.json')) {
+        $tracked += 'content/xp/pack-source.json'
+    }
     foreach ($file in $tracked) { Copy-PayloadFile $file $file }
 
     $catalog = Get-Content -LiteralPath content/catalog.json -Raw | ConvertFrom-Json
-    $lock = Get-Content -LiteralPath third-party.lock.json -Raw | ConvertFrom-Json -AsHashtable
+    $lock = Get-Content -LiteralPath third-party.lock.json -Raw | ConvertFrom-Json
     $managedFiles = @($catalog.runtimeFiles) + @($catalog.modules | ForEach-Object { $_.binaries })
     foreach ($file in $managedFiles) {
         $path = "content/$($file.path)"
         Copy-PayloadFile $path $path $file.sha256
     }
-    foreach ($file in $lock.classicRuntime.files.GetEnumerator()) {
-        $path = "content/classic-runtime/retrobar/$($file.Key)"
+    foreach ($file in $lock.classicRuntime.files.PSObject.Properties) {
+        $path = "content/classic-runtime/retrobar/$($file.Name)"
         Copy-PayloadFile $path $path $file.Value
     }
     $engineSource = "vendor/sources/windhawk-v$($lock.windhawk.version).zip"
@@ -85,6 +90,13 @@ try {
     & $Wix build installer/WinMim.wxs -arch x64 -ext $UiExtension -ext $NetFxExtension -d "Version=$Version" -d "Payload=$payload" -d "LicenseRtf=$licenseRtf" -pdbtype none -out $Output
     if ($LASTEXITCODE -ne 0) { throw 'WiX MSI build failed' }
     Get-FileHash -LiteralPath $Output -Algorithm SHA256
+
+    if (!$BundleOutput) { $BundleOutput = Join-Path $root "build/installer/WinMim-Preview-$Version-x64-Setup.exe" }
+    $BundleOutput = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BundleOutput)
+    $iconPath = Join-Path $root 'assets/branding/WinMim.ico'
+    & $Wix build installer/WinMimBundle.wxs -arch x64 -ext $BalExtension -ext $NetFxExtension -d "Version=$Version" -d "MsiPath=$Output" -d "LicenseRtf=$licenseRtf" -d "IconPath=$iconPath" -pdbtype none -out $BundleOutput
+    if ($LASTEXITCODE -ne 0) { throw 'WiX Setup Bundle build failed' }
+    Get-FileHash -LiteralPath $BundleOutput -Algorithm SHA256
 }
 finally {
     Pop-Location

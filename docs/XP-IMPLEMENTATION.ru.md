@@ -1,122 +1,36 @@
-# Профиль Windows XP (Luna)
+# Режим Windows XP
 
-[English](XP-IMPLEMENTATION.md) · [Главная](../README.ru.md) · [Руководство пользователя](USER-GUIDE.ru.md) · [Восстановление](RECOVERY-AND-TROUBLESHOOTING.ru.md)
+[English](XP-IMPLEMENTATION.md) · [WinMim на GitHub](https://github.com/Bu11t0N/WinMim)
 
-Профиль **Windows XP** превращает рабочий стол **Windows 10 x64 (сборки 19041–19045: 2004–22H2 и LTSC 2021)** в цельное окружение Windows XP Luna с полным откатом через транзакционный журнал.
+Экспериментальный профиль XP в исходниках 0.1.8 рассчитан на Windows 10 x64 (19041–19045). Для него нужен совместимый пользовательский пакет Luna.
 
----
+> Перед выпуском тега `v0.1.8` рекомендуется проверить полный цикл `Применить → переключение тем в Панели управления → Восстановить` в чистой ВМ Windows 10.
 
-## 1. Что именно преобразуется
+## Быстрый старт
 
-| Область системы | Компоненты и настройки |
-| --- | --- |
-| **Рамки окон и Win32-контролы** | `winmim-classic-frames` (`0.4.0`, `basicThemed=1`, проверяет `IsThemeActive()` и `STAP_ALLOW_NONCLIENT`) + `fix-basic-caption-text` + ваш совместимый с Windows 10 стиль `Luna.msstyles` через `SecureUxTheme 4.0.0`. Выставляются шрифты `Trebuchet MS` (заголовки) и `Tahoma` (интерфейс), метрики XP (`PaddedBorderWidth=0`) и системная палитра XP. |
-| **Цветовые схемы** | Поддержаны **Luna Blue** (`NormalColor`), **Olive Green / Оливковая** (`Homestead`) и **Silver / Серебристая** (`Metallic`) — синхронно в палитре (`XpAppearance`), теме панели задач `RetroBar` и вариации `Open-Shell`. |
-| **Проводник (Explorer)** | `aerexplorer` (без Ribbon, с классическим заголовком и значком окна, кнопкой «Вверх», старым поиском, компактной адресной строкой, классической группировкой дисков, без закреплений Quick Access и 6 лишних папок в «Моём компьютере»), `classic-explorer-treeview` (дерево папок XP с градиентным заголовком и hot-tracking), `classic-explorer-statusbar`, `syslistview32-enabler`, `old-this-pc-commands`, `legacy-file-copy`, всегда включённая строка меню (`AlwaysShowMenus=1`), открытие в «Мой компьютер» (`LaunchTo=1`). |
-| **Панель задач и трей** | `RetroBar` (`Windows XP Blue` / `Olive Green` / `Silver`) с панелью быстрого запуска (`explorer.exe`, `notepad.exe`), `win32-tray-clock-experience`, классический ползунок громкости (`EnableMtcUvc=0`), отключение Центра уведомлений Win10 (`DisableNotificationCenter=1`), скрытие Quick Access (`HubMode=1`), скрытие поля поиска, кнопки «Просмотр задач» и панели «Люди». |
-| **Меню «Пуск»** | `Open-Shell 4.4.198` в двухколоночном режиме XP (`Classic2`, встроенный скин `Windows XP Luna` или ваш `.skin` из пакета) с локализацией под язык WinMim (RU/EN: Программы, Мои документы, Недавние документы, Мои рисунки, Моя музыка, Мой компьютер, Сетевое окружение, Панель управления, Принтеры и факсы, Справка и поддержка, Поиск, Выполнить, Выход из системы, Выключение). |
-| **Рабочий стол, Alt+Tab и диалоги** | Нативный XP-переключатель `Alt+Tab` (`AltTabSettings=1`), автоматический показ значков «Мой компьютер», «Мои документы» и «Сетевое окружение» на рабочем столе, тени подписей значков XP (`ListviewShadow=1`), светлая тема без прозрачности, `msg-box-font-fix` (`style=xp`), `eradicate-immersive-menus`, `win7-open-with-dialog`, `settings-to-control-panel`, `win7-legacy-applet-restorer`, `disable-office-hotkeys`, а также обои Bliss, иконки (`icon-resource-redirect`), курсоры и звуки XP из вашего пакета. |
+1. Для сборки из этих исходников установите WinMim через **`WinMim-Preview-0.1.8-x64-Setup.exe`** — установщик сам проверит наличие **Microsoft .NET 10 Desktop Runtime (x64)** и автоматически скачает/установит его при необходимости.
+2. Запустите WinMim **от обычного пользователя (без прав администратора)**.
+3. Выберите **Windows XP** и нажмите **Подготовить тему**:
+   - скачается и установится **Open-Shell 4.4.198** (официальный релиз, проверка SHA-256);
+   - скачается и установится **SecureUxTheme 4.0.0** (после установки один раз перезагрузите Windows).
+4. После перезагрузки откройте WinMim, [импортируйте свой пакет Luna](#импорт-пакета-ресурсов-xp) и нажмите **Применить**.
+5. Переключаться между темами **Windows XP (Синяя)**, **Windows XP (Оливковая)** и **Windows XP (Серебристая)** нужно так же, как в настоящей Windows XP — через **Панель управления Windows → Персонализация** (WinMim автоматически регистрирует все стили XP как стандартные `.theme`-файлы в `%LOCALAPPDATA%\Microsoft\Windows\Themes\`).
+6. Для восстановления прежнего оформления нажмите **Восстановить прежнее оформление** или выполните `WinMim.exe --restore-theme`.
 
-### Честные ограничения (что остаётся от Windows 10)
-- **Экран загрузки, экран входа (`LogonUI.exe`) и `Ctrl+Alt+Del`:** не затрагиваются ради стабильности загрузки ОС.
-- **Современные приложения со своими рамками и UWP:** браузеры Chromium/Electron, приложения Microsoft Store и отдельные страницы «Параметров» Win10 рисуют собственный интерфейс.
-- **Синяя панель задач Проводника XP (Common Tasks) и старая панель кнопок:** Проводник использует классическое дерево папок и строку меню вместо WebView-панели задач XP.
-- **Диспетчер задач и диалог выключения:** остаются штатными от Windows 10.
+## Что преобразуется
 
----
+- **Рамки окон и визуальные стили**: `winmim-classic-frames` v0.4.0 (`basicThemed=1`) + `fix-basic-caption-text` + `Luna.msstyles` (Синяя), `Homestead.msstyles` (Оливковая) и `Metallic.msstyles` (Серебристая) через `SecureUxTheme 4.0.0`, зарегистрированные в Панели управления Windows (`WinMim-XP-*.theme`).
+- **Проводник (Explorer)**: `aerexplorer` (без Ribbon, классический заголовок, кнопка «Вверх», группировка дисков, старый поиск, скрыты «Быстрый доступ» и лишние папки «Этот компьютер»), `classic-explorer-treeview` (дерево папок XP с градиентным заголовком и hot-tracking), `classic-explorer-statusbar`, `syslistview32-enabler`, `old-this-pc-commands`, `legacy-file-copy`, `classic-file-picker-dialog` (классические диалоги «Открыть / Сохранить» XP) и строка меню (`Файл/Правка/Вид`).
+- **Рабочий стол**: `classic-desktop-icons` (классическое выделение и отступы значков XP), классические значки рабочего стола («Мой компьютер», «Мои документы», «Сетевое окружение», «Корзина»), обои Bliss, курсоры и звуки Windows XP.
+- **Панель задач и трей**: `RetroBar` (`Windows XP Blue` / `Olive Green` / `Silver` с Quick Launch), `win32-tray-clock-experience`, классический регулятор громкости (`EnableMtcUvc=0`), отключение Центра уведомлений Win10 (`DisableNotificationCenter=1`), скрытие поля поиска, кнопки «Просмотр задач» и панели «Люди».
+- **Меню «Пуск»**: `Open-Shell 4.4.198` в двухколоночном стиле XP (`Classic2`, скин `WinMim XP.skin`) с локализацией RU/EN.
+- **Диалоги и Панель управления**: нативный `Alt+Tab` XP (`AltTabSettings=1`), `msg-box-font-fix` (`style=xp`), `eradicate-immersive-menus`, `win7-open-with-dialog`, `settings-to-control-panel`, `win7-legacy-applet-restorer` и `winmim-shell-behavior` v0.2.0 (перенаправление `ms-settings:` для Персонализации, Тем, Экрана, Мыши, Питания, Языка, Учётных записей и «О системе» в классические апплеты Панели управления).
 
-## 2. Как подключить пакет ресурсов Windows XP
+## Импорт пакета ресурсов XP
 
-WinMim **не включает** проприетарные файлы Microsoft и сторонние порты `.msstyles`. Обязательно нужен только совместимый с Windows 10 файл `.msstyles` (например, порт Luna10) — обои, иконки, курсоры, звуки, скин меню `.skin` и библиотеки иконок `Resources/` **опциональны** (чем полнее пакет, тем ближе итог к оригинальной XP).
-
-### Способ 1 — Прямой импорт ZIP в интерфейсе (самый простой)
-
-1. Положите совместимый с Windows 10 файл `Luna.msstyles` (и, при желании, `Bliss.jpg`, `.ico`, `.cur`, `.wav`, `.skin`) в обычный `.zip`-архив.
-2. В **WinMim Preview** выберите **Windows XP** и нажмите **Выбрать пакет XP (ZIP / manifest.json)…**.
-3. Укажите ваш `.zip`-файл. WinMim автоматически:
-   - проверит все файлы (только resource-only PE с `AddressOfEntryPoint == 0`, корректные ICO/CUR/WAV, защита от выхода за пределы каталога и лимиты размера);
-   - сгенерирует `manifest.json` с контрольными суммами SHA-256 (если его нет в архиве);
-   - сохранит пакет в новый неизменяемый подкаталог `%LOCALAPPDATA%\WinMim\Packs\WindowsXP\Imported\pack-<hash>-<id>` (не удаляя ранее импортированный активный `.msstyles`);
-   - обновит `selected-pack.json` только после успешной полной проверки.
-
-### Способ 2 — Сборка полного пакета через `tools/pack_xp_theme.py`
-
-Если у вас есть порт `Luna.msstyles` под Windows 10 и файлы оригинальной Windows XP (`shell32.dll`, `user32.dll`, `notepad.exe`, `C:\Windows\Media\*.wav`, `Bliss.jpg`), запустите `tools/pack_xp_theme.py` из корня репозитория. Файлы XP читаются строго как данные и **никогда не исполняются**.
+Импортируйте совместимый пакет из файлов, на использование которых у вас есть разрешение. Откройте **Дополнительно → Компоненты → Заменить пакет XP (ZIP / manifest.json)…** или воспользуйтесь CLI:
 
 ```powershell
-python tools/pack_xp_theme.py `
-  --luna "D:\MyAssets\Luna10" `
-  --wallpaper "D:\MyAssets\Bliss.jpg" `
-  --shell32 "D:\MyAssets\XP\shell32.dll" `
-  --user32 "D:\MyAssets\XP\user32.dll" `
-  --notepad "D:\MyAssets\XP\notepad.exe" `
-  --sounds "D:\MyAssets\XP\Media" `
-  --color NormalColor `
-  --output "$env:LOCALAPPDATA\WinMim\Packs\WindowsXP" `
-  --zip "D:\MyAssets\WinMim-XP-Pack.zip"
-```
-
-| Параметр | Обязателен | Назначение |
-| --- | --- | --- |
-| `--luna PATH` | Да | Файл `.msstyles` или распакованная папка с темой Luna |
-| `--output DIR` | Да | Выходная папка для готового пакета и `manifest.json` |
-| `--zip FILE` | Нет | Дополнительно создать `.zip` для импорта через GUI/CLI |
-| `--color NAME` | Нет | `NormalColor` (Синяя, по умолчанию), `Homestead` (Оливковая) или `Metallic` (Серебристая) |
-| `--size NAME` | Нет | Размер стиля (по умолчанию `NormalSize`) |
-| `--wallpaper FILE` | Нет | Файл обоев (`.jpg`, `.png`, `.bmp`) |
-| `--menu-skin FILE` | Нет | Скин меню Open-Shell `.skin` (resource-only PE) |
-| `--icons DIR` | Нет | Папка с именованными `.ico` (`computer.ico`, `documents.ico`, `network.ico`, `recycle-empty.ico`, `recycle-full.ico`, `programs.ico`, `settings.ico`, `search.ico`, `help.ico`, `run.ico`, `shutdown.ico`, `start.ico`, `printers.ico`, `folder-closed.ico`, `notepad.ico` и др.) |
-| `--cursors DIR` | Нет | Папка с именованными `.cur` (`Arrow.cur`, `Wait.cur`, `Hand.cur`, `IBeam.cur`, …) |
-| `--sounds DIR` | Нет | Папка со звуками `Windows XP *.wav` |
-| `--shell32 FILE` | Нет | Извлечь стандартные значки XP из вашего XP `shell32.dll` |
-| `--user32 FILE` | Нет | Извлечь стандартные курсоры XP из вашего XP `user32.dll` |
-| `--notepad FILE` | Нет | Извлечь значок Блокнота из вашего XP `notepad.exe` |
-
-### Способ 3 — Импорт через CLI
-
-```powershell
-.\build\cli\AeroForge.Cli.exe xp-import --zip "D:\MyAssets\WinMim-XP-Pack.zip" --color NormalColor
+.\build\cli\AeroForge.Cli.exe xp-import --zip "D:\MyAssets\WinMim-XP-Pack.zip"
 .\build\cli\AeroForge.Cli.exe xp-pack-info
 ```
-
----
-
-## 3. Порядок поиска пакета и формат `manifest.json`
-
-При выборе Windows XP WinMim ищет пакет в следующем порядке:
-1. Путь из `%LOCALAPPDATA%\WinMim\Packs\WindowsXP\selected-pack.json` (задаётся через GUI/CLI).
-2. `%LOCALAPPDATA%\WinMim\Packs\WindowsXP\manifest.json`.
-3. `%LOCALAPPDATA%\WinMim\Packs\WindowsXP` по встроенному эталонному манифесту (`content/xp/pack-reference.json`).
-4. `C:\AeroForgeLab\PrivateAssets\WindowsXP` (совместимость со старым стендом, если папка существует).
-
-Минимальный пример корректного `manifest.json`:
-```json
-{
-  "schemaVersion": 1,
-  "build": 0,
-  "source": "Personal Luna pack",
-  "license": "Personal use only",
-  "style": "Luna/Luna.msstyles",
-  "color": "NormalColor",
-  "size": "NormalSize",
-  "wallpaper": "Luna/Bliss.jpg",
-  "icons": {},
-  "sounds": {},
-  "cursors": {},
-  "files": [
-    { "name": "Luna/Luna.msstyles", "sha256": "<64-символьный sha256>" },
-    { "name": "Luna/Bliss.jpg", "sha256": "<64-символьный sha256>" }
-  ]
-}
-```
-
----
-
-## 4. Применение и откат XP
-
-1. Запустите **WinMim Preview** от обычного пользователя.
-2. Выберите **Windows XP** → нажмите **Подготовить тему** для установки `Open-Shell 4.4.198` и `SecureUxTheme 4.0.0`.
-3. **Перезагрузите Windows** после установки `SecureUxTheme`.
-4. Выберите или импортируйте пакет XP, нажмите **Проверить требования**, затем **Применить**.
-   - Если системные параметры (`machine-xp`: классическая громкость, отключение Центра уведомлений, `HubMode=1`) ещё не были настроены ранее, WinMim применит их с запросом UAC.
-5. Для полного возврата нажмите **Восстановить прежнее оформление** или выполните `WinMim.exe --restore-theme`. Откат XP удаляет только записи владельца `machine-xp` и не трогает чужие записи `machine-seven`.

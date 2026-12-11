@@ -4,8 +4,8 @@ from prepare import ROOT,sha
 def register(catalog):
     source=ROOT/'src/WinMim.Native/winmim-shell-behavior.wh.cpp'
     module={'id':'winmim-shell-behavior','name':'WinMim: классические переходы оболочки',
-      'description':'Свойства панели задач и классические страницы вместо выбранных переходов в Параметры.',
-      'category':'Поведение','author':'WinMim contributors','version':'0.1.0','license':'GPL-3.0',
+      'description':'Свойства панели задач и классические страницы Панели управления (Персонализация, Экран, Звук, Мышь и др.) вместо Параметров.',
+      'category':'Поведение','author':'WinMim contributors','version':'0.2.0','license':'GPL-3.0',
       'sourceUrl':'src/WinMim.Native/winmim-shell-behavior.wh.cpp',
       'sourcePath':'src/WinMim.Native/winmim-shell-behavior.wh.cpp','sourceSha256':sha(source),
       'includes':['explorer.exe','StartMenu.exe','WinMim.ShellProbe.exe'],'excludes':[], 'architecture':['x86-64'],
@@ -55,6 +55,8 @@ def register(catalog):
         'aerexplorer',
         'classic-explorer-treeview',
         'classic-explorer-statusbar',
+        'classic-desktop-icons',
+        'classic-file-picker-dialog',
         'syslistview32-enabler',
         'eradicate-immersive-menus',
         'legacy-file-copy',
@@ -67,11 +69,15 @@ def register(catalog):
         'disable-office-hotkeys',
     ]
     catalog['profiles']=[p for p in catalog['profiles'] if p['id']!='windowsxp']+[{
-        'id':'windowsxp','name':'Windows XP Luna','accent':'#0054E3',
-        'description':'Полный профиль Windows XP Luna: рамки, Проводник, панель задач, меню «Пуск», диалоги и Панель управления.',
+        'id':'windowsxp','name':'Windows XP','accent':'#0054E3',
+        'description':'Полное преобразование рабочего стола Windows 10 в Windows XP: рамки, Проводник, панель задач, меню «Пуск», диалоги, значки рабочего стола и Панель управления.',
         'modules':xp,'settings':{
             'winmim-classic-frames':{'basicThemed':'1'},
             'msg-box-font-fix':{'style':'xp'},
+            'classic-desktop-icons':{
+                'oldselection':'1','background':'0','noselect':'0',
+                'margin_top':'0','limit_to_working_space':'1'
+            },
             'aerexplorer':{
                 'noribbon':'1','hidetitle':'0','detailspane':'0',
                 'navbarglass':'0','nocomposition':'1','aerotravel':'0','noup':'0',

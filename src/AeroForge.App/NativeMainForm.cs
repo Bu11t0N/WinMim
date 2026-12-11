@@ -131,29 +131,7 @@ public sealed class NativeMainForm : F.Form
             using var browser = new RetroFileBrowser(null);
             browser.ShowDialog(this);
         };
-        var xpHelp = Button(UiText.Get("NativeMainForm.XPPack"));
-        xpHelp.Click += (_, _) => F.MessageBox.Show(this,
-            UiText.Get("NativeMainForm.UseOnlyResourcesYouHavePermissionTo")
-            + Environment.NewLine + Environment.NewLine + XpThemePack.UserAssets
-            + Environment.NewLine + Environment.NewLine + UiText.Get("NativeMainForm.ThenClickCheckRequirementsWinMimVerifiesThe"),
-            UiText.Get("NativeMainForm.PersonalWindowsXPPack"), F.MessageBoxButtons.OK, F.MessageBoxIcon.Information);
-        var importResources = Button(UiText.Get("ResourceImport.Action"));
-        importResources.Click += async (_, _) =>
-        {
-            using var dialog = new NativeResourceImport();
-            if (dialog.ShowDialog(this) != F.DialogResult.OK) return;
-            await Run(async (token, progress) =>
-            {
-                status.Text = UiText.Get("ResourceImport.Verifying");
-                string folder = await Task.Run(() => ResourcePackageCache.ForCurrentUser()
-                    .PrepareAsync(dialog.Package!, dialog.Archive, token, progress));
-                status.Text = UiText.Get("ResourceImport.Prepared");
-                F.MessageBox.Show(this, UiText.Format("ResourceImport.PreparedIn", folder),
-                    UiText.Get("ResourceImport.Action"), F.MessageBoxButtons.OK, F.MessageBoxIcon.Information);
-            });
-        };
-        var selectXpPack = Button(UiText.Get("Xp.SelectPack"));
-        options.Controls.AddRange([restart, sevenTools, sevenComponents, retroFiles, xpHelp, selectXpPack, importResources]);
+        options.Controls.AddRange([restart, sevenTools, sevenComponents, retroFiles]);
         layout.Controls.Add(options, 0, 3);
 
         foreach (var target in AppearanceCatalog.Targets)
@@ -169,14 +147,12 @@ public sealed class NativeMainForm : F.Form
             check.Enabled = target?.Available == true;
             options.Visible = target?.Mode == AppearanceMode.Seven || target?.Id == "windows-xp";
             restart.Visible = sevenTools.Visible = sevenComponents.Visible = target?.Mode == AppearanceMode.Seven;
-            retroFiles.Visible = xpHelp.Visible = selectXpPack.Visible = importResources.Visible = target?.Id == "windows-xp";
-            selectXpPack.Enabled = false;
+            retroFiles.Visible = target?.Id == "windows-xp";
             targetDetail.Text = target == null ? NoSelection : UiText.Format("NativeMainForm.0CheckingRequirements", target.Name);
             string recovery = "";
             try
             {
                 var mode = RecoveryMode();
-                selectXpPack.Enabled = mode == AppearanceMode.Unavailable;
                 restoreTheme.Enabled = mode != AppearanceMode.Unavailable;
                 if (restoreTheme.Enabled)
                     recovery = UiText.Get("NativeMainForm.ThePreviousAppearanceCanBeRestored") + Environment.NewLine;
@@ -214,11 +190,7 @@ public sealed class NativeMainForm : F.Form
                 + Environment.NewLine + components;
             if (target.Id == "windows-xp")
             {
-                var pack = XpThemePack.TryReadDefault(MainWindow.FindContent());
-                if (pack is not null)
-                    targetDetail.AppendText(Environment.NewLine + UiText.Format("Xp.PackLoaded", pack.Summary));
-                else
-                    targetDetail.AppendText(Environment.NewLine + UiText.Get("Xp.SourcePending"));
+                targetDetail.AppendText(Environment.NewLine + UiText.Get("Xp.ControlPanelHint"));
             }
             else if (ready && target.Mode == AppearanceMode.Classic)
                 targetDetail.AppendText(Environment.NewLine + UiText.Get("NativeMainForm.ClassicApplyApproval"));
@@ -228,20 +200,6 @@ public sealed class NativeMainForm : F.Form
 
         targets.SelectedIndexChanged += async (_, _) => await RefreshTargetAsync();
         check.Click += async (_, _) => await RefreshTargetAsync();
-        selectXpPack.Click += async (_, _) =>
-        {
-            using var picker = new F.OpenFileDialog { Filter = "XP pack (*.zip; manifest.json)|*.zip;manifest.json;*.json",
-                Title = UiText.Get("Xp.SelectPack"), CheckFileExists = true };
-            if (picker.ShowDialog(this) != F.DialogResult.OK) return;
-            await Run(async (token, _) => await Task.Run(() =>
-            {
-                if (picker.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-                    XpThemePack.ImportZip(picker.FileName);
-                else
-                    XpThemePack.SelectLocalManifest(picker.FileName);
-            }, token));
-            await RefreshTargetAsync();
-        };
         prepare.Click += async (_, _) =>
         {
             if (SelectedTarget() is not { Available: true } target) return;
@@ -393,6 +351,25 @@ public sealed class NativeMainForm : F.Form
         soundApply.Click+=async(_,_)=>await Run(async(token,p)=>{var result=await Task.Run(()=>new SevenSoundsController().Apply(p,token));status.Text=UiText.Get("NativeMainForm.Windows7Sounds")+result.Status;});
         soundRestore.Click+=async(_,_)=>await Run(async(_,p)=>{var result=await Task.Run(()=>new SevenSoundsController().Restore(p));status.Text=UiText.Get("NativeMainForm.SoundRecovery")+result.Status;});
         sounds.Controls.Add(soundApply);sounds.Controls.Add(soundRestore);stack.Controls.Add(sounds);
+        var customXp = Flow();
+        customXp.Controls.Add(Label(UiText.Get("Xp.CustomPackOptional")));
+        var selectCustomXp = Button(UiText.Get("Xp.SelectPack"));
+        selectCustomXp.Click += async (_, _) =>
+        {
+            using var picker = new F.OpenFileDialog { Filter = "XP pack (*.zip; manifest.json)|*.zip;manifest.json;*.json",
+                Title = UiText.Get("Xp.SelectPack"), CheckFileExists = true };
+            if (picker.ShowDialog(this) != F.DialogResult.OK) return;
+            await Run(async (token, _) => await Task.Run(() =>
+            {
+                if (picker.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    XpThemePack.ImportZip(picker.FileName);
+                else
+                    XpThemePack.SelectLocalManifest(picker.FileName);
+            }, token));
+            status.Text = UiText.Get("ThemePreparation.XpPackReady");
+        };
+        customXp.Controls.Add(selectCustomXp);
+        stack.Controls.Add(customXp);
         foreach(var dependency in catalog.Dependencies)
         {
             var group=new F.GroupBox{Text=dependency.Name+" "+dependency.Version,AutoSize=true,AutoSizeMode=F.AutoSizeMode.GrowAndShrink,Width=820,Padding=new F.Padding(10)};
