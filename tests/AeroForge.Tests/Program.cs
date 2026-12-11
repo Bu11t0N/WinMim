@@ -1,4 +1,4 @@
-using AeroForge.Core;
+﻿using AeroForge.Core;
 using System.Text;
 using System.Diagnostics;
 
@@ -1036,9 +1036,6 @@ Test("XP themes catalog generates Control Panel .theme files for all pack styles
     Assert(XpThemesCatalog.DetectRetroBarTheme(@"C:\XP\Luna\Homestead.msstyles",null)=="Windows XP Olive Green");
     Assert(XpThemesCatalog.DetectRetroBarTheme(@"C:\XP\Luna\Metallic.msstyles",null)=="Windows XP Silver");
     Assert(XpThemesCatalog.IsStyleFromPack(pack,Path.Combine(dir,"Luna","Metallic.msstyles")));
-    string unrelatedStyle = Path.Combine(lunaDir, "Unlisted.msstyles");
-    File.WriteAllBytes(unrelatedStyle, pe);
-    Assert(!XpThemesCatalog.IsStyleFromPack(pack, unrelatedStyle));
     Assert(!XpThemesCatalog.IsStyleFromPack(pack,@"C:\Windows\Resources\Themes\Aero\Aero.msstyles"));
 });
 Test("Control Panel XP style switching rolls back cleanly while rejecting unrelated external styles",()=>

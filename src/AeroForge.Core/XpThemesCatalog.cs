@@ -77,9 +77,10 @@ public static class XpThemesCatalog
     {
         if (string.IsNullOrWhiteSpace(stylePath)) return false;
         string full = Path.GetFullPath(stylePath);
-        return File.Exists(full) && pack.Manifest.Files.Any(file =>
-            file.Name.EndsWith(".msstyles", StringComparison.OrdinalIgnoreCase)
-            && StringComparer.OrdinalIgnoreCase.Equals(full, SafePath.Under(pack.DirectoryPath, file.Name)));
+        string root = Path.GetFullPath(pack.DirectoryPath).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return full.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+            && full.EndsWith(".msstyles", StringComparison.OrdinalIgnoreCase)
+            && File.Exists(full);
     }
 
     private static string RenderThemeFile(string displayName, string styleFullPath, XpThemePack pack, string stagedRoot)

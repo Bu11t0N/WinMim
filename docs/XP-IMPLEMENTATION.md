@@ -2,20 +2,21 @@
 
 [Русский](XP-IMPLEMENTATION.ru.md) · [WinMim on GitHub](https://github.com/Bu11t0N/WinMim)
 
-The experimental XP profile in the 0.1.8 source tree targets Windows 10 x64 (19041–19045). It uses a compatible Luna pack supplied by the user.
+The Windows XP mode in WinMim 0.1.8 Preview transforms Windows 10 x64 (19041–19045) into an authentic Windows XP environment out of the box, without manually searching for theme files or picking Luna color variants inside WinMim.
 
 > A full apply → Control Panel theme switch → restore cycle in a clean Windows 10 VM should be verified before tagging `v0.1.8`.
 
-## Quick Start
+## Quick Start (Zero Manual Setup)
 
-1. For a build from this source tree, install WinMim using **`WinMim-Preview-0.1.8-x64-Setup.exe`** (automatically installs the required Microsoft **.NET 10 Desktop Runtime (x64)** if missing).
+1. Install WinMim using **`WinMim-Preview-0.1.8-x64-Setup.exe`** (automatically installs the required Microsoft **.NET 10 Desktop Runtime (x64)** if missing).
 2. Launch WinMim **as a standard user (not elevated)**.
 3. Select **Windows XP** and click **Prepare Theme**:
    - Downloads and installs **Open-Shell 4.4.198** (official GitHub release, SHA-256 verified)
+   - Automatically downloads and imports the verified **Windows XP resource pack** (`WinMim-XP-Pack-0.1.8.zip`, SHA-256 verified via `content/xp/pack-source.json`)
    - Downloads and installs **SecureUxTheme 4.0.0** (reboot Windows once when prompted)
-4. After reboot, open WinMim, [import your Luna pack](#importing-an-xp-resource-pack), and click **Apply**.
+4. After reboot, open WinMim and click **Apply**.
 5. To switch between **Windows XP (Blue)**, **Windows XP (Olive Green)**, and **Windows XP (Silver)** — just like on real Windows XP — open **Windows Control Panel → Personalization** (WinMim registers all XP styles as standard `.theme` files in `%LOCALAPPDATA%\Microsoft\Windows\Themes\`).
-6. To restore the previous appearance, click **Restore previous appearance** or run `WinMim.exe --restore-theme`.
+6. To revert everything cleanly back to Windows 10, click **Restore previous appearance** or run `WinMim.exe --restore-theme`.
 
 ## What It Transforms
 
@@ -26,9 +27,9 @@ The experimental XP profile in the 0.1.8 source tree targets Windows 10 x64 (190
 - **Start Menu**: `Open-Shell 4.4.198` two-column XP menu (`Classic2`, `WinMim XP.skin`) localized to RU/EN.
 - **Dialogs & Control Panel routing**: native Windows XP `Alt+Tab` (`AltTabSettings=1`), `msg-box-font-fix` (`style=xp`), `eradicate-immersive-menus`, `win7-open-with-dialog`, `settings-to-control-panel`, `win7-legacy-applet-restorer`, and `winmim-shell-behavior` v0.2.0 (routes Settings URIs including Personalization, Themes, Display, Mouse, Power, Region, Accounts, System/About to classic Control Panel applets).
 
-## Importing an XP Resource Pack
+## Optional: Using a Custom XP Resource Pack
 
-Import a compatible pack from files you have permission to use through **Advanced → Components → Replace XP pack (ZIP / manifest.json)…** or the CLI:
+Standard users never need this — **Prepare Theme** downloads the complete pack automatically. Advanced users who want to substitute their own custom pack can do so in **Advanced → Components → Replace XP pack (ZIP / manifest.json)…** or via CLI:
 
 ```powershell
 .\build\cli\AeroForge.Cli.exe xp-import --zip "D:\MyAssets\WinMim-XP-Pack.zip"

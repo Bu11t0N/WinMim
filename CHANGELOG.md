@@ -2,12 +2,6 @@
 
 [Русский](CHANGELOG.ru.md)
 
-## 0.1.8 Preview (unreleased)
-
-- Registers compatible XP styles for switching in Windows Personalization and journals the generated theme files.
-- Adds classic file dialogs and desktop icon behavior, and expands routing to legacy Control Panel applets.
-- Adds a setup bundle that can install the .NET 10 Desktop Runtime before WinMim. The full setup and XP lifecycle in a Windows 10 VM are pending.
-
 ## 0.1.7 Preview
 
 - **Removed VM-only restrictions:** lifted the hardcoded `AEROFORGE-LAB` hostname lock and `19044.7807 IoTEnterpriseS` restriction across managed code and `winmim-classic-frames` (`0.4.0`). WinMim now targets any 64-bit Windows 10 system on builds **19041–19045** (2004–22H2 and LTSC 2021).
