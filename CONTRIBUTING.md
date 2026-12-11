@@ -1,38 +1,47 @@
 # Contributing to WinMim
 
-[Русский](CONTRIBUTING.ru.md)
+[Русский](CONTRIBUTING.ru.md) · [Build & Architecture](docs/DEVELOPMENT.md) · [Home](README.md)
 
-Start with the [README](README.md) and [development priorities](docs/DEVELOPMENT.md).
+Thank you for helping improve WinMim. Please follow the guidelines below so changes stay reversible, auditable, and safe to test.
 
-## Development workflow
+## Development Workflow
 
-1. Install the prerequisites and run `tools/build.ps1 -PrepareNative`.
-2. Work on one adapter, module or behavior at a time.
-3. Run `tools/build.ps1`, the Python tests and native verification described in the README.
-4. Test desktop changes in a disposable VM. Record the exact Windows build/update revision, dependency versions and WinMim commit.
-5. Describe the changed behavior, relevant tests, restore result and remaining limitations in the pull request.
+1. Install the prerequisites (`.NET 10 SDK`, `Python 3.10+`, `7-Zip`) and run `.\tools\build.ps1 -PrepareNative`.
+2. Keep each pull request focused on one adapter, module, profile, or documentation area.
+3. Run the full verification suite before opening a PR:
+   - `.\tools\build.ps1` (builds `.NET 10` Release, runs all `AeroForge.Tests`, publishes `WinMim.exe` & `AeroForge.Cli.exe`, runs `AeroForge.Cli.exe verify`)
+   - `python -m unittest discover -s tests -p 'test_*.py'`
+   - `python tools/verify_native.py`
+4. If you change desktop or shell behavior, test **Apply → Repeat/Re-import → Reboot/Logon → Restore** in a disposable Windows 10 x64 VM with a snapshot. Record the exact Windows build/UBR, edition, DPI, resolution, dependency versions, and WinMim commit.
+5. In your PR description, list changed behavior, tests run, VM restore result, and any known limitations.
 
-Do not start the shell engine or inject modules into the development host as part of a build or automated test. Do not disable antivirus or add exclusions.
+> [!CAUTION]
+> Never launch the shell engine or inject Windhawk modules into your development host as part of an automated build or unit test. Do not disable antivirus or add security exclusions.
 
-## Changes and recovery
+## Recovery & Journal Invariants
 
-- Record the original state before every managed mutation.
-- Compare the expected state before rollback; preserve unrelated changes and report conflicts.
-- Keep external installers separate from journaled profile operations.
-- Test failure recovery as well as the successful path for substantial changes.
-- Verify logon/reboot behavior separately from same-session apply/restore.
-- Do not describe a compiled module as visually verified.
+- **Write-ahead snapshot first:** record the original state (`Before`) to disk before mutating any file, registry key, visual style, or ACL.
+- **Conflict-safe rollback:** verify current fingerprints against `ExpectedAfter` before restoring; preserve unrelated user/external modifications and surface conflicts instead of blindly overwriting them.
+- **Explicit ownership:** separate external installers (`Open-Shell`, `SecureUxTheme`, `OpenGlass`) and per-profile machine state (`machine-xp` vs `machine-seven`) so restoring one profile never undoes another owner’s changes.
+- **Failure & reboot recovery:** test interrupted apply/rollback paths and post-reboot `--resume-shell` / `--restore-theme` behavior separately from same-session apply/restore.
+- **Honest verification:** a clean compile or unit test run does not count as visual or live-desktop verification.
 
-## Upstream code and artwork
+## Upstream Code, Locks & Assets
 
-Preserve author headers, licenses and source provenance. Pin upstream versions/commits and review hash changes together with the corresponding source changes. Do not add proprietary binaries, extracted Windows resource packs, credentials, Microsoft symbol caches or private VM files to Git.
+- Preserve author headers, license files, and source provenance.
+- Pin upstream versions, commits, and SHA-256 checksums in `third-party.lock.json` and `content/catalog.json`; review hash updates alongside the corresponding source diff.
+- **Never commit** proprietary Microsoft binaries, extracted Windows resource packs (`Luna.msstyles`, XP/7 icons, cursors, sounds, wallpapers), credentials, Microsoft symbol caches, or private VM disk files to Git.
+- Treat `tools/prepare.py` hash updates carefully: a freshly generated hash is not proof of trustworthiness on its own.
 
-`prepare.py` refreshes the source lock metadata. A newly generated hash is not by itself proof that a download is trusted. Changes to the pinned source revision and dependency download locations require review.
+## Bug Reports
 
-## Bug reports
+Please include:
+- WinMim version / commit and target profile (`windows-xp`, `windows-95`, `windows-7`, etc.)
+- Exact Windows 10 build, UBR, edition, display resolution, and DPI scaling
+- Installed versions of `Open-Shell`, `SecureUxTheme`, and `OpenGlass` (if applicable)
+- Steps to reproduce, expected behavior, actual behavior, and whether **Restore** succeeded cleanly
+- Screenshots at native resolution/DPI if visual (strip any personal data or credentials from logs/screenshots)
 
-Include the profile, exact build/UBR, commit, dependency versions, steps to reproduce, expected result and actual result. Screenshots of the same surface at the same resolution and DPI are useful for historical comparisons. Remove personal data and credentials from logs.
+## Licensing
 
-## Licensing contributions
-
-Contributions to original WinMim code are provided under the repository's GPL-3.0 license. Separately licensed upstream files keep their original terms and attribution.
+Contributions to original WinMim code are licensed under **[GPL-3.0](LICENSE)**. Separately licensed upstream files keep their original licenses and attribution in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

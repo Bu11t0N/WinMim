@@ -2,11 +2,28 @@
 
 [English](CHANGELOG.md)
 
+## 0.1.7 Preview
+
+- **Снята привязка к тестовой ВМ:** убраны жёсткие ограничения по имени компьютера `AEROFORGE-LAB` и ревизии `19044.7807 IoTEnterpriseS` в C#-коде и нативном моде `winmim-classic-frames` (`0.4.0`). Теперь WinMim работает на любой 64-разрядной Windows 10 сборок **19041–19045** (2004–22H2 и LTSC 2021).
+- **Исправлена проверка перезагрузки после SecureUxTheme:** вместо статического GUID среды загрузки используется фактическое время запуска ядра NT (`SystemTimeOfDayInformation`), с сохранением совместимости с маркерами перезагрузки от 0.1.6.
+- **Расширен профиль Windows XP (Luna):**
+  - Подключены моды `classic-explorer-treeview` (градиентный заголовок и hot-tracking в стиле XP), `classic-explorer-statusbar`, `settings-to-control-panel`, `win7-legacy-applet-restorer`, `win7-open-with-dialog`, `win32-tray-clock-experience` и `disable-office-hotkeys`; `msg-box-font-fix` переведён в режим `style=xp`.
+  - Включены нативный XP-переключатель `Alt+Tab` (`AltTabSettings=1`), показ значков рабочего стола («Мой компьютер», «Мои документы», «Сетевое окружение»), тени подписей XP, светлая тема без прозрачности, скрытие Quick Access / Поиска / «Людей», локализованные (RU/EN) пункты меню «Пуск» и штатный `explorer.exe` в панели быстрого запуска.
+  - Поддержаны цветовые схемы Luna (`NormalColor` / Blue, `Homestead` / Olive Green, `Metallic` / Silver) в `XpAppearance`, `RetroBar` и `Open-Shell`.
+  - `winmim-classic-frames` (`0.4.0`) проверяет `IsThemeActive()` и `STAP_ALLOW_NONCLIENT` перед отключением DWM-рамки окна в режиме XP.
+- **Гибкий импорт и сборка XP-паков:**
+  - В GUI (**Выбрать пакет XP (ZIP / manifest.json)…**) и CLI (`xp-import`, `xp-pack-info`) добавлен прямой импорт ZIP-архивов с автогенерацией `manifest.json`, проверкой resource-only PE и необязательностью иконок/курсоров/звуков/обоев/скина.
+  - Каждый импорт сохраняется в отдельный неизменяемый подкаталог `Imported\pack-*`, не удаляя активный `.msstyles` и не ломая откат; выбор обновляется только после полной проверки.
+  - Добавлен скрипт [`tools/pack_xp_theme.py`](tools/pack_xp_theme.py) для сборки готового XP-пака (папка + ZIP) из любого `Luna.msstyles` и опциональных файлов Windows XP.
+- **Разделение владения системными настройками (`machine-xp` и `machine-seven`):**
+  - Классический микшер громкости (`EnableMtcUvc=0`), отключение Центра уведомлений Win10 (`DisableNotificationCenter=1`) и `HubMode=1` подключены к профилю XP под собственным идентификатором `machine-xp`: откат XP не трогает ранее применённые записи Windows 7 или CLI (`machine-seven`) и совместим со старыми журналами.
+- **Тесты и диагностика:** добавлены автотесты повторного/ошибочного импорта ZIP, разделения `machine-xp`/`machine-seven` и `tools/pack_xp_theme.py`, а также эталонный режим XP SP3 в `tests/native/xp-controls-probe.cpp`.
+
 ## 0.1.6 Preview
 
 - В настройках приложения появился выбор русского и английского языка. Изменение вступает в силу после перезапуска.
 - Добавлена подготовка зависимостей и импорт ZIP для поддерживаемых пакетов XP. Ресурсы Luna Blue не входят в комплект.
-- Темы по-прежнему применяются только в подготовленной ВМ с Windows 10 LTSC 2021. В этой сборке ещё нужно проверить запрос перезагрузки от SecureUxTheme и полный цикл восстановления оформления.
+- Применение тем оставалось ограниченным тестовой ВМ Windows 10 LTSC 2021, а проверка перезагрузки SecureUxTheme работала некорректно.
 
 ## 0.1.5 Preview
 
