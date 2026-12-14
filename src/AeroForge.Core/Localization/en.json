@@ -446,6 +446,13 @@
   "XpThemePack.TheXPResourceTypeIsUnsupported": "The XP resource type is unsupported: ",
   "XpThemePack.UnknownXPPointer": "Unknown XP pointer: ",
   "XpThemePack.UnknownXPSound": "Unknown XP sound: ",
+  "Updater.Button": "Check for updates",
+  "Updater.Checking": "Checking GitHub for WinMim updates...",
+  "Updater.UpToDate": "You already have the latest version of WinMim ({0}).",
+  "Updater.AvailablePrompt": "WinMim {0} is available (installed: {1}).\n\nDownload and install it now?\nIf a classic/XP theme is currently active, WinMim will automatically restore default Windows appearance first to prevent update conflicts, and the new installer will cleanly replace the previous version.",
+  "Updater.DownloadingPercent": "Downloading WinMim {0} ({1}%)...",
+  "Updater.RestoringBeforeUpdate": "Restoring default Windows appearance before updating...",
+  "Updater.LaunchingInstaller": "Launching WinMim {0} installer...",
   "XpThemePack.XPPacksSupportResourceOnlyPEFiles": "XP packs support resource-only PE files without an entry point.",
   "XpThemePack.XPResourceSHA256Mismatch": "XP resource SHA-256 mismatch: "
 }

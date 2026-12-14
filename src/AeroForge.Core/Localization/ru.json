@@ -446,6 +446,13 @@
   "XpThemePack.TheXPResourceTypeIsUnsupported": "Недопустимый тип ресурса XP: ",
   "XpThemePack.UnknownXPPointer": "Неизвестный указатель XP: ",
   "XpThemePack.UnknownXPSound": "Неизвестный звук XP: ",
+  "Updater.Button": "Проверить обновления",
+  "Updater.Checking": "Проверка обновлений WinMim на GitHub...",
+  "Updater.UpToDate": "У вас установлена последняя версия WinMim ({0}).",
+  "Updater.AvailablePrompt": "Доступна новая версия WinMim {0} (установлена: {1}).\n\nСкачать и установить обновление сейчас?\nЕсли сейчас активно оформление XP/классики, WinMim сначала автоматически вернёт стандартный вид Windows, чтобы избежать сбоев, а новый установщик аккуратно заменит предыдущую версию.",
+  "Updater.DownloadingPercent": "Загрузка WinMim {0} ({1}%)...",
+  "Updater.RestoringBeforeUpdate": "Возврат стандартного оформления Windows перед обновлением...",
+  "Updater.LaunchingInstaller": "Запуск установщика WinMim {0}...",
   "XpThemePack.XPPacksSupportResourceOnlyPEFiles": "Пакет XP принимает только resource-only PE без точки входа.",
   "XpThemePack.XPResourceSHA256Mismatch": "SHA-256 ресурса XP не совпадает: "
 }

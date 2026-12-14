@@ -117,7 +117,9 @@ public sealed class NativeMainForm : F.Form
         advanced.Click += (_, _) => SetAdvanced(tabs.TabCount == 1);
         var settings = Button(UiText.Get("Language.Tab"));
         settings.Click += (_, _) => SelectPage(7);
-        actions.Controls.AddRange([prepare, applyTheme, restoreTheme, check, settings, advanced]);
+        var checkUpdates = Button(UiText.Get("Updater.Button"));
+        checkUpdates.Click += async (_, _) => await CheckAndInstallUpdateAsync();
+        actions.Controls.AddRange([prepare, applyTheme, restoreTheme, check, checkUpdates, settings, advanced]);
         layout.Controls.Add(actions, 0, 2);
 
         var options = Flow();
@@ -262,6 +264,63 @@ public sealed class NativeMainForm : F.Form
     {
         if (Classic95Setup.HasRecoveryWork) return AppearanceMode.Classic;
         return seven.HasRecoveryWork ? AppearanceMode.Seven : AppearanceMode.Unavailable;
+    }
+
+    private async Task CheckAndInstallUpdateAsync()
+    {
+        bool launched = false;
+        await Run(async (token, progress) =>
+        {
+            progress.Report(UiText.Get("Updater.Checking"));
+            var result = await AppUpdater.CheckForUpdateAsync(token: token);
+            if (!result.UpdateAvailable)
+            {
+                F.MessageBox.Show(this,
+                    UiText.Format("Updater.UpToDate", result.CurrentVersion.ToString(3)),
+                    "WinMim", F.MessageBoxButtons.OK, F.MessageBoxIcon.Information);
+                status.Text = UiText.Format("Updater.UpToDate", result.CurrentVersion.ToString(3));
+                return;
+            }
+
+            string prompt = UiText.Format("Updater.AvailablePrompt",
+                result.LatestVersion.ToString(3), result.CurrentVersion.ToString(3));
+            if (!string.IsNullOrWhiteSpace(result.ReleaseNotes))
+            {
+                string snippet = result.ReleaseNotes.Length > 420
+                    ? result.ReleaseNotes[..420].TrimEnd() + "..."
+                    : result.ReleaseNotes;
+                prompt += "\n\n" + snippet;
+            }
+            if (F.MessageBox.Show(this, prompt, "WinMim", F.MessageBoxButtons.YesNo, F.MessageBoxIcon.Question) != F.DialogResult.Yes)
+                return;
+
+            string installerPath = await AppUpdater.DownloadInstallerAsync(result, progress, token: token);
+
+            string content = MainWindow.FindContent();
+            bool hasClassic = Classic95Setup.HasRecoveryWork;
+            bool hasSeven = new SevenSetup(content).HasRecoveryWork;
+            if (hasClassic || hasSeven)
+            {
+                progress.Report(UiText.Get("Updater.RestoringBeforeUpdate"));
+                await Task.Run(async () =>
+                {
+                    if (hasClassic)
+                        await Classic95Setup.ForRecovery(content).RestoreAsync(progress);
+                    if (hasSeven)
+                        await new SevenSetup(content).RestoreAsync(progress);
+                }, token);
+            }
+
+            progress.Report(UiText.Format("Updater.LaunchingInstaller", result.LatestVersion.ToString(3)));
+            AppUpdater.LaunchInstaller(installerPath);
+            launched = true;
+        }, cancellable: true);
+
+        if (launched)
+        {
+            busy = false;
+            Close();
+        }
     }
 
     private string CheckTarget(AppearanceTarget target)

@@ -1528,11 +1528,11 @@
       "description": "Штатные классические или тематизированные basic-рамки для Windows 10 x64.",
       "category": "Оформление",
       "author": "WinMim contributors",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "license": "GPL-3.0",
       "sourceUrl": "src/WinMim.Native/winmim-classic-frames.wh.cpp",
       "sourcePath": "src/WinMim.Native/winmim-classic-frames.wh.cpp",
-      "sourceSha256": "87608b80e6485b02b752e917b92dc0e7d099b71f8a611196bbbd348cdc63123d",
+      "sourceSha256": "fe1b400f2d5b089c7a61101c74d2b6a5813dcc04d8c5b894b59532282c4b0ab8",
       "includes": [
         "*"
       ],
@@ -1555,14 +1555,14 @@
       "status": "built",
       "binaries": [
         {
-          "path": "modules/32/aeroforge-winmim-classic-frames_0.4.0-87608b80e6.dll",
-          "target": "Data/Engine/Mods/32/aeroforge-winmim-classic-frames_0.4.0-87608b80e6.dll",
-          "sha256": "09c3b07375c93ba68e81c53ddbda9253c6ee846648fbddcba818f4f030f59892"
+          "path": "modules/32/aeroforge-winmim-classic-frames_0.5.0-fe1b400f2d.dll",
+          "target": "Data/Engine/Mods/32/aeroforge-winmim-classic-frames_0.5.0-fe1b400f2d.dll",
+          "sha256": "5bfa66dca7b61142fb5d5e2275a88e7d4432d6c03b19845bfcf172f3dbe5b846"
         },
         {
-          "path": "modules/64/aeroforge-winmim-classic-frames_0.4.0-87608b80e6.dll",
-          "target": "Data/Engine/Mods/64/aeroforge-winmim-classic-frames_0.4.0-87608b80e6.dll",
-          "sha256": "3a9c8f03ae83fd4b50ea0f59ae2720ef924d8415500be20267c11fc5cde0bfda"
+          "path": "modules/64/aeroforge-winmim-classic-frames_0.5.0-fe1b400f2d.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-classic-frames_0.5.0-fe1b400f2d.dll",
+          "sha256": "7a8f797de9923b68490efa25aadad67e0678d67ef6cd6eb02eb32be54af3a82d"
         }
       ],
       "compilerOptions": "-ldwmapi -luxtheme -ladvapi32"

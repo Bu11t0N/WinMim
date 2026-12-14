@@ -2,6 +2,11 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.2.2 Preview
+
+- Fixed inconsistent wide Vista/DWM close buttons on WPF/dialog windows (such as RetroBar Properties): updated `winmim-classic-frames` (`0.5.0`) to call `SWP_FRAMECHANGED` on all transitioned windows, added a safe session-wide cross-process frame observer in Explorer for non-UWP captioned windows, and allowed `winmim-classic-frames` / `fix-basic-caption-text` to style `RetroBar.exe` dialog windows.
+- Added built-in in-app updater (**Check for updates**): checks GitHub Releases, downloads `WinMim-Preview-*-x64-Setup.exe` with live progress and PE verification, automatically restores default Windows appearance before updating to prevent conflicts, launches the MajorUpgrade `.exe` installer to replace the previous version cleanly, and sweeps old cached installers and superseded XP pack ZIPs on startup so old versions never pile up on disk.
+
 ## 0.2.1 Preview
 
 - Added authentic 3D Windows XP tray icon libraries (`pnidui.dll` with 43 network icons and `SndVolSSO.dll` with 13 speaker/mute icons) to `WinMim-XP-Pack-0.2.1.zip`.

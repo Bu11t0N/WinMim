@@ -138,6 +138,7 @@ public partial class App : Application
                 new ExtrasWindow(e.Args[0]).Show(); return;
             }
             ShutdownMode=ShutdownMode.OnExplicitShutdown;
+            try { AppUpdater.CleanupOldArtifacts(); } catch { }
             using var window=new NativeMainForm();
             bool render=e.Args.FirstOrDefault() is "--render" or "--render-wizard" or "--render-native";
             if(render && e.Args.Length>=2)

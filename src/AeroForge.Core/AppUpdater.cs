@@ -1,0 +1,240 @@
+using System.Diagnostics;
+using System.Net.Http.Headers;
+using System.Reflection;
+using System.Runtime.Versioning;
+using System.Text.Json;
+
+namespace AeroForge.Core;
+
+public sealed record UpdateCheckResult(
+    Version CurrentVersion,
+    Version LatestVersion,
+    bool UpdateAvailable,
+    string AssetName,
+    string DownloadUrl,
+    long AssetSize,
+    string ReleaseNotes,
+    string ReleasePageUrl);
+
+public static class AppUpdater
+{
+    public const string LatestReleaseApiUrl = "https://api.github.com/repos/Bu11t0N/WinMim/releases/latest";
+    private const string AllowedDownloadPrefix = "https://github.com/Bu11t0N/WinMim/releases/download/";
+    private const long MaxInstallerBytes = 128L * 1024 * 1024;
+
+    public static string UpdatesDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "AeroForge", "Updates");
+
+    public static string PreparationDownloadsDirectory => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "AeroForge", "Preparation", "Downloads");
+
+    public static Version CurrentVersion
+    {
+        get
+        {
+            var info = typeof(AppUpdater).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+            if (TryParseReleaseVersion(info, out var parsed)) return parsed;
+            var asm = typeof(AppUpdater).Assembly.GetName().Version;
+            return Normalize(asm ?? new Version(0, 0, 0));
+        }
+    }
+
+    public static bool TryParseReleaseVersion(string? raw, out Version version)
+    {
+        version = new Version(0, 0, 0);
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        string text = raw.Trim();
+        if (text.StartsWith('v') || text.StartsWith('V')) text = text[1..];
+        int cut = text.IndexOfAny(['+', '-']);
+        if (cut > 0) text = text[..cut];
+        if (!Version.TryParse(text, out var parsed)) return false;
+        version = Normalize(parsed);
+        return true;
+    }
+
+    private static Version Normalize(Version v) =>
+        new(Math.Max(0, v.Major), Math.Max(0, v.Minor), Math.Max(0, v.Build));
+
+    /// <summary>
+    /// Removes leftover cached Setup.exe installers and old superseded XP pack ZIPs
+    /// so previous versions never accumulate on disk.
+    /// </summary>
+    public static int CleanupOldArtifacts(string? updatesDir = null, string? downloadsDir = null, string? keepInstallerPath = null)
+    {
+        int removed = 0;
+        string upd = updatesDir ?? UpdatesDirectory;
+        if (Directory.Exists(upd))
+        {
+            string? keepFull = string.IsNullOrWhiteSpace(keepInstallerPath) ? null : Path.GetFullPath(keepInstallerPath);
+            foreach (string file in Directory.EnumerateFiles(upd))
+            {
+                if (keepFull is not null && string.Equals(Path.GetFullPath(file), keepFull, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                string name = Path.GetFileName(file);
+                if (!name.StartsWith("WinMim-Preview-", StringComparison.OrdinalIgnoreCase)) continue;
+                try { File.Delete(file); removed++; } catch { }
+            }
+        }
+
+        string dl = downloadsDir ?? PreparationDownloadsDirectory;
+        if (Directory.Exists(dl))
+        {
+            var xpPacks = Directory.EnumerateFiles(dl, "WinMim-XP-Pack-*.zip")
+                .Select(p => new FileInfo(p))
+                .OrderByDescending(f => f.LastWriteTimeUtc)
+                .ToList();
+            foreach (var oldPack in xpPacks.Skip(1))
+            {
+                try { oldPack.Delete(); removed++; } catch { }
+            }
+        }
+        return removed;
+    }
+
+    public static async Task<UpdateCheckResult> CheckForUpdateAsync(
+        HttpMessageHandler? transport = null,
+        Version? currentOverride = null,
+        string? apiUrlOverride = null,
+        CancellationToken token = default)
+    {
+        var current = Normalize(currentOverride ?? CurrentVersion);
+        using var client = CreateClient(transport);
+        using var response = await client.GetAsync(apiUrlOverride ?? LatestReleaseApiUrl, token);
+        response.EnsureSuccessStatusCode();
+        string json = await response.Content.ReadAsStringAsync(token);
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        string tag = root.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
+        if (!TryParseReleaseVersion(tag, out var latest))
+            throw new InvalidDataException("Invalid release version tag: " + tag);
+
+        string notes = root.TryGetProperty("body", out var b) ? (b.GetString() ?? "").Trim() : "";
+        string htmlUrl = root.TryGetProperty("html_url", out var h) ? h.GetString() ?? "" : "https://github.com/Bu11t0N/WinMim/releases";
+
+        string assetName = "";
+        string downloadUrl = "";
+        long assetSize = 0;
+
+        if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var asset in assets.EnumerateArray())
+            {
+                string name = asset.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
+                string url = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() ?? "" : "";
+                long size = asset.TryGetProperty("size", out var s) && s.TryGetInt64(out long sv) ? sv : 0;
+                if (name.StartsWith("WinMim-Preview-", StringComparison.OrdinalIgnoreCase)
+                    && name.EndsWith("-x64-Setup.exe", StringComparison.OrdinalIgnoreCase)
+                    && url.StartsWith(AllowedDownloadPrefix, StringComparison.OrdinalIgnoreCase))
+                {
+                    assetName = name;
+                    downloadUrl = url;
+                    assetSize = size;
+                    break;
+                }
+            }
+        }
+
+        bool available = latest > current && downloadUrl.Length > 0;
+        return new UpdateCheckResult(current, latest, available, assetName, downloadUrl, assetSize, notes, htmlUrl);
+    }
+
+    public static async Task<string> DownloadInstallerAsync(
+        UpdateCheckResult update,
+        IProgress<string>? progress = null,
+        HttpMessageHandler? transport = null,
+        string? destinationDir = null,
+        CancellationToken token = default)
+    {
+        if (!update.UpdateAvailable || string.IsNullOrWhiteSpace(update.DownloadUrl) || string.IsNullOrWhiteSpace(update.AssetName))
+            throw new InvalidOperationException("No downloadable update is available.");
+        if (!update.DownloadUrl.StartsWith(AllowedDownloadPrefix, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Refusing untrusted update download URL.");
+
+        string dir = destinationDir ?? UpdatesDirectory;
+        Directory.CreateDirectory(dir);
+        CleanupOldArtifacts(updatesDir: dir);
+
+        string safeName = Path.GetFileName(update.AssetName);
+        if (!safeName.Equals(update.AssetName, StringComparison.Ordinal) || !safeName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Invalid installer asset filename.");
+
+        string target = SafePath.Under(dir, safeName);
+        string partial = target + ".part";
+        try { if (File.Exists(partial)) File.Delete(partial); } catch { }
+
+        using var client = CreateClient(transport, TimeSpan.FromMinutes(10));
+        using var response = await client.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, token);
+        response.EnsureSuccessStatusCode();
+
+        long total = response.Content.Headers.ContentLength ?? update.AssetSize;
+        if (total > MaxInstallerBytes)
+            throw new InvalidDataException("Installer exceeds maximum expected size.");
+
+        await using (var remote = await response.Content.ReadAsStreamAsync(token))
+        await using (var local = File.Create(partial))
+        {
+            byte[] buffer = new byte[64 * 1024];
+            long readTotal = 0;
+            int lastPercent = -1;
+            int read;
+            while ((read = await remote.ReadAsync(buffer, token)) > 0)
+            {
+                readTotal += read;
+                if (readTotal > MaxInstallerBytes)
+                    throw new InvalidDataException("Installer download exceeded maximum allowed size.");
+                await local.WriteAsync(buffer.AsMemory(0, read), token);
+                if (total > 0)
+                {
+                    int pct = (int)(readTotal * 100 / total);
+                    if (pct != lastPercent && (pct % 5 == 0 || pct == 100))
+                    {
+                        lastPercent = pct;
+                        progress?.Report(UiText.Format("Updater.DownloadingPercent", update.LatestVersion.ToString(3), pct));
+                    }
+                }
+            }
+            if (readTotal < 64)
+                throw new InvalidDataException("Downloaded installer is empty or truncated.");
+        }
+
+        // Basic PE executable sanity check (MZ signature)
+        byte[] header = new byte[2];
+        await using (var verify = File.OpenRead(partial))
+        {
+            if (await verify.ReadAsync(header, token) < 2 || header[0] != (byte)'M' || header[1] != (byte)'Z')
+            {
+                try { File.Delete(partial); } catch { }
+                throw new InvalidDataException("Downloaded update is not a valid Windows executable.");
+            }
+        }
+
+        File.Move(partial, target, overwrite: true);
+        return target;
+    }
+
+    [SupportedOSPlatform("windows")]
+    public static void LaunchInstaller(string installerPath)
+    {
+        string full = Path.GetFullPath(installerPath);
+        if (!File.Exists(full))
+            throw new FileNotFoundException("Downloaded installer not found.", full);
+        // Launch WiX Burn setup interactively (handles UAC + MajorUpgrade removal of previous version cleanly).
+        Process.Start(new ProcessStartInfo(full)
+        {
+            UseShellExecute = true,
+            WorkingDirectory = Path.GetDirectoryName(full)!
+        })?.Dispose();
+    }
+
+    private static HttpClient CreateClient(HttpMessageHandler? transport, TimeSpan? timeout = null)
+    {
+        var client = transport is null ? new HttpClient() : new HttpClient(transport, disposeHandler: false);
+        client.Timeout = timeout ?? TimeSpan.FromSeconds(20);
+        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("WinMim", CurrentVersion.ToString(3)));
+        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+        return client;
+    }
+}

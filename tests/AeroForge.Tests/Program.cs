@@ -1129,6 +1129,36 @@ Test("XP system themes mirror and Control Panel theme-switch restore filter work
     Assert(XpThemesCatalog.DetectOpenShellVariation(@"C:\Themes\Metallic.msstyles",null)=="Silver");
     Assert(XpThemesCatalog.DetectOpenShellVariation(@"C:\Themes\Luna.msstyles",null)=="");
 });
+Test("classic frame styling includes RetroBar Properties while non-frame mods still exclude RetroBar",()=>
+{
+    string frameIni=ProfilePlanner.Ini(new Module{Id="winmim-classic-frames",Includes=["*"]},true,new Profile());
+    var frameExcluded=frameIni.Split("\r\n").Single(s=>s.StartsWith("Exclude=")).Substring(8).Split('|');
+    Assert(!frameExcluded.Contains("RetroBar.exe"),"winmim-classic-frames must style RetroBar dialog frames");
+    string otherIni=ProfilePlanner.Ini(new Module{Id="aerexplorer",Includes=["explorer.exe"]},true,new Profile());
+    var otherExcluded=otherIni.Split("\r\n").Single(s=>s.StartsWith("Exclude=")).Substring(8).Split('|');
+    Assert(otherExcluded.Contains("RetroBar.exe"),"non-frame mods must keep RetroBar excluded");
+});
+Test("in-app updater detects newer GitHub release, verifies installer PE, and cleans old artifacts",()=>
+{
+    string releaseJson="{\"tag_name\":\"v0.9.0\",\"body\":\"Bug fixes\",\"html_url\":\"https://github.com/Bu11t0N/WinMim/releases/tag/v0.9.0\",\"assets\":[{\"name\":\"WinMim-Preview-0.9.0-x64-Setup.exe\",\"size\":128,\"browser_download_url\":\"https://github.com/Bu11t0N/WinMim/releases/download/v0.9.0/WinMim-Preview-0.9.0-x64-Setup.exe\"}]}";
+    var check=AppUpdater.CheckForUpdateAsync(new SyntheticRelease(Encoding.UTF8.GetBytes(releaseJson)),currentOverride:new Version(0,2,2)).GetAwaiter().GetResult();
+    Assert(check.UpdateAvailable && check.LatestVersion==new Version(0,9,0) && check.AssetName=="WinMim-Preview-0.9.0-x64-Setup.exe");
+    var same=AppUpdater.CheckForUpdateAsync(new SyntheticRelease(Encoding.UTF8.GetBytes(releaseJson)),currentOverride:new Version(0,9,0)).GetAwaiter().GetResult();
+    Assert(!same.UpdateAvailable,"Same version must not report an update");
+
+    string updDir=Path.Combine(NewState(),"Updates"),dlDir=Path.Combine(NewState(),"Downloads");
+    Directory.CreateDirectory(updDir);Directory.CreateDirectory(dlDir);
+    File.WriteAllBytes(Path.Combine(updDir,"WinMim-Preview-0.2.1-x64-Setup.exe"),new byte[64]);
+    byte[] fakeExe=new byte[128];fakeExe[0]=(byte)'M';fakeExe[1]=(byte)'Z';
+    string downloaded=AppUpdater.DownloadInstallerAsync(check,transport:new SyntheticRelease(fakeExe),destinationDir:updDir).GetAwaiter().GetResult();
+    Assert(File.Exists(downloaded) && !File.Exists(Path.Combine(updDir,"WinMim-Preview-0.2.1-x64-Setup.exe")),"Old installer should be swept before saving new one");
+
+    string oldPack=Path.Combine(dlDir,"WinMim-XP-Pack-0.1.9.zip"),newPack=Path.Combine(dlDir,"WinMim-XP-Pack-0.2.2.zip");
+    File.WriteAllBytes(oldPack,[1,2]);File.SetLastWriteTimeUtc(oldPack,DateTime.UtcNow.AddDays(-2));
+    File.WriteAllBytes(newPack,[3,4]);File.SetLastWriteTimeUtc(newPack,DateTime.UtcNow);
+    int removed=AppUpdater.CleanupOldArtifacts(updDir,dlDir);
+    Assert(removed>=2 && !File.Exists(downloaded) && !File.Exists(oldPack) && File.Exists(newPack),"Cleanup should remove old installers and superseded XP packs");
+});
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;
 

@@ -2,7 +2,7 @@
 // @id              winmim-classic-frames
 // @name            WinMim: classic window frames
 // @description     Use native classic or themed basic non-client frames on Windows 10 x64.
-// @version         0.4.0
+// @version         0.5.0
 // @author          WinMim contributors
 // @license         GPL-3.0
 // @include         *
@@ -76,11 +76,24 @@ static std::unordered_map<HWND,FrameState> changed;
 static BOOL CALLBACK NotifyControl(HWND window,LPARAM){PostMessageW(window,WM_THEMECHANGED,0,0);return TRUE;}
 static void Notify(HWND window){PostMessageW(window,WM_THEMECHANGED,0,0);EnumChildWindows(window,NotifyControl,0);}
 
+static bool IsExcludedCrossProcessWindow(HWND window) {
+    return WindowClassIs(window,L"ApplicationFrameWindow")
+        || WindowClassIs(window,L"Windows.UI.Core.CoreWindow")
+        || WindowClassIs(window,L"Shell_TrayWnd")
+        || WindowClassIs(window,L"Shell_SecondaryTrayWnd")
+        || WindowClassIs(window,L"Progman")
+        || WindowClassIs(window,L"WorkerW");
+}
+
 static void ApplyFrame(HWND window) {
     if(!IsWindowVisible(window)||GetAncestor(window,GA_ROOT)!=window)return;
     if((GetWindowLongPtrW(window,GWL_STYLE)&WS_CAPTION)!=WS_CAPTION)return;
     DWORD process=0,targetSession=0;GetWindowThreadProcessId(window,&process);
-    if(process!=GetCurrentProcessId()||!ProcessIdToSessionId(process,&targetSession)||targetSession!=session)return;
+    if(!process||!ProcessIdToSessionId(process,&targetSession)||targetSession!=session)return;
+    bool sameProcess=(process==GetCurrentProcessId());
+    if(!sameProcess) {
+        if(!explorerBasic || IsExcludedCrossProcessWindow(window))return;
+    }
     // With no themed non-client renderer, disabling DWM can expose a Classic frame.
     if(basicThemed&&(!IsThemeActive()||!(GetThemeAppProperties()&STAP_ALLOW_NONCLIENT)))return;
     BOOL enabled=FALSE;
@@ -95,10 +108,9 @@ static void ApplyFrame(HWND window) {
     DWMNCRENDERINGPOLICY policy=DWMNCRP_DISABLED;
     if(SUCCEEDED(DwmSetWindowAttribute(window,DWMWA_NCRENDERING_POLICY,&policy,sizeof(policy)))) {
         changed[window].policyChanged=true;
-        if(explorerBasic&&ExplorerWindow(window)) {
+        if(explorerBasic&&ExplorerWindow(window))
             PostMessageW(window,WM_DWMCOMPOSITIONCHANGED,0,0);
-            SetWindowPos(window,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED|SWP_ASYNCWINDOWPOS);
-        }
+        SetWindowPos(window,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED|SWP_ASYNCWINDOWPOS);
         RedrawWindow(window,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME);
     }
 }
@@ -118,8 +130,9 @@ static void CALLBACK Event(HWINEVENTHOOK,DWORD event,HWND window,LONG object,LON
 }
 static DWORD WINAPI Watch(void*) {
     MSG message;PeekMessageW(&message,nullptr,WM_USER,WM_USER,PM_NOREMOVE);
-    HWINEVENTHOOK windows=SetWinEventHook(EVENT_OBJECT_CREATE,EVENT_OBJECT_LOCATIONCHANGE,nullptr,Event,GetCurrentProcessId(),0,WINEVENT_OUTOFCONTEXT);
-    HWINEVENTHOOK foreground=SetWinEventHook(EVENT_SYSTEM_FOREGROUND,EVENT_SYSTEM_FOREGROUND,nullptr,Event,GetCurrentProcessId(),0,WINEVENT_OUTOFCONTEXT);
+    DWORD hookPid = explorerBasic ? 0 : GetCurrentProcessId();
+    HWINEVENTHOOK windows=SetWinEventHook(EVENT_OBJECT_CREATE,EVENT_OBJECT_LOCATIONCHANGE,nullptr,Event,hookPid,0,WINEVENT_OUTOFCONTEXT);
+    HWINEVENTHOOK foreground=SetWinEventHook(EVENT_SYSTEM_FOREGROUND,EVENT_SYSTEM_FOREGROUND,nullptr,Event,hookPid,0,WINEVENT_OUTOFCONTEXT);
     initialized=windows&&foreground;SetEvent(ready);
     if(initialized){EnumWindows(Visit,0);while(GetMessageW(&message,nullptr,0,0)>0){TranslateMessage(&message);DispatchMessageW(&message);}}
     if(windows)UnhookWinEvent(windows);
@@ -134,7 +147,7 @@ static DWORD WINAPI Watch(void*) {
         if(FAILED(DwmGetWindowAttribute(entry.first,DWMWA_NCRENDERING_ENABLED,&enabled,sizeof(enabled)))||enabled)continue;
         DWMNCRENDERINGPOLICY policy=DWMNCRP_USEWINDOWSTYLE;
         DwmSetWindowAttribute(entry.first,DWMWA_NCRENDERING_POLICY,&policy,sizeof(policy));
-        if(explorerBasic&&ExplorerWindow(entry.first))SetWindowPos(entry.first,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED|SWP_ASYNCWINDOWPOS);
+        SetWindowPos(entry.first,nullptr,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED|SWP_ASYNCWINDOWPOS);
         RedrawWindow(entry.first,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME);
     }
     changed.clear();return 0;
