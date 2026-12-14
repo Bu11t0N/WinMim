@@ -18,7 +18,9 @@ public sealed record UpdateCheckResult(
 
 public static class AppUpdater
 {
-    public const string LatestReleaseApiUrl = "https://api.github.com/repos/Bu11t0N/WinMim/releases/latest";
+    public const string RepositoryUrl = "https://github.com/Bu11t0N/WinMim";
+    public const string ReleasesApiUrl = "https://api.github.com/repos/Bu11t0N/WinMim/releases?per_page=10";
+    public const string LatestReleaseApiUrl = ReleasesApiUrl;
     private const string AllowedDownloadPrefix = "https://github.com/Bu11t0N/WinMim/releases/download/";
     private const long MaxInstallerBytes = 128L * 1024 * 1024;
 
@@ -107,18 +109,49 @@ public static class AppUpdater
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
 
-        string tag = root.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
-        if (!TryParseReleaseVersion(tag, out var latest))
-            throw new InvalidDataException("Invalid release version tag: " + tag);
+        var candidates = new List<UpdateCheckResult>();
+        if (root.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in root.EnumerateArray())
+            {
+                if (TryParseRelease(item, current, out var parsed) && parsed is not null)
+                    candidates.Add(parsed);
+            }
+            if (candidates.Count == 0)
+                throw new InvalidDataException("No published WinMim releases were found on GitHub.");
+            // Prefer the highest version that has a verified Setup.exe asset; fall back to highest version overall.
+            return candidates
+                .OrderByDescending(c => c.DownloadUrl.Length > 0)
+                .ThenByDescending(c => c.LatestVersion)
+                .First();
+        }
 
-        string notes = root.TryGetProperty("body", out var b) ? (b.GetString() ?? "").Trim() : "";
-        string htmlUrl = root.TryGetProperty("html_url", out var h) ? h.GetString() ?? "" : "https://github.com/Bu11t0N/WinMim/releases";
+        if (TryParseRelease(root, current, out var single) && single is not null)
+            return single;
+
+        string rawTag = root.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
+        throw new InvalidDataException("Invalid release version tag: " + rawTag);
+    }
+
+    private static bool TryParseRelease(JsonElement release, Version current, out UpdateCheckResult? result)
+    {
+        result = null;
+        if (release.ValueKind != JsonValueKind.Object) return false;
+        if (release.TryGetProperty("draft", out var draft) && draft.ValueKind == JsonValueKind.True)
+            return false;
+
+        string tag = release.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
+        if (!TryParseReleaseVersion(tag, out var latest))
+            return false;
+
+        string notes = release.TryGetProperty("body", out var b) ? (b.GetString() ?? "").Trim() : "";
+        string htmlUrl = release.TryGetProperty("html_url", out var h) ? h.GetString() ?? "" : RepositoryUrl + "/releases";
 
         string assetName = "";
         string downloadUrl = "";
         long assetSize = 0;
 
-        if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+        if (release.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
         {
             foreach (var asset in assets.EnumerateArray())
             {
@@ -138,7 +171,8 @@ public static class AppUpdater
         }
 
         bool available = latest > current && downloadUrl.Length > 0;
-        return new UpdateCheckResult(current, latest, available, assetName, downloadUrl, assetSize, notes, htmlUrl);
+        result = new UpdateCheckResult(current, latest, available, assetName, downloadUrl, assetSize, notes, htmlUrl);
+        return true;
     }
 
     public static async Task<string> DownloadInstallerAsync(

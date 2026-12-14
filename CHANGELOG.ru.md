@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md)
 
+## 0.2.4 Preview
+
+- Исправлена ошибка `404 (Not Found)` при нажатии **Проверить обновления**: эндпоинт GitHub `/releases/latest` возвращает 404, когда все релизы отмечены как `prerelease` (Preview). Теперь `AppUpdater` запрашивает `/repos/Bu11t0N/WinMim/releases?per_page=10`, пропускает черновики и выбирает самую свежую опубликованную версию (предрелизную или стабильную) с проверенным установщиком `WinMim-Preview-*-x64-Setup.exe`.
+- На вкладку **О программе** добавлена кликабельная ссылка на репозиторий GitHub (`https://github.com/Bu11t0N/WinMim`) для быстрого открытия страницы проекта.
+
 ## 0.2.3 Preview
 
 - Исправлена частая ошибка `Access to the path ... windhawk.dll / libc++.whl / libunwind.whl is denied` при возврате (Restore): `WindowsBackend` теперь выполняет короткие повторы удаления и безопасно переносит любые ещё замапленные в памяти PE-бинарники движка и ресурсов (`windhawk.dll`, `libc++.whl`, `libunwind.whl`, `*.dll`, `*.msstyles`, `*.mui`, `windhawk*.exe`) в `Data/Engine/Retired/` как при откате, так и при перезаписи, а `ShellHost.StopAsync()` дожидается выхода `windhawk-x64-helper.exe` и даёт паузу для выгрузки DLL. Отложенные файлы автоматически удаляются после возврата и при следующем запуске WinMim.

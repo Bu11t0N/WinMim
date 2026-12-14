@@ -2,6 +2,11 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.2.4 Preview
+
+- Fixed HTTP `404 (Not Found)` error when clicking **Check for updates**: GitHub's `/releases/latest` endpoint returns 404 when all published releases are marked as `prerelease` (Preview). `AppUpdater` now queries `/repos/Bu11t0N/WinMim/releases?per_page=10`, skips drafts, and selects the highest published version (prerelease or stable) with a verified `WinMim-Preview-*-x64-Setup.exe` asset.
+- Added a clickable GitHub repository link (`https://github.com/Bu11t0N/WinMim`) on the **About** tab in WinMim so the repository page can be opened directly in one click.
+
 ## 0.2.3 Preview
 
 - Fixed recurring `Access to the path ... windhawk.dll / libc++.whl / libunwind.whl is denied` errors during **Restore**: `WindowsBackend` now retries transient deletes and seamlessly retires any still-mapped engine or resource PE image (`windhawk.dll`, `libc++.whl`, `libunwind.whl`, `*.dll`, `*.msstyles`, `*.mui`, `windhawk*.exe`) via rename into `Data/Engine/Retired/` on both rollback and overwrite, while `ShellHost.StopAsync()` waits for `windhawk-x64-helper.exe` and gives injected processes a settle window to unload cleanly. Retired files are automatically swept on Restore and startup.

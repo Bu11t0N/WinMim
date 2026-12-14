@@ -146,6 +146,7 @@
   "NativeMainForm.Module": "Модуль",
   "NativeMainForm.ModuleSettings": "Параметры модуля…",
   "NativeMainForm.ModuleSourceCode": "Исходники модулей",
+  "NativeMainForm.RepositoryLinkLabel": "Репозиторий GitHub:",
   "NativeMainForm.Modules": "Модули",
   "NativeMainForm.Note": "Замечание",
   "NativeMainForm.OperationCanceled": "Операция отменена.",

@@ -474,6 +474,10 @@ public sealed class NativeMainForm : F.Form
         body.Controls.Add(Label(UiText.Get("NativeMainForm.WinMimCodeIsGPL30Third")));
         body.Controls.Add(Label(UiText.Get("NativeMainForm.WinMimUsesStandardWindowsControlsAndThe")));
         body.Controls.Add(Label(WindowsBackend.Inspect().Summary));
+        var repoLink=new F.LinkLabel{AutoSize=true,Text=UiText.Get("NativeMainForm.RepositoryLinkLabel")+" "+AppUpdater.RepositoryUrl,Margin=new F.Padding(3,6,3,8)};
+        repoLink.Links.Add(repoLink.Text.IndexOf(AppUpdater.RepositoryUrl,StringComparison.Ordinal),AppUpdater.RepositoryUrl.Length,AppUpdater.RepositoryUrl);
+        repoLink.LinkClicked+=(_,_)=>Try(()=>Process.Start(new ProcessStartInfo(AppUpdater.RepositoryUrl){UseShellExecute=true}));
+        body.Controls.Add(repoLink);
         var verify=Button(UiText.Get("NativeMainForm.VerifyFiles"));verify.Click+=async(_,_)=>await Run(async(_,_)=>{var errors=await Task.Run(()=>store.VerifyAll(catalog));status.Text=errors.Length==0?UiText.Get("NativeMainForm.AllChecksumsMatch"):string.Join("; ",errors);});body.Controls.Add(verify);
         var diagnostics=Button(UiText.Get("NativeMainForm.SaveDiagnostics"));diagnostics.Click+=(_,_)=>Try(()=>{using var save=new F.SaveFileDialog{Filter="JSON|*.json",FileName="winmim-diagnostics.json"};if(save.ShowDialog(this)==F.DialogResult.OK)JsonFile.Write(save.FileName,new{version=catalog.Version,host=WindowsBackend.Inspect(),contentErrors=store.VerifyAll(catalog),receipts=transactions.History(false).Select(r=>new{r.Id,r.Status,r.Created})});});body.Controls.Add(diagnostics);
         var sources=Button(UiText.Get("NativeMainForm.ModuleSourceCode"));sources.Click+=(_,_)=>Try(()=>Process.Start(new ProcessStartInfo("https://github.com/ramensoftware/windhawk-mods/tree/"+catalog.SourceCommit){UseShellExecute=true}));body.Controls.Add(sources);page.Controls.Add(body);

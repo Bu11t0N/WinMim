@@ -1209,6 +1209,22 @@ Test("WiX installer schedules silent appearance restore before uninstall", () =>
     Assert(wxs.Contains("REMOVE=\"ALL\""), "Restore must trigger on uninstall");
     Assert(wxs.Contains("Return=\"ignore\""), "Uninstall must never be blocked if recovery fails");
 });
+Test("in-app updater reads prerelease GitHub releases array, skips drafts, and picks highest setup asset", () =>
+{
+    Assert(AppUpdater.ReleasesApiUrl.Contains("/releases?"), "Updater must query /releases list rather than /releases/latest (404 on prerelease-only repos)");
+    string releasesJson = """
+    [
+      {"tag_name":"v0.2.5","draft":true,"prerelease":true,"assets":[{"name":"WinMim-Preview-0.2.5-x64-Setup.exe","size":100,"browser_download_url":"https://github.com/Bu11t0N/WinMim/releases/download/v0.2.5/WinMim-Preview-0.2.5-x64-Setup.exe"}]},
+      {"tag_name":"v0.2.4","draft":false,"prerelease":true,"html_url":"https://github.com/Bu11t0N/WinMim/releases/tag/v0.2.4","assets":[{"name":"WinMim-XP-Pack-0.2.4.zip","size":100,"browser_download_url":"https://github.com/Bu11t0N/WinMim/releases/download/v0.2.4/WinMim-XP-Pack-0.2.4.zip"},{"name":"WinMim-Preview-0.2.4-x64-Setup.exe","size":200,"browser_download_url":"https://github.com/Bu11t0N/WinMim/releases/download/v0.2.4/WinMim-Preview-0.2.4-x64-Setup.exe"}]},
+      {"tag_name":"v0.2.3","draft":false,"prerelease":true,"assets":[{"name":"WinMim-Preview-0.2.3-x64-Setup.exe","size":190,"browser_download_url":"https://github.com/Bu11t0N/WinMim/releases/download/v0.2.3/WinMim-Preview-0.2.3-x64-Setup.exe"}]}
+    ]
+    """;
+    var check = AppUpdater.CheckForUpdateAsync(new SyntheticRelease(Encoding.UTF8.GetBytes(releasesJson)), new Version(0, 2, 3)).GetAwaiter().GetResult();
+    Assert(check.UpdateAvailable && check.LatestVersion == new Version(0, 2, 4), "Expected prerelease v0.2.4 update over v0.2.3");
+    Assert(check.AssetName == "WinMim-Preview-0.2.4-x64-Setup.exe");
+    var upToDate = AppUpdater.CheckForUpdateAsync(new SyntheticRelease(Encoding.UTF8.GetBytes(releasesJson)), new Version(0, 2, 4)).GetAwaiter().GetResult();
+    Assert(!upToDate.UpdateAvailable && upToDate.LatestVersion == new Version(0, 2, 4));
+});
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;
 
