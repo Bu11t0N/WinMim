@@ -16,7 +16,7 @@ public sealed class RetroBarSettingsBackend(string path):IChangeBackend
     public static Plan Plan(ClassicTheme theme,string quickLaunch,string? taskbarThemeOverride=null)
     {
         var p=new Plan{ProfileId="retrobar-settings",ProfileName="Параметры классической панели",Exclusive=true};
-        var values=new Dictionary<string,object>{{"Theme",taskbarThemeOverride??theme.Taskbar},{"ShowQuickLaunch",theme.QuickLaunch},{"QuickLaunchPath",quickLaunch},{"ShowInputLanguage",true},{"CollapseNotifyIcons",theme.Xp},{"CheckForUpdates",false},{"ShowDesktopButton",false},{"TaskbarScale",1},{"ShowMultiMon",false},{"AutoHide",false}};
+        var values=new Dictionary<string,object>{{"Theme",taskbarThemeOverride??theme.Taskbar},{"ShowQuickLaunch",!theme.Xp && theme.QuickLaunch},{"QuickLaunchPath",quickLaunch},{"ShowInputLanguage",true},{"CollapseNotifyIcons",theme.Xp},{"CheckForUpdates",false},{"ShowDesktopButton",false},{"TaskbarScale",1},{"ShowMultiMon",false},{"AutoHide",false}};
         foreach(var (key,value) in values)p.Changes.Add(new(){Kind=ChangeKind.File,Target=key,Content=JsonSerializer.SerializeToUtf8Bytes(value),Description="RetroBar: "+key});return p;
     }
 }

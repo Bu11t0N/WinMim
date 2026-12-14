@@ -55,7 +55,11 @@ public static class Classic95Profile
             menu=menu.Select(line=>line.StartsWith("Items=")?line.Replace("DocumentsMenu, SettingsMenu","DocumentsMenu, FavoritesItem, SettingsMenu"):line)
                 .Concat(new[]{"FavoritesItem.Command=favorites","FavoritesItem.Label="+(russian?"Избранное":"Favorites")}).ToArray();
         if(theme.Xp)
-            menu=menu.Where(line=>!line.StartsWith("Items=")).Concat(new[]{
+        {
+            string? controller = ProfilePlanner.FindController();
+            string shutdownCmd = controller is not null ? $"\"{controller}\" --xp-shutdown" : "shutdown_box";
+            string logoffCmd = controller is not null ? $"\"{controller}\" --xp-logoff" : "logoff";
+            menu=menu.Where(line=>!line.StartsWith("Items=") && !line.StartsWith("ShutdownItem.Command=")).Concat(new[]{
                 "Items=COLUMN_PADDING, ProgramsMenu, COLUMN_BREAK, UserDocumentsItem, DocumentsMenu, UserPicturesItem, UserMusicItem, ComputerItem, NetworkItem, SEPARATOR, ControlPanelItem, PrintersItem, SEPARATOR, HelpItem, FindMenu, RunItem2, SEPARATOR, LogOffItem, ShutdownItem",
                 "UserDocumentsItem.Command=user_documents","UserDocumentsItem.Label="+(russian?"Мои документы":"My Documents"),
                 "UserPicturesItem.Command=user_pictures","UserPicturesItem.Label="+(russian?"Мои рисунки":"My Pictures"),
@@ -63,7 +67,9 @@ public static class Classic95Profile
                 "ComputerItem.Command=computer","ComputerItem.Label="+(russian?"Мой компьютер":"My Computer"),
                 "NetworkItem.Command=network_connections","NetworkItem.Label="+(russian?"Сетевое окружение":"My Network Places"),
                 "RunItem2.Command=run","RunItem2.Label="+(russian?"Выполнить…":"Run..."),"RunItem2.Icon=shell32.dll,328",
-                "LogOffItem.Command=logoff","LogOffItem.Label="+(russian?"Выход из системы…":"Log Off..."),"LogOffItem.Icon=shell32.dll,44"}).ToArray();
+                "LogOffItem.Command="+logoffCmd,"LogOffItem.Label="+(russian?"Выход из системы…":"Log Off..."),"LogOffItem.Icon=shell32.dll,44",
+                "ShutdownItem.Command="+shutdownCmd}).ToArray();
+        }
 
         string iconDirectory = privateIcons ?? PrivateIcons;
         bool originals = xp is not null || Directory.Exists(iconDirectory);
@@ -88,8 +94,8 @@ public static class Classic95Profile
         }
         if(originals)
         {
-            var menuIcons=new Dictionary<string,string>{{"ProgramsMenu","programs"},{"DocumentsMenu","documents"},{"SettingsMenu","settings"},{"FindMenu","search"},{"HelpItem","help"},{"RunItem","run"},{"RunItem2","run"},{"LogOffItem","shutdown"},{"ShutdownItem","shutdown"}};
-            menu=menu.Select(line=>{int at=line.IndexOf(".Icon=",StringComparison.Ordinal);return at>0&&menuIcons.TryGetValue(line[..at],out string? role)&&HasIcon(role,out string iconPath)?line[..(at+6)]+iconPath:line;}).ToArray();
+            var menuIcons=new Dictionary<string,string>{{"ProgramsMenu","programs"},{"DocumentsMenu","documents"},{"SettingsMenu","settings"},{"FindMenu","search"},{"HelpItem","help"},{"RunItem","run"},{"RunItem2","run"},{"LogOffItem","logoff"},{"ShutdownItem","shutdown"}};
+            menu=menu.Select(line=>{int at=line.IndexOf(".Icon=",StringComparison.Ordinal);if(at<=0||!menuIcons.TryGetValue(line[..at],out string? role))return line;if(HasIcon(role,out string iconPath))return line[..(at+6)]+iconPath;if(role=="logoff"&&HasIcon("shutdown",out string fallback))return line[..(at+6)]+fallback;return line;}).ToArray();
             var extraMenuIcons = new List<string>();
             if (HasIcon("printers", out string printersIcon)) extraMenuIcons.Add("PrintersItem.Icon=" + printersIcon);
             if (HasIcon("settings", out string settingsIcon)) extraMenuIcons.Add("ControlPanelItem.Icon=" + settingsIcon);
@@ -126,6 +132,10 @@ public static class Classic95Profile
             Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","EnableTransparency","0","DWord");
             Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme","1","DWord");
             Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","SystemUsesLightTheme","1","DWord");
+            // Classic Windows XP 32x32 desktop icon grid & Classic Control Panel icon view.
+            Set(@"HKCU\Software\Microsoft\Windows\Shell\Bags\1\Desktop","IconSize","32","DWord");
+            Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel","AllItemsIconView","1","DWord");
+            Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel","StartupPage","1","DWord");
 
             plan.Changes.Single(c=>c.Target==DesktopRegistryPolicy.Shell&&c.ValueName=="MenuStyle").Value="Classic2";
             Set(DesktopRegistryPolicy.Shell,"SkinC2","Windows XP Luna");

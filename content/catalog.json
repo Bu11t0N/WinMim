@@ -1491,11 +1491,11 @@
       "description": "Свойства панели задач и классические страницы Панели управления (Персонализация, Экран, Звук, Мышь и др.) вместо Параметров.",
       "category": "Поведение",
       "author": "WinMim contributors",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "license": "GPL-3.0",
       "sourceUrl": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
       "sourcePath": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
-      "sourceSha256": "56d1367c197f803941f82cc3600b13732391457b23240e4b471ddf36d62ad2fd",
+      "sourceSha256": "23fe337cc400bd2fff5215ff05160fcc60cc99ef5d62f3acae65816fdbb596d1",
       "includes": [
         "explorer.exe",
         "StartMenu.exe",
@@ -1515,9 +1515,9 @@
       "status": "built",
       "binaries": [
         {
-          "path": "modules/64/aeroforge-winmim-shell-behavior_0.3.0-56d1367c19.dll",
-          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.3.0-56d1367c19.dll",
-          "sha256": "ecb1fd37f50b002e7427ad1380a00a744f318357090a853c34fed309588d8e51"
+          "path": "modules/64/aeroforge-winmim-shell-behavior_0.4.0-23fe337cc4.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.4.0-23fe337cc4.dll",
+          "sha256": "f62e3b6fa8972cc102ae3f7575966c11fd45d4de45c674e1f968ebfd7546c5a3"
         }
       ],
       "compilerOptions": "-lshell32"

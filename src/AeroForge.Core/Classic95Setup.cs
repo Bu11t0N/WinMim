@@ -177,6 +177,7 @@ public sealed class Classic95Setup
             desktopReceipt=desktopTransactions.Apply(plan,progress,token,allowProfileUpdate:true);
             if(xp!=null)themeFilesTransactions.Apply(XpThemesCatalog.BuildPlan(xp,root,useSystemThemesMirror:true),progress,token,allowProfileUpdate:true);
             if(target!="windows-95")panelTransactions.Apply(RetroBarSettingsBackend.Plan(theme,Path.Combine(root,"QuickLaunch"),xp?.RetroBarTheme),progress,token);
+            if(theme.Xp)ClearExplorerIconCache();
             }, () =>
             {
                 progress?.Report(UiText.Get("Classic95Setup.RestartingTheShellFor")+theme.Name);
@@ -284,7 +285,10 @@ public sealed class Classic95Setup
             await AttemptAsync(UiText.Get("Classic95Setup.DesktopSettings"), () => UndoAsync(desktopTransactions,
                 xp ? receipt => receipt.ProfileId == "desktop-windows-xp" : null, acceptCurrentState: acceptXpThemeSwitch));
             if (xp)
+            {
                 await AttemptAsync(UiText.Get("Classic95Setup.DesktopSettings"), () => UndoAsync(themeFilesTransactions));
+                ClearExplorerIconCache();
+            }
             if (engineStopped)
                 await AttemptAsync(UiText.Get("Classic95Setup.Modules"), () => UndoAsync(shellTransactions,
                     receipt => receipt.ProfileId == "windowsxp" || !xp && receipt.ProfileId == "windows95"));
@@ -450,6 +454,19 @@ public sealed class Classic95Setup
         if (!File.Exists(ShellPath)) return;
         using var process=Process.Start(new ProcessStartInfo(ShellPath,"-exit"){UseShellExecute=false,CreateNoWindow=true});
         if(process!=null)await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+    }
+    private static void ClearExplorerIconCache()
+    {
+        try
+        {
+            string explorerCache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Windows", "Explorer");
+            if (!Directory.Exists(explorerCache)) return;
+            foreach (string file in Directory.EnumerateFiles(explorerCache, "iconcache_*.db"))
+            {
+                try { File.Delete(file); } catch { }
+            }
+        }
+        catch { }
     }
     private static void StartMenu()
     {

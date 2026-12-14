@@ -138,7 +138,11 @@ Destination Route(LPCWSTR file) {
     if(uri==L"ms-settings:notifications")return {L"explorer.exe",L"shell:::{05D7B0F4-2121-4EFF-BF6B-ED3F69B894D9}"};
     if(uri==L"ms-settings:themes" || uri==L"ms-settings:personalization" || uri==L"ms-settings:personalization-background" || uri==L"ms-settings:personalization-colors" || uri==L"ms-settings:personalization-start")
         return {L"explorer.exe",L"shell:::{ED834ED6-4B5A-4bfe-8F11-A626DCB6A921}"};
-    if(uri==L"ms-settings:display")return {L"control.exe",L"desk.cpl"};
+    if(uri==L"ms-settings:display") {
+        if(!controller.empty() && GetFileAttributesW(controller.c_str())!=INVALID_FILE_ATTRIBUTES)
+            return {controller.c_str(),L"--display-properties 4"};
+        return {L"control.exe",L"desk.cpl"};
+    }
     if(uri==L"ms-settings:defaultapps")return {L"control.exe",L"/name Microsoft.DefaultPrograms"};
     if(uri==L"ms-settings:easeofaccess-mousepointer" || uri==L"ms-settings:mousetouchpad")return {L"control.exe",L"main.cpl"};
     if(uri==L"ms-settings:regionlanguage" || uri==L"ms-settings:regionformatting")return {L"control.exe",L"intl.cpl"};

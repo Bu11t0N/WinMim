@@ -91,6 +91,28 @@ public partial class App : Application
             }
             if(e.Args.FirstOrDefault()=="--taskbar-properties")
             {ShutdownMode=ShutdownMode.OnExplicitShutdown;using var properties=new NativeTaskbarProperties();System.Windows.Forms.Application.Run(properties);Shutdown();return;}
+            if(e.Args.FirstOrDefault() is "--xp-shutdown" or "--xp-logoff")
+            {
+                ShutdownMode=ShutdownMode.OnExplicitShutdown;
+                XpPowerDialog.ShowModal(e.Args[0]=="--xp-shutdown"?XpPowerDialogMode.Shutdown:XpPowerDialogMode.LogOff);
+                Shutdown();return;
+            }
+            if(e.Args.FirstOrDefault()=="--display-properties")
+            {
+                ShutdownMode=ShutdownMode.OnExplicitShutdown;
+                int tab = e.Args.Length > 1 && int.TryParse(e.Args[1], out int parsed) ? parsed : 4;
+                using var display = new XpDisplayPropertiesForm(tab);
+                System.Windows.Forms.Application.Run(display);
+                Shutdown();return;
+            }
+            if(e.Args.Length==3 && e.Args[0]=="--render-xp-dialog")
+            {
+                ShutdownMode=ShutdownMode.OnExplicitShutdown;
+                if(e.Args[1]=="display") XpDisplayPropertiesForm.RenderPreview(4, e.Args[2]);
+                else if(e.Args[1]=="themes") XpDisplayPropertiesForm.RenderPreview(0, e.Args[2]);
+                else XpPowerDialog.RenderPreview(e.Args[1]=="logoff"?XpPowerDialogMode.LogOff:XpPowerDialogMode.Shutdown, e.Args[2]);
+                Shutdown();return;
+            }
             if (e.Args.Length == 3 && e.Args[0] == "--render-tool")
             {
                 Window tool = e.Args[1] == "--switcher" ? new WindowSwitcher() : new ExtrasWindow(e.Args[1]);
