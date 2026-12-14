@@ -15,12 +15,12 @@ public sealed class DesktopController
         State=Path.GetFullPath(state??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AeroForge","DesktopState"));
         transactions=new(new DesktopBackend(Root),State);
     }
-    public static void EnsureLab()
+    public static void EnsureLab(bool allowElevated = false)
     {
         var info=WindowsBackend.Inspect();
         if (!info.KnownBase)
             throw new InvalidOperationException(UiText.Format("DesktopController.TheLabRequiresWindows10X64Build", info.Architecture, info.Build, info.Revision));
-        if (info.IsAdministrator)
+        if (info.IsAdministrator && !allowElevated)
             throw new InvalidOperationException(UiText.Get("DesktopController.RunWinMimInAStandardSessionWithout"));
     }
     public static string? FindHelper() => new[]
@@ -66,9 +66,9 @@ public sealed class DesktopController
         RefreshShell(shell,progress);
         return receipt;
     }
-    public Receipt Restore(IProgress<string>? progress=null)
+    public Receipt Restore(IProgress<string>? progress=null, bool allowElevated = false)
     {
-        EnsureLab();
+        EnsureLab(allowElevated);
         var latest=History(false).FirstOrDefault(r=>r.Status!="RolledBack") ?? throw new InvalidOperationException(UiText.Get("DesktopController.ThereIsNoActiveAppearanceToRestore"));
         var receipt=transactions.Rollback(latest.FilePath,progress,TaskbarPreferences.UserSettingIdentities);
         while(receipt.Status=="RolledBack" && History(false).FirstOrDefault(r=>r.Status!="RolledBack") is {} previous)

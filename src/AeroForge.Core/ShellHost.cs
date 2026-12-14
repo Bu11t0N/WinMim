@@ -117,26 +117,43 @@ public sealed class ShellHost(string hostRoot, Catalog catalog)
             child.EnableRaisingEvents=true;
         }
     }
+    private bool IsHelperRunning()
+    {
+        string helper = SafePath.Under(root, "windhawk-x64-helper.exe");
+        foreach (var p in Process.GetProcessesByName("windhawk-x64-helper"))
+        {
+            using (p)
+                try { if (string.Equals(WindowsProcessInfo.ImagePath(p.Id), helper, StringComparison.OrdinalIgnoreCase)) return true; }
+                catch (System.ComponentModel.Win32Exception) { }
+                catch (InvalidOperationException) { }
+        }
+        return false;
+    }
     public async Task StopAsync()
     {
-        if (!IsRunning()) { new WindowsBackend(root).CleanupRetiredModules();return; }
-        var start = new ProcessStartInfo(Executable) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true };
-        start.ArgumentList.Add("-exit");
-        using var p = Process.Start(start);
-        if (p != null) await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
-        for (int i = 0; i < 60 && IsRunning(); i++) await Task.Delay(250);
+        if (!IsRunning() && !IsHelperRunning()) { new WindowsBackend(root).CleanupRetiredModules(); return; }
+        if (IsRunning())
+        {
+            var start = new ProcessStartInfo(Executable) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true };
+            start.ArgumentList.Add("-exit");
+            using var p = Process.Start(start);
+            if (p != null) await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
+        }
+        for (int i = 0; i < 60 && (IsRunning() || IsHelperRunning()); i++) await Task.Delay(250);
         if (IsRunning()) throw new IOException(UiText.Get("ShellHost.TheEngineIsStillRunningExitFrom"));
+        // Give injected processes a brief settle window to finish unloading windhawk.dll / *.whl.
+        await Task.Delay(400);
         new WindowsBackend(root).CleanupRetiredModules();
     }
     public Task StopDesktopAsync()=>WithDesktopStoppedAsync(StopAsync);
-    public Task WithDesktopStoppedAsync(Func<Task> action, Func<Task>? afterTransition = null)
+    public Task WithDesktopStoppedAsync(Func<Task> action, Func<Task>? afterTransition = null, bool allowElevated = false)
     {
-        DesktopController.EnsureLab();
+        DesktopController.EnsureLab(allowElevated);
         return RunWithExplorerStoppedAsync(action, afterTransition);
     }
-    internal Task WithXpDesktopStoppedAsync(Func<Task> action, Func<Task>? afterTransition = null, bool recovering = false)
+    internal Task WithXpDesktopStoppedAsync(Func<Task> action, Func<Task>? afterTransition = null, bool recovering = false, bool allowElevated = false)
     {
-        XpCompatibility.Require(recovering);
+        XpCompatibility.Require(recovering, allowElevated);
         return RunWithExplorerStoppedAsync(action, afterTransition);
     }
     private static async Task RunWithExplorerStoppedAsync(Func<Task> action, Func<Task>? afterTransition)

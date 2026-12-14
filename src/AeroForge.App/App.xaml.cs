@@ -17,6 +17,67 @@ public partial class App : Application
         DispatcherUnhandledException += (_, error) => { MessageBox.Show(error.Exception.Message, "WinMim", MessageBoxButton.OK, MessageBoxImage.Error); error.Handled = true; };
         try
         {
+            if (e.Args.FirstOrDefault() == "--uninstall-restore")
+            {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                string errFile = Path.Combine(Classic95Setup.Data, "uninstall-restore-error.txt");
+                var errors = new List<string>();
+                try
+                {
+                    string content = Path.Combine(AppContext.BaseDirectory, "content");
+                    await Task.Run(async () =>
+                    {
+                        try
+                        {
+                            if (Classic95Setup.HasRecoveryWork)
+                                await Classic95Setup.ForRecovery(content).RestoreAsync(allowElevated: true, forUninstall: true);
+                        }
+                        catch (Exception ex) { errors.Add("Classic/XP: " + ex); }
+                        try
+                        {
+                            if (Directory.Exists(content))
+                            {
+                                var seven = new SevenSetup(content);
+                                if (seven.HasRecoveryWork)
+                                    await seven.RestoreAsync(allowElevated: true);
+                            }
+                        }
+                        catch (Exception ex) { errors.Add("Seven: " + ex); }
+                        try
+                        {
+                            if (XpSystemThemesMirror.HasRecoveryWork)
+                                XpSystemThemesMirror.Restore();
+                        }
+                        catch (Exception ex) { errors.Add("Mirror: " + ex); }
+                        try
+                        {
+                            var machine = new MachineSeven();
+                            if (machine.HasRecoveryWork)
+                                await machine.RestoreElevatedAsync();
+                        }
+                        catch (Exception ex) { errors.Add("Machine: " + ex); }
+                    });
+                    try { AppUpdater.CleanupOldArtifacts(); } catch { }
+                    try { new WindowsBackend(Path.Combine(Classic95Setup.Data, "Host")).CleanupRetiredModules(); } catch { }
+                    try { new WindowsBackend(Path.Combine(Classic95Setup.Data, "Classic95")).CleanupRetiredModules(); } catch { }
+                    if (errors.Count == 0)
+                    {
+                        if (File.Exists(errFile)) File.Delete(errFile);
+                        Shutdown(0);
+                    }
+                    else
+                    {
+                        try { Directory.CreateDirectory(Classic95Setup.Data); File.WriteAllText(errFile, string.Join(Environment.NewLine + Environment.NewLine, errors)); } catch { }
+                        Shutdown(1);
+                    }
+                }
+                catch (Exception error)
+                {
+                    try { Directory.CreateDirectory(Classic95Setup.Data); File.WriteAllText(errFile, error.ToString()); } catch { }
+                    Shutdown(1);
+                }
+                return;
+            }
             if (e.Args.FirstOrDefault() is "--restore-classic" or "--restore-theme")
             {
                 ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -139,6 +200,8 @@ public partial class App : Application
             }
             ShutdownMode=ShutdownMode.OnExplicitShutdown;
             try { AppUpdater.CleanupOldArtifacts(); } catch { }
+            try { new WindowsBackend(Path.Combine(Classic95Setup.Data, "Host")).CleanupRetiredModules(); } catch { }
+            try { new WindowsBackend(Path.Combine(Classic95Setup.Data, "Classic95")).CleanupRetiredModules(); } catch { }
             using var window=new NativeMainForm();
             bool render=e.Args.FirstOrDefault() is "--render" or "--render-wizard" or "--render-native";
             if(render && e.Args.Length>=2)

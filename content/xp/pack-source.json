@@ -1,8 +1,8 @@
 {
   "id": "winmim-xp-pack",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "name": "Windows XP Resource Pack",
-  "downloadUrl": "https://github.com/Bu11t0N/WinMim/releases/download/v0.2.2/WinMim-XP-Pack-0.2.2.zip",
+  "downloadUrl": "https://github.com/Bu11t0N/WinMim/releases/download/v0.2.3/WinMim-XP-Pack-0.2.3.zip",
   "sha256": "1ca6d0c276d8be7ffc7909f5d39bf70245453e6a00ddf465c2e445a7728e5a90",
-  "fileName": "WinMim-XP-Pack-0.2.2.zip"
+  "fileName": "WinMim-XP-Pack-0.2.3.zip"
 }

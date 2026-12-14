@@ -223,22 +223,22 @@ public sealed class Classic95Setup
         string[] Configuration(byte[] bytes)=>System.Text.Encoding.Unicode.GetString(bytes).Split('\n').Where(line=>!line.StartsWith("SettingsChangeTime=",StringComparison.Ordinal)).ToArray();
         return Configuration(current.Bytes).SequenceEqual(Configuration(change.Content));
     });
-    private Task WithDesktopStoppedAsync(bool xp, Func<Task> action, Func<Task> afterTransition, bool recovering = false) =>
-        xp ? host.WithXpDesktopStoppedAsync(action, afterTransition, recovering) : host.WithDesktopStoppedAsync(action, afterTransition);
+    private Task WithDesktopStoppedAsync(bool xp, Func<Task> action, Func<Task> afterTransition, bool recovering = false, bool allowElevated = false) =>
+        xp ? host.WithXpDesktopStoppedAsync(action, afterTransition, recovering, allowElevated) : host.WithDesktopStoppedAsync(action, afterTransition, allowElevated);
 
-    public async Task RestoreAsync(IProgress<string>? progress=null)
+    public async Task RestoreAsync(IProgress<string>? progress = null, bool allowElevated = false, bool forUninstall = false)
     {
-        EnsureRecoveryAllowed();
-        using var operation=await ClassicOperationLock.AcquireAsync(Data);
-        EnsureRecoveryAllowed();
-        await RestoreCoreAsync(progress);
+        EnsureRecoveryAllowed(allowElevated);
+        using var operation = await ClassicOperationLock.AcquireAsync(Data);
+        EnsureRecoveryAllowed(allowElevated);
+        await RestoreCoreAsync(progress, allowElevated, forUninstall);
     }
 
-    private void EnsureRecoveryAllowed()
+    private void EnsureRecoveryAllowed(bool allowElevated = false)
     {
-        if (RecoveryTarget() == "windows-xp") XpCompatibility.Require(recovering: true); else Guard();
+        if (RecoveryTarget() == "windows-xp") XpCompatibility.Require(recovering: true, allowElevated: allowElevated); else DesktopController.EnsureLab(allowElevated);
     }
-    private async Task RestoreCoreAsync(IProgress<string>? progress)
+    private async Task RestoreCoreAsync(IProgress<string>? progress, bool allowElevated = false, bool forUninstall = false)
     {
         if (!HasRecoveryWork) return;
         // A transition can die before the first receipt, or after the last receipt
@@ -304,7 +304,7 @@ public sealed class Classic95Setup
             if (transition.Target == "windows-xp") XpDesktopResources.RefreshCursors();
         }, async () =>
         {
-            if (errors.Count == 0 && transition.RestartEngine && File.Exists(SafePath.Under(Path.Combine(Data, "Host"), "active-profile.json")))
+            if (!forUninstall && errors.Count == 0 && transition.RestartEngine && File.Exists(SafePath.Under(Path.Combine(Data, "Host"), "active-profile.json")))
             {
                 await AttemptAsync(UiText.Get("Classic95Setup.StartingThePreviousEngine"), () =>
                 {
@@ -314,9 +314,11 @@ public sealed class Classic95Setup
                     return Task.CompletedTask;
                 });
             }
-        }, recovering: true));
-        if (transition.RestartMenu)
+        }, recovering: true, allowElevated: allowElevated));
+        if (!forUninstall && transition.RestartMenu)
             await AttemptAsync(UiText.Get("Classic95Setup.StartingTheStartMenu"), () => { StartMenu(); return Task.CompletedTask; });
+        try { new WindowsBackend(Path.Combine(Data, "Host")).CleanupRetiredModules(); } catch { }
+        try { new WindowsBackend(root).CleanupRetiredModules(); } catch { }
         DesktopIconOverrides.Refresh();
         if (errors.Count != 0)
             throw new AggregateException(UiText.Get("Classic95Setup.RecoveryIsIncompleteRunItAgainTo"), errors);

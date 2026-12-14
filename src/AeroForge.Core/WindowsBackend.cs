@@ -53,18 +53,8 @@ public sealed class WindowsBackend(string hostRoot, bool allowDesktopSettings = 
             string path = SafePath.Under(HostRoot, change.Target);
             if (!state.Exists)
             {
-                try { File.Delete(path); }
-                catch (Exception error) when (error is IOException or UnauthorizedAccessException && IsModulePayload(change.Target))
-                {
-                    // Windows can rename a mapped DLL even while its image section
-                    // prevents deletion. Remove it from the active module path now;
-                    // delete the unchanged retired copy once the loader releases it.
-                    string retired=SafePath.Under(HostRoot,"Data/Engine/Retired/"+Hashing.File(path)+"."+Guid.NewGuid().ToString("N")+".dll");
-                    Directory.CreateDirectory(Path.GetDirectoryName(retired)!);
-                    retired=SafePath.Under(HostRoot,Path.GetRelativePath(HostRoot,retired));
-                    File.Move(path,retired);
-                }
-                RemoveEmptyParents(Path.GetDirectoryName(path));return;
+                DeleteOrRetire(path, change.Target);
+                RemoveEmptyParents(Path.GetDirectoryName(path)); return;
             }
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             // Resolve again after creation so a newly inserted reparse point fails closed.
@@ -74,7 +64,12 @@ public sealed class WindowsBackend(string hostRoot, bool allowDesktopSettings = 
             {
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 { stream.Write(state.Bytes ?? []); stream.Flush(true); }
-                File.Move(temp, path, true);
+                try { File.Move(temp, path, true); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException && File.Exists(path) && IsRetirableBinary(change.Target))
+                {
+                    RetireMappedBinary(path);
+                    File.Move(temp, path, false);
+                }
             }
             finally { if (File.Exists(temp)) File.Delete(temp); }
             return;
@@ -93,7 +88,40 @@ public sealed class WindowsBackend(string hostRoot, bool allowDesktopSettings = 
         using var key = Registry.CurrentUser.CreateSubKey(change.Target[5..], true);
         key.SetValue(change.ValueName, value, kind);
     }
-    private static bool IsModulePayload(string target)=>System.Text.RegularExpressions.Regex.IsMatch(target.Replace('\\','/'),@"^Data/Engine/Mods/(32|64)/[^/]+\.dll$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    private void DeleteOrRetire(string path, string target)
+    {
+        if (!File.Exists(path)) return;
+        Exception? lastError = null;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            try { File.Delete(path); return; }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                lastError = error;
+                if (attempt < 2) Thread.Sleep(150);
+            }
+        }
+        if (IsRetirableBinary(target))
+        {
+            RetireMappedBinary(path);
+            return;
+        }
+        throw lastError!;
+    }
+    private void RetireMappedBinary(string path)
+    {
+        // Windows can rename a mapped PE image (DLL, WHL, EXE, MSSTYLES) even while its
+        // image section prevents deletion. Move it out of the active path now; delete the
+        // unchanged retired copy once the loader releases it.
+        string retired = SafePath.Under(HostRoot, "Data/Engine/Retired/" + Hashing.File(path) + "." + Guid.NewGuid().ToString("N") + ".dll");
+        Directory.CreateDirectory(Path.GetDirectoryName(retired)!);
+        retired = SafePath.Under(HostRoot, Path.GetRelativePath(HostRoot, retired));
+        File.Move(path, retired);
+    }
+    private static bool IsRetirableBinary(string target) => System.Text.RegularExpressions.Regex.IsMatch(
+        target.Replace('\\', '/'),
+        @"^(?:Data/Engine/Mods/(?:32|64)/[^/]+\.(?:dll|whl)|Data/Engine/ModsWritable/[^/]+/[^/]+\.dll|Engine/[^/]+/(?:32|64)/[^/]+\.dll|(?:windhawk|windhawk-x64-helper)\.exe|XP/(?:Resources/|.+/)?[^/]+\.(?:dll|msstyles|mui))$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase);
     public void CleanupRetiredModules()
     {
         string directory=SafePath.Under(HostRoot,"Data/Engine/Retired");
@@ -121,7 +149,9 @@ public sealed class WindowsBackend(string hostRoot, bool allowDesktopSettings = 
             string relative = Path.GetRelativePath(root, directory);
             SafePath.Under(root, relative);
             if (!Directory.Exists(directory) || Directory.EnumerateFileSystemEntries(directory).Any()) return;
-            Directory.Delete(directory); directory = Path.GetDirectoryName(directory);
+            try { Directory.Delete(directory); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return; }
+            directory = Path.GetDirectoryName(directory);
         }
     }
     public static HostInfo Inspect()

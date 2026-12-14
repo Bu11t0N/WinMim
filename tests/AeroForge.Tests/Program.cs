@@ -1159,6 +1159,56 @@ Test("in-app updater detects newer GitHub release, verifies installer PE, and cl
     int removed=AppUpdater.CleanupOldArtifacts(updDir,dlDir);
     Assert(removed>=2 && !File.Exists(downloaded) && !File.Exists(oldPack) && File.Exists(newPack),"Cleanup should remove old installers and superseded XP packs");
 });
+Test("rollback and overwrite retire locked windhawk.dll and .whl engine binaries cleanly", () =>
+{
+    string root = NewState();
+    var backend = new WindowsBackend(root);
+    var manager = new TransactionManager(backend, NewState());
+    byte[] peBytes = File.ReadAllBytes(Path.Combine(Environment.SystemDirectory, "version.dll"));
+    var windhawkDll = new Change { Kind = ChangeKind.File, Target = "Engine/1.7.3/64/windhawk.dll", Content = peBytes };
+    var libcxx = new Change { Kind = ChangeKind.File, Target = "Data/Engine/Mods/64/libc++.whl", Content = peBytes };
+    var libunwind = new Change { Kind = ChangeKind.File, Target = "Data/Engine/Mods/64/libunwind.whl", Content = peBytes };
+    var receipt = manager.Apply(PlanOf(windhawkDll, libcxx, libunwind));
+    nint h1 = 0, h2 = 0, h3 = 0, hOverwrite = 0;
+    try
+    {
+        h1 = System.Runtime.InteropServices.NativeLibrary.Load(SafePath.Under(root, windhawkDll.Target));
+        h2 = System.Runtime.InteropServices.NativeLibrary.Load(SafePath.Under(root, libcxx.Target));
+        h3 = System.Runtime.InteropServices.NativeLibrary.Load(SafePath.Under(root, libunwind.Target));
+        var restored = manager.Rollback(receipt.FilePath);
+        Assert(restored.Status == "RolledBack", "Locked windhawk.dll and .whl files must roll back via retirement");
+        Assert(!backend.Read(windhawkDll).Exists && !backend.Read(libcxx).Exists && !backend.Read(libunwind).Exists);
+        Assert(Directory.GetFiles(Path.Combine(root, "Data/Engine/Retired"), "*.dll").Length == 3);
+
+        // Also verify overwriting a mapped engine DLL retires the locked file instead of throwing AccessDenied.
+        var receipt2 = manager.Apply(PlanOf(windhawkDll));
+        hOverwrite = System.Runtime.InteropServices.NativeLibrary.Load(SafePath.Under(root, windhawkDll.Target));
+        backend.Write(windhawkDll, new ValueState { Exists = true, Kind = "File", Bytes = peBytes });
+        Assert(backend.Read(windhawkDll).Exists);
+    }
+    finally
+    {
+        if (h1 != 0) System.Runtime.InteropServices.NativeLibrary.Free(h1);
+        if (h2 != 0) System.Runtime.InteropServices.NativeLibrary.Free(h2);
+        if (h3 != 0) System.Runtime.InteropServices.NativeLibrary.Free(h3);
+        if (hOverwrite != 0) System.Runtime.InteropServices.NativeLibrary.Free(hOverwrite);
+    }
+    backend.CleanupRetiredModules();
+    Assert(!Directory.Exists(Path.Combine(root, "Data/Engine/Retired")), "All retired binaries should be deleted after unload");
+});
+Test("WiX installer schedules silent appearance restore before uninstall", () =>
+{
+    string dir = AppContext.BaseDirectory;
+    while (dir != null && !File.Exists(Path.Combine(dir, "installer", "WinMim.wxs")))
+        dir = Path.GetDirectoryName(dir)!;
+    Assert(dir != null, "Could not locate installer/WinMim.wxs");
+    string wxs = File.ReadAllText(Path.Combine(dir!, "installer", "WinMim.wxs"));
+    Assert(wxs.Contains("WinMimRestoreOnUninstall"), "Missing uninstall restore CustomAction");
+    Assert(wxs.Contains("--uninstall-restore"), "CustomAction must invoke --uninstall-restore");
+    Assert(wxs.Contains("Before=\"InstallValidate\""), "Restore must run before InstallValidate");
+    Assert(wxs.Contains("REMOVE=\"ALL\""), "Restore must trigger on uninstall");
+    Assert(wxs.Contains("Return=\"ignore\""), "Uninstall must never be blocked if recovery fails");
+});
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;
 

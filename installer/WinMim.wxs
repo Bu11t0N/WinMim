@@ -39,6 +39,16 @@
       <ComponentRef Id="StartShortcuts" />
       <Files Directory="INSTALLFOLDER" Include="$(var.Payload)\**" />
     </Feature>
+    <CustomAction Id="WinMimRestoreOnUninstall"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand='"[INSTALLFOLDER]WinMim.exe" --uninstall-restore'
+                  Execute="immediate"
+                  Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="WinMimRestoreOnUninstall"
+              Before="InstallValidate"
+              Condition='REMOVE="ALL"' />
+    </InstallExecuteSequence>
     <ui:WixUI Id="WixUI_Minimal" />
     <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
   </Package>

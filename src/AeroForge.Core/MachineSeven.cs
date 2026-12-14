@@ -132,8 +132,20 @@ public sealed class MachineSeven
         string? id = ownerProfileId is null ? null : ValidateProfileId(ownerProfileId);
         bool mirrorPending = id is null or XpProfileId && XpSystemThemesMirror.HasRecoveryWork;
         if (id is not null && !HasRecoveryWorkFor(id) && !mirrorPending) return;
-        if (elevatedRunner is not null) await elevatedRunner(id);
-        else await ElevatedAsync("machine-seven-restore", id);
+        if (elevatedRunner is not null) { await elevatedRunner(id); return; }
+        if (WindowsBackend.Inspect().IsAdministrator)
+        {
+            if (id is null or XpProfileId)
+                XpSystemThemesMirror.Restore();
+            if (id is null ? HasRecoveryWork : HasRecoveryWorkFor(id))
+            {
+                var receipt = Restore(id);
+                if (receipt is not null && receipt.Status != "RolledBack")
+                    throw new IOException(receipt.Error ?? UiText.Get("MachineSeven.TheSystemAdapterExitedWithCode") + "3");
+            }
+            return;
+        }
+        await ElevatedAsync("machine-seven-restore", id);
     }
 
     private async Task ElevatedAsync(string operation, string? profileId = null, string? xpPackManifest = null)

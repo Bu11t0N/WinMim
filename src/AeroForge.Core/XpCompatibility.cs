@@ -15,11 +15,11 @@ internal static class XpCompatibility
 
     internal static bool SupportsBuild(int build) => build is >= MinBuild and <= MaxBuild;
 
-    internal static void Require(bool recovering = false)
+    internal static void Require(bool recovering = false, bool allowElevated = false)
     {
         var info = WindowsBackend.Inspect();
         int session = ClassicSession.ActiveSession;
-        if (info.IsAdministrator)
+        if (info.IsAdministrator && !(recovering && allowElevated))
             throw new InvalidOperationException(UiText.Get("DesktopController.RunWinMimInAStandardSessionWithout"));
         if (session < 1 || Process.GetCurrentProcess().SessionId != session)
             throw new InvalidOperationException(UiText.Get("Classic95Setup.SignInToTheActiveLocalWindows"));

@@ -46,9 +46,9 @@ public sealed class SevenSetup
     public bool HasRecoveryWork => desktop.HasRecoveryWork
         || transactions.History(false).Any(receipt => Owns(receipt) && receipt.Status != "RolledBack");
 
-    public async Task RestoreAsync(IProgress<string>? progress = null)
+    public async Task RestoreAsync(IProgress<string>? progress = null, bool allowElevated = false)
     {
-        DesktopController.EnsureLab();
+        DesktopController.EnsureLab(allowElevated);
         using var operation = await ClassicOperationLock.AcquireAsync(Classic95Setup.Data);
         if (!HasRecoveryWork) return;
         if (Classic95Setup.HasRecoveryWork)
@@ -63,8 +63,8 @@ public sealed class SevenSetup
         {
             await host.StopAsync();
             transactions.RollbackOwned(progress, Owns);
-        });
-        if (desktop.HasRecoveryWork && desktop.Restore(progress).Status != "RolledBack")
+        }, allowElevated: allowElevated);
+        if (desktop.HasRecoveryWork && desktop.Restore(progress, allowElevated).Status != "RolledBack")
             throw new IOException(UiText.Get("SevenSetup.Windows7RecoveryNeedsAJournalReview"));
     }
 

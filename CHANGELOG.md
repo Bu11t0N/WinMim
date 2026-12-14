@@ -2,6 +2,11 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.2.3 Preview
+
+- Fixed recurring `Access to the path ... windhawk.dll / libc++.whl / libunwind.whl is denied` errors during **Restore**: `WindowsBackend` now retries transient deletes and seamlessly retires any still-mapped engine or resource PE image (`windhawk.dll`, `libc++.whl`, `libunwind.whl`, `*.dll`, `*.msstyles`, `*.mui`, `windhawk*.exe`) via rename into `Data/Engine/Retired/` on both rollback and overwrite, while `ShellHost.StopAsync()` waits for `windhawk-x64-helper.exe` and gives injected processes a settle window to unload cleanly. Retired files are automatically swept on Restore and startup.
+- Added automatic **Restore default Windows appearance on Uninstall**: the WiX installer now invokes silent `WinMim.exe --uninstall-restore` before removing files (`REMOVE="ALL"`), cleanly restoring XP / Classic / Seven appearance, `HKLM` policies, and `%SystemRoot%\Resources\Themes\WinMimXP` without extra UAC prompts or popups before uninstalling WinMim.
+
 ## 0.2.2 Preview
 
 - Fixed inconsistent wide Vista/DWM close buttons on WPF/dialog windows (such as RetroBar Properties): updated `winmim-classic-frames` (`0.5.0`) to call `SWP_FRAMECHANGED` on all transitioned windows, added a safe session-wide cross-process frame observer in Explorer for non-UWP captioned windows, and allowed `winmim-classic-frames` / `fix-basic-caption-text` to style `RetroBar.exe` dialog windows.

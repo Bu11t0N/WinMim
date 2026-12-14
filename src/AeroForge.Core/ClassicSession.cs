@@ -103,6 +103,13 @@ public sealed class ClassicSession
         var active=transactions.History().FirstOrDefault(r=>r.Status!="RolledBack");
         if(restore&&active==null)return;
         if(!restore&&active?.Status=="Applied"&&backend.Read(backend.Change).Fingerprint==active.Entries.Single().ExpectedAfter)return;
+        if (restore && WindowsBackend.Inspect().IsAdministrator)
+        {
+            var receipt = Restore();
+            if (receipt is not null && receipt.Status != "RolledBack")
+                throw new IOException(UiText.Get("ClassicSession.CouldNotSwitchClassicRendering"));
+            return;
+        }
         string cli=DesktopController.FindHelper()??throw new FileNotFoundException(UiText.Get("ClassicSession.TheCLIIsMissing"));
         var start=new ProcessStartInfo(cli){UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden};
         foreach(var argument in new[]{restore?"classic-session-restore":"classic-session-apply","--session",session.ToString(),"--accept-experimental"})start.ArgumentList.Add(argument);
