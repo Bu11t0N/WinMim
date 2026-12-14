@@ -136,6 +136,32 @@ public static class Classic95Profile
             Set(@"HKCU\Software\Microsoft\Windows\Shell\Bags\1\Desktop","IconSize","32","DWord");
             Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel","AllItemsIconView","1","DWord");
             Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel","StartupPage","1","DWord");
+            // Open-Shell ClassicExplorer XP Standard Buttons toolbar (journaled & reversible).
+            const string classicExplorerSettings = @"HKCU\Software\OpenShell\ClassicExplorer\Settings";
+            Set(@"HKCU\Software\OpenShell\ClassicExplorer","ShowedToolbar","1","DWord");
+            Set(classicExplorerSettings,"BigButtons","1","DWord");
+            Set(classicExplorerSettings,"SameSizeButtons","0","DWord");
+            Set(classicExplorerSettings,"ToolbarListMode","1","DWord");
+            Set(classicExplorerSettings,"ShowCaption","0","DWord");
+            Set(classicExplorerSettings,"ShowIcon","1","DWord");
+            Set(classicExplorerSettings,"ShowStatusBar","0","DWord");
+            Set(classicExplorerSettings,"ReplaceFileUI","0","DWord");
+            Set(classicExplorerSettings,"ShowUpButton","1","DWord");
+            Set(classicExplorerSettings,"TreeStyle","XPSimple");
+            Set(classicExplorerSettings,"NavigationPaneStyle","XPSimple");
+            Set(classicExplorerSettings,"ToolbarItems",System.Text.Json.JsonSerializer.Serialize(new[]{
+                "Items=UpItem, SEPARATOR, CutItem, CopyItem, PasteItem, DeleteItem, SEPARATOR, PropertiesItem, ViewTilesItem, ViewIconsItem, ViewListItem, ViewDetailsItem",
+                "UpItem.Command=up","UpItem.Tip="+(russian?"Вверх":"Up"),
+                "CutItem.Command=cut","CutItem.Tip="+(russian?"Вырезать":"Cut"),
+                "CopyItem.Command=copy","CopyItem.Tip="+(russian?"Копировать":"Copy"),
+                "PasteItem.Command=paste","PasteItem.Tip="+(russian?"Вставить":"Paste"),
+                "DeleteItem.Command=delete","DeleteItem.Tip="+(russian?"Удалить":"Delete"),
+                "PropertiesItem.Command=properties","PropertiesItem.Tip="+(russian?"Свойства":"Properties"),
+                "ViewTilesItem.Command=viewtiles","ViewTilesItem.Tip="+(russian?"Плитка":"Tiles"),
+                "ViewIconsItem.Command=viewicons","ViewIconsItem.Tip="+(russian?"Значки":"Icons"),
+                "ViewListItem.Command=viewlist","ViewListItem.Tip="+(russian?"Список":"List"),
+                "ViewDetailsItem.Command=viewdetails","ViewDetailsItem.Tip="+(russian?"Таблица":"Details")
+            }),"MultiString");
 
             plan.Changes.Single(c=>c.Target==DesktopRegistryPolicy.Shell&&c.ValueName=="MenuStyle").Value="Classic2";
             Set(DesktopRegistryPolicy.Shell,"SkinC2","Windows XP Luna");

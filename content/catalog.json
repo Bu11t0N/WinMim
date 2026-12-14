@@ -1566,6 +1566,38 @@
         }
       ],
       "compilerOptions": "-ldwmapi -luxtheme -ladvapi32"
+    },
+    {
+      "id": "winmim-classic-winver",
+      "name": "WinMim: классический winver",
+      "description": "Добавляет строку доступной физической памяти в окно «О программе Windows» (winver.exe) как в Windows XP.",
+      "category": "Поведение",
+      "author": "WinMim contributors",
+      "version": "0.1.0",
+      "license": "GPL-3.0",
+      "sourceUrl": "src/WinMim.Native/winmim-classic-winver.wh.cpp",
+      "sourcePath": "src/WinMim.Native/winmim-classic-winver.wh.cpp",
+      "sourceSha256": "628fd64f8e822db93e0fc5d489f5b3b1d64e566fa94caad4d61059e572b78ce8",
+      "includes": [
+        "winver.exe"
+      ],
+      "excludes": [],
+      "architecture": [
+        "x86-64"
+      ],
+      "defaultSettings": {},
+      "criticalProcess": false,
+      "requiresResources": false,
+      "conflicts": [],
+      "status": "built",
+      "binaries": [
+        {
+          "path": "modules/64/aeroforge-winmim-classic-winver_0.1.0-628fd64f8e.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-classic-winver_0.1.0-628fd64f8e.dll",
+          "sha256": "acbd34b5fb541119b96d601c95fe97bec96e3906fc4c3450110ed001739d58f6"
+        }
+      ],
+      "compilerOptions": "-lgdi32"
     }
   ],
   "profiles": [
@@ -1717,6 +1749,7 @@
       "modules": [
         "winmim-shell-behavior",
         "winmim-classic-frames",
+        "winmim-classic-winver",
         "fix-basic-caption-text",
         "aerexplorer",
         "classic-explorer-treeview",

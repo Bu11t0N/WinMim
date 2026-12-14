@@ -39,6 +39,12 @@ def register(catalog):
     previous_frame=next((m for m in catalog['modules'] if m['id']==frame['id']),None)
     if previous_frame and previous_frame['sourceSha256']==frame['sourceSha256']:frame.update(status=previous_frame['status'],binaries=previous_frame['binaries'])
     catalog['modules']=[m for m in catalog['modules'] if m['id']!=frame['id']]+[frame]
+
+    winver_source=ROOT/'src/WinMim.Native/winmim-classic-winver.wh.cpp'
+    winver={'id':'winmim-classic-winver','name':'WinMim: классический winver','description':'Добавляет строку доступной физической памяти в окно «О программе Windows» (winver.exe) как в Windows XP.','category':'Поведение','author':'WinMim contributors','version':'0.1.0','license':'GPL-3.0','sourceUrl':'src/WinMim.Native/winmim-classic-winver.wh.cpp','sourcePath':'src/WinMim.Native/winmim-classic-winver.wh.cpp','sourceSha256':sha(winver_source),'includes':['winver.exe'],'excludes':[],'architecture':['x86-64'],'defaultSettings':{},'criticalProcess':False,'requiresResources':False,'conflicts':[],'status':'source','binaries':[],'compilerOptions':'-lgdi32'}
+    previous_winver=next((m for m in catalog['modules'] if m['id']==winver['id']),None)
+    if previous_winver and previous_winver['sourceSha256']==winver['sourceSha256']:winver.update(status=previous_winver['status'],binaries=previous_winver['binaries'])
+    catalog['modules']=[m for m in catalog['modules'] if m['id']!=winver['id']]+[winver]
     classic95=['winmim-shell-behavior','winmim-classic-frames','classic-taskbar-buttons-lite','aerexplorer','classic-theme-explorer-lite','classic-theme-transparency-fix','syslistview32-enabler','remove-command-bar','disable-navigation-bar','classic-uwp-fix','eradicate-immersive-menus','legacy-file-copy','old-this-pc-commands','msg-box-font-fix']
     if any(m['id']=='taskbar-thumbnails' for m in catalog['modules']):classic95.append('taskbar-thumbnails')
     if all(any(m['id']==id for m in catalog['modules']) for id in classic95):
@@ -51,6 +57,7 @@ def register(catalog):
     xp=[
         'winmim-shell-behavior',
         'winmim-classic-frames',
+        'winmim-classic-winver',
         'fix-basic-caption-text',
         'aerexplorer',
         'classic-explorer-treeview',

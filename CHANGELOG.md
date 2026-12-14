@@ -2,6 +2,13 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.2.1 Preview
+
+- Added authentic 3D Windows XP tray icon libraries (`pnidui.dll` with 43 network icons and `SndVolSSO.dll` with 13 speaker/mute icons) to `WinMim-XP-Pack-0.2.1.zip`.
+- Added native `winmim-classic-winver` Windhawk module (`GPL-3.0`, zero external symbol dependencies) displaying classic Windows XP physical memory availability in `winver.exe` (RU & EN).
+- Upgraded `WinMim XP.skin` with a full 38px glossy Luna bottom footer bar across all three color schemes (Blue, Olive Green, Silver).
+- Enabled Open-Shell `ClassicExplorer` (`ADDLOCAL=StartMenu,ClassicExplorer`) and journaled classic XP Standard Buttons toolbar settings (`Up`, `Cut`, `Copy`, `Paste`, `Delete`, `Properties`, `Tiles`, `Icons`, `List`, `Details`) with full Restore rollback.
+
 ## 0.2.0 Preview
 
 - Added authentic Windows XP **Turn off computer** (`--xp-shutdown`) and **Log Off Windows** (`--xp-logoff`) dialogs with desaturated desktop backdrop, wired to Start Menu with separate XP amber key (`logoff.ico`) and red power (`shutdown.ico`) icons.

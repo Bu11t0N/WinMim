@@ -4,11 +4,11 @@
 
 WinMim brings back the authentic look and desktop behavior of classic Windows versions — led by a full **Windows XP Luna** mode — on modern Windows 10 x64, with transactional rollback and clean one-click recovery.
 
-## Preview 0.2.0
+## Preview 0.2.1
 
-[Download Preview 0.2.0 (`Setup.exe`)](https://github.com/Bu11t0N/WinMim/releases/tag/v0.2.0) · [Changelog](CHANGELOG.md) · [XP Implementation Details](docs/XP-IMPLEMENTATION.md)
+[Download Preview 0.2.1 (`Setup.exe`)](https://github.com/Bu11t0N/WinMim/releases/tag/v0.2.1) · [Changelog](CHANGELOG.md) · [XP Implementation Details](docs/XP-IMPLEMENTATION.md)
 
-The x64 **`.exe` installer** (`WinMim-Preview-0.2.0-x64-Setup.exe`) automatically downloads and installs **.NET 10 Desktop Runtime (x64)** if it is missing. It installs WinMim, WinMim Files, and a separate **WinMim Restore Desktop** shortcut. Installing WinMim does not modify your desktop until you click **Apply**.
+The x64 **`.exe` installer** (`WinMim-Preview-0.2.1-x64-Setup.exe`) automatically downloads and installs **.NET 10 Desktop Runtime (x64)** if it is missing. It installs WinMim, WinMim Files, and a separate **WinMim Restore Desktop** shortcut. Installing WinMim does not modify your desktop until you click **Apply**.
 
 > **Safety note:** Windows XP mode works on Windows 10 x64 (19041–19045) without lab-VM locks, and every change is tracked in a WAL transaction journal. Because this is still a preview, testing in a VM or creating a restore point first is strongly recommended. Windows 11 is not yet a supported host.
 
@@ -29,15 +29,15 @@ The x64 **`.exe` installer** (`WinMim-Preview-0.2.0-x64-Setup.exe`) automaticall
 
 ## Supported Profiles
 
-| Profile | Status in 0.2.0 Preview |
+| Profile | Status in 0.2.1 Preview |
 | --- | --- |
-| **Windows XP** | Full Luna mode (Blue, Olive Green, Silver) on Windows 10 x64 (19041–19045). Automatic verified XP resource pack download (`335` `imageres` + `329` `shell32` XP icons, `winver` XP Professional banner, cursors, sounds, Bliss wallpaper), live RetroBar + Open-Shell synchronization on Control Panel theme switch, authentic XP Shutdown/Log Off and 5-tab Display Properties dialogs, and verified conflict-free Restore. |
+| **Windows XP** | Full Luna mode (Blue, Olive Green, Silver) on Windows 10 x64 (19041–19045). Automatic verified XP resource pack download (`335` `imageres` + `329` `shell32` + `43` `pnidui` network tray + `13` `SndVolSSO` volume tray XP icons, `winver` XP Professional banner & physical memory readout), upgraded Luna bottom-bar Start Menu skin, Open-Shell ClassicExplorer XP toolbar, live RetroBar + Open-Shell synchronization on Control Panel theme switch, authentic XP Shutdown/Log Off and 5-tab Display Properties dialogs, and verified conflict-free Restore. |
 | **Windows 95 / Classic** | Experimental classic profiles with Open-Shell and RetroBar. |
 | **Windows 7** | Experimental. Requires additional external visual resources not bundled with WinMim. |
 
 ## Quick Start
 
-1. Run **`WinMim-Preview-0.2.0-x64-Setup.exe`** (it automatically installs `.NET 10 Desktop Runtime (x64)` if needed).
+1. Run **`WinMim-Preview-0.2.1-x64-Setup.exe`** (it automatically installs `.NET 10 Desktop Runtime (x64)` if needed).
 2. Open **WinMim Preview** from Start, select **Windows XP**, and click **Prepare Theme** — WinMim automatically installs Open-Shell, SecureUxTheme, and downloads the verified XP resource pack (no manual ZIP hunting).
 3. Click **Apply** and approve the UAC prompt. Explorer restarts cleanly into Windows XP Luna.
 4. Switch between **Windows XP (Blue)**, **Windows XP (Olive Green)**, and **Windows XP (Silver)** directly in classic Personalization or **Display Properties** — window frames, RetroBar taskbar, and Open-Shell Start Menu stay in sync automatically.

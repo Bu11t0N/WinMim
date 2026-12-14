@@ -161,7 +161,7 @@ public sealed class ThemePreparation(string content)
             foreach (string argument in new[] { "/i", msi, "/quiet", "/norestart" }) start.ArgumentList.Add(argument);
             if (shell)
             {
-                start.ArgumentList.Add("ADDLOCAL=StartMenu");
+                start.ArgumentList.Add("ADDLOCAL=StartMenu,ClassicExplorer");
                 start.ArgumentList.Add("NOSTART=1");
             }
             Process installer;

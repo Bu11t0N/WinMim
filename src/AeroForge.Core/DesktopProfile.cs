@@ -21,6 +21,8 @@ public static class DesktopRegistryPolicy
     {
         [Shell] = Names("MenuStyle EnableStartButton MouseClick WinKey CustomTaskbar TaskbarLook TaskbarOpacity TaskbarColor TaskbarTextColor TaskbarTileH TaskbarTileV SkipMetro ShowNextToTaskbar SkinW7 TaskbarTexture TaskbarBordersV StartButtonType StartButtonPath StartButtonSize ProgramsWidth MinMainHeight GlassOverride EnableGlass GlassColor GlassOpacity StartScreenShortcut PinnedPrograms PinnedItemsPath MenuItems7 RecentMetroApps"),
         [@"HKCU\Software\OpenShell\StartMenu"] = Names("ShowedStyle2"),
+        [@"HKCU\Software\OpenShell\ClassicExplorer"] = Names("ShowedToolbar"),
+        [@"HKCU\Software\OpenShell\ClassicExplorer\Settings"] = Names("ToolbarItems BigButtons SameSizeButtons ToolbarListMode ShowCaption ShowIcon ShowStatusBar ReplaceFileUI TreeStyle NavigationPaneStyle ShowUpButton"),
         [Explorer] = Names("AltTabSettings"),
         [Advanced] = Names("TaskbarSmallIcons ShowTaskViewButton TaskbarGlomLevel MMTaskbarGlomLevel ShowStatusBar TaskbarSizeMove DisablePreviewDesktop NavPaneExpandToCurrentFolder"),
         [Libraries] = Names("System.IsPinnedToNameSpaceTree SortOrderIndex"),
