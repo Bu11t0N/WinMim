@@ -1491,11 +1491,11 @@
       "description": "Свойства панели задач и классические переходы из Параметров в штатную Панель управления.",
       "category": "Поведение",
       "author": "WinMim contributors",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "license": "GPL-3.0",
       "sourceUrl": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
       "sourcePath": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
-      "sourceSha256": "bb133d79076412e178386c28c07cc0c82a97519236b05003bd2219d9b5b54493",
+      "sourceSha256": "70e98f18723298db76c78660d55eda673a6e2908ccb2bc4a1005bd5e1a71f652",
       "includes": [
         "explorer.exe",
         "StartMenu.exe",
@@ -1509,7 +1509,9 @@
       "defaultSettings": {
         "controller": "",
         "useOwnTaskbarDialog": "1",
-        "useXpControlPanel": "0"
+        "useXpControlPanel": "0",
+        "enableXpStartFooter": "0",
+        "uiLanguage": ""
       },
       "criticalProcess": false,
       "requiresResources": false,
@@ -1517,12 +1519,12 @@
       "status": "built",
       "binaries": [
         {
-          "path": "modules/64/aeroforge-winmim-shell-behavior_0.6.0-bb133d7907.dll",
-          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.6.0-bb133d7907.dll",
-          "sha256": "c484fbc000c024d0228d2767ce18d5d23c6636bd0e376e0b7512be52b6a49ba3"
+          "path": "modules/64/aeroforge-winmim-shell-behavior_0.7.0-70e98f1872.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.7.0-70e98f1872.dll",
+          "sha256": "541b6799148ae74c689e580799cceae87465bebb54b0ed9c41e634cb6e2b6cfa"
         }
       ],
-      "compilerOptions": "-lshell32 -lole32"
+      "compilerOptions": "-lshell32 -lole32 -lgdi32 -lcomctl32"
     },
     {
       "id": "winmim-classic-frames",

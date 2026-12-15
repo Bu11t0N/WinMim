@@ -2,9 +2,11 @@
 // No r8p implementation is used here.
 #define _WIN32_WINNT 0x0A00
 #include <windows.h>
+#include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <string>
+#include <vector>
 #include <cwctype>
 
 using ExecuteEx = BOOL(WINAPI*)(SHELLEXECUTEINFOW*);
@@ -13,11 +15,29 @@ ExecuteEx originalEx=nullptr;
 Execute original=nullptr;
 using LoadMenuFn=HMENU(WINAPI*)(HINSTANCE,LPCWSTR);
 LoadMenuFn originalLoadMenu=nullptr;
+using CreateWindowExWFn=HWND(WINAPI*)(DWORD,LPCWSTR,LPCWSTR,DWORD,int,int,int,int,HWND,HMENU,HINSTANCE,LPVOID);
+CreateWindowExWFn originalCreateWindowExW=nullptr;
+
 std::wstring controller;
 bool useOwnTaskbarDialog=true;
+bool enableXpStartFooter=false;
+std::wstring uiLanguage;
+
 HANDLE themeWatcherThread=nullptr;
 HWND themeWatcherWindow=nullptr;
 constexpr UINT_PTR kThemeSyncTimerId=1;
+
+constexpr UINT_PTR kXpFooterSubclassId=0x574D5850;
+CRITICAL_SECTION footerLock;
+bool footerLockInitialized=false;
+struct FooterWindowState {
+    HWND hwnd=nullptr;
+    int hotButton=0;
+};
+std::vector<FooterWindowState> footerWindows;
+HICON cachedLogoffIcon=nullptr;
+HICON cachedShutdownIcon=nullptr;
+int cachedIconSize=0;
 
 void LaunchXpThemeSync() {
     if(controller.empty() || GetFileAttributesW(controller.c_str())==INVALID_FILE_ATTRIBUTES)return;
@@ -73,14 +93,353 @@ DWORD WINAPI ThemeWatcherMain(LPVOID) {
     return 0;
 }
 
-bool IsExplorerProcess() {
+std::wstring LowerExePath() {
     wchar_t path[MAX_PATH]{};
     DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);
-    if(n==0 || n>=MAX_PATH)return false;
+    if(n==0 || n>=MAX_PATH)return L"";
     std::wstring s(path,n);
     for(auto& c:s)c=std::towlower(c);
-    const std::wstring suffix=L"\\explorer.exe";
+    return s;
+}
+
+bool EndsWith(const std::wstring& s,const std::wstring& suffix) {
     return s.size()>=suffix.size() && s.compare(s.size()-suffix.size(),suffix.size(),suffix)==0;
+}
+
+bool IsExplorerProcess() {
+    return EndsWith(LowerExePath(),L"\\explorer.exe");
+}
+
+bool IsStartMenuHostProcess() {
+    std::wstring s=LowerExePath();
+    return EndsWith(s,L"\\explorer.exe") || EndsWith(s,L"\\startmenu.exe");
+}
+
+bool UseRussianLabels() {
+    if(uiLanguage==L"ru")return true;
+    if(uiLanguage==L"en")return false;
+    return PRIMARYLANGID(GetUserDefaultUILanguage())==LANG_RUSSIAN;
+}
+
+UINT WindowDpi(HWND hwnd) {
+    using GetDpiForWindowFn=UINT(WINAPI*)(HWND);
+    static auto fn=reinterpret_cast<GetDpiForWindowFn>(
+        GetProcAddress(GetModuleHandleW(L"user32.dll"),"GetDpiForWindow"));
+    if(fn && hwnd) {
+        UINT dpi=fn(hwnd);
+        if(dpi>=72)return dpi;
+    }
+    return 96;
+}
+
+HICON LoadPackAssetIcon(const wchar_t* fileName,int shellFallbackIdx,int iconSize) {
+    wchar_t localAppData[MAX_PATH]{};
+    DWORD n=GetEnvironmentVariableW(L"LOCALAPPDATA",localAppData,MAX_PATH);
+    if(n>0 && n<MAX_PATH) {
+        std::wstring assetPath=std::wstring(localAppData)+L"\\AeroForge\\Classic95\\Assets\\"+fileName;
+        HICON h=reinterpret_cast<HICON>(LoadImageW(nullptr,assetPath.c_str(),IMAGE_ICON,iconSize,iconSize,LR_LOADFROMFILE));
+        if(h)return h;
+    }
+    HICON largeIco=nullptr,smallIco=nullptr;
+    if(ExtractIconExW(L"shell32.dll",shellFallbackIdx,&largeIco,&smallIco,1)>0) {
+        HICON chosen=(iconSize<=20 && smallIco)?smallIco:(largeIco?largeIco:smallIco);
+        if(largeIco && largeIco!=chosen)DestroyIcon(largeIco);
+        if(smallIco && smallIco!=chosen)DestroyIcon(smallIco);
+        return chosen;
+    }
+    return nullptr;
+}
+
+void EnsureFooterIcons(int iconSize) {
+    if(cachedIconSize!=iconSize) {
+        if(cachedLogoffIcon){DestroyIcon(cachedLogoffIcon);cachedLogoffIcon=nullptr;}
+        if(cachedShutdownIcon){DestroyIcon(cachedShutdownIcon);cachedShutdownIcon=nullptr;}
+        cachedIconSize=iconSize;
+    }
+    if(!cachedLogoffIcon)cachedLogoffIcon=LoadPackAssetIcon(L"logoff.ico",44,iconSize);
+    if(!cachedShutdownIcon)cachedShutdownIcon=LoadPackAssetIcon(L"shutdown.ico",27,iconSize);
+}
+
+int GetFooterHotButton(HWND hwnd) {
+    if(!footerLockInitialized)return 0;
+    EnterCriticalSection(&footerLock);
+    int hot=0;
+    for(const auto& item:footerWindows) {
+        if(item.hwnd==hwnd){hot=item.hotButton;break;}
+    }
+    LeaveCriticalSection(&footerLock);
+    return hot;
+}
+
+void SetFooterHotButton(HWND hwnd,int hot) {
+    if(!footerLockInitialized)return;
+    EnterCriticalSection(&footerLock);
+    for(auto& item:footerWindows) {
+        if(item.hwnd==hwnd){item.hotButton=hot;break;}
+    }
+    LeaveCriticalSection(&footerLock);
+}
+
+void RemoveFooterWindow(HWND hwnd) {
+    if(!footerLockInitialized)return;
+    EnterCriticalSection(&footerLock);
+    for(auto it=footerWindows.begin();it!=footerWindows.end();++it) {
+        if(it->hwnd==hwnd){footerWindows.erase(it);break;}
+    }
+    LeaveCriticalSection(&footerLock);
+}
+
+struct XpFooterLayout {
+    bool valid=false;
+    UINT dpi=96;
+    int footerH=38;
+    int iconSz=22;
+    RECT footerRect{};
+    RECT logoffRect{};
+    RECT shutdownRect{};
+    RECT logoffIconRect{};
+    RECT logoffTextRect{};
+    RECT shutdownIconRect{};
+    RECT shutdownTextRect{};
+    const wchar_t* logoffText=nullptr;
+    const wchar_t* shutdownText=nullptr;
+};
+
+XpFooterLayout ComputeXpFooterLayout(HWND hwnd) {
+    XpFooterLayout out{};
+    RECT client{};
+    if(!GetClientRect(hwnd,&client))return out;
+    int w=client.right-client.left;
+    int h=client.bottom-client.top;
+    if(w<260 || h<200)return out;
+
+    out.dpi=WindowDpi(hwnd);
+    out.footerH=MulDiv(38,out.dpi,96);
+    out.iconSz=MulDiv(22,out.dpi,96);
+    out.footerRect={0,h-out.footerH,w,h};
+
+    bool ru=UseRussianLabels();
+    out.logoffText=ru?L"\u0412\u044B\u0445\u043E\u0434 \u0438\u0437 \u0441\u0438\u0441\u0442\u0435\u043C\u044B":L"Log Off";
+    out.shutdownText=ru?L"\u0412\u044B\u043A\u043B\u044E\u0447\u0435\u043D\u0438\u0435":L"Turn Off Computer";
+
+    HDC hdc=GetDC(hwnd);
+    SIZE szLogoff{55,14},szShutdown{85,14};
+    if(hdc) {
+        HFONT font=CreateFontW(-MulDiv(8,out.dpi,72),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,
+            DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_SWISS,L"Tahoma");
+        HGDIOBJ oldFont=font?SelectObject(hdc,font):nullptr;
+        GetTextExtentPoint32W(hdc,out.logoffText,static_cast<int>(wcslen(out.logoffText)),&szLogoff);
+        GetTextExtentPoint32W(hdc,out.shutdownText,static_cast<int>(wcslen(out.shutdownText)),&szShutdown);
+        if(oldFont)SelectObject(hdc,oldFont);
+        if(font)DeleteObject(font);
+        ReleaseDC(hwnd,hdc);
+    }
+
+    int padX=MulDiv(6,out.dpi,96);
+    int iconGap=MulDiv(5,out.dpi,96);
+    int btnGap=MulDiv(10,out.dpi,96);
+    int rightMargin=MulDiv(10,out.dpi,96);
+    int btnH=MulDiv(28,out.dpi,96);
+    int btnTop=(h-out.footerH)+(out.footerH-btnH)/2;
+
+    int shutdownW=padX+out.iconSz+iconGap+szShutdown.cx+padX;
+    int logoffW=padX+out.iconSz+iconGap+szLogoff.cx+padX;
+
+    out.shutdownRect={w-rightMargin-shutdownW,btnTop,w-rightMargin,btnTop+btnH};
+    out.logoffRect={out.shutdownRect.left-btnGap-logoffW,btnTop,out.shutdownRect.left-btnGap,btnTop+btnH};
+
+    int iconTop=btnTop+(btnH-out.iconSz)/2;
+    out.logoffIconRect={out.logoffRect.left+padX,iconTop,out.logoffRect.left+padX+out.iconSz,iconTop+out.iconSz};
+    out.logoffTextRect={out.logoffIconRect.right+iconGap,btnTop,out.logoffRect.right-padX,btnTop+btnH};
+
+    out.shutdownIconRect={out.shutdownRect.left+padX,iconTop,out.shutdownRect.left+padX+out.iconSz,iconTop+out.iconSz};
+    out.shutdownTextRect={out.shutdownIconRect.right+iconGap,btnTop,out.shutdownRect.right-padX,btnTop+btnH};
+
+    out.valid=out.logoffRect.left>=MulDiv(6,out.dpi,96);
+    return out;
+}
+
+void PaintXpFooterOverlay(HWND hwnd,HDC hdc) {
+    if(!hdc)return;
+    XpFooterLayout lay=ComputeXpFooterLayout(hwnd);
+    if(!lay.valid)return;
+
+    int saved=SaveDC(hdc);
+    COLORREF sample=GetPixel(hdc,(lay.footerRect.left+lay.footerRect.right)/2,(lay.footerRect.top+lay.footerRect.bottom)/2);
+    bool darkText=false;
+    if(sample!=CLR_INVALID) {
+        int lum=(299*GetRValue(sample)+587*GetGValue(sample)+114*GetBValue(sample))/1000;
+        darkText=lum>170;
+    }
+
+    EnsureFooterIcons(lay.iconSz);
+    int hot=GetFooterHotButton(hwnd);
+
+    HFONT normalFont=CreateFontW(-MulDiv(8,lay.dpi,72),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,
+        DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_SWISS,L"Tahoma");
+    HFONT hotFont=CreateFontW(-MulDiv(8,lay.dpi,72),0,0,0,FW_NORMAL,FALSE,TRUE,FALSE,
+        DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_SWISS,L"Tahoma");
+    SetBkMode(hdc,TRANSPARENT);
+
+    struct BtnDraw { int id; const RECT* box; const RECT* iconRc; RECT textRc; HICON icon; const wchar_t* text; };
+    BtnDraw buttons[2]={
+        {1,&lay.logoffRect,&lay.logoffIconRect,lay.logoffTextRect,cachedLogoffIcon,lay.logoffText},
+        {2,&lay.shutdownRect,&lay.shutdownIconRect,lay.shutdownTextRect,cachedShutdownIcon,lay.shutdownText},
+    };
+    for(auto& b:buttons) {
+        bool isHot=(hot==b.id);
+        if(isHot) {
+            HPEN pen=CreatePen(PS_SOLID,1,darkText?RGB(105,112,132):RGB(210,232,255));
+            HGDIOBJ oldPen=SelectObject(hdc,pen);
+            HGDIOBJ oldBrush=SelectObject(hdc,GetStockObject(NULL_BRUSH));
+            RoundRect(hdc,b.box->left,b.box->top,b.box->right,b.box->bottom,4,4);
+            SelectObject(hdc,oldBrush);
+            SelectObject(hdc,oldPen);
+            DeleteObject(pen);
+        }
+        if(b.icon) {
+            DrawIconEx(hdc,b.iconRc->left,b.iconRc->top,b.icon,lay.iconSz,lay.iconSz,0,nullptr,DI_NORMAL);
+        }
+        HFONT useFont=(isHot && hotFont)?hotFont:normalFont;
+        if(useFont)SelectObject(hdc,useFont);
+        if(!darkText) {
+            RECT shadowRc=b.textRc;
+            OffsetRect(&shadowRc,1,1);
+            SetTextColor(hdc,RGB(10,36,106));
+            DrawTextW(hdc,b.text,-1,&shadowRc,DT_SINGLELINE|DT_VCENTER|DT_LEFT|DT_NOPREFIX);
+            SetTextColor(hdc,RGB(255,255,255));
+        } else {
+            SetTextColor(hdc,RGB(0,0,0));
+        }
+        DrawTextW(hdc,b.text,-1,&b.textRc,DT_SINGLELINE|DT_VCENTER|DT_LEFT|DT_NOPREFIX);
+    }
+
+    if(normalFont)DeleteObject(normalFont);
+    if(hotFont)DeleteObject(hotFont);
+    RestoreDC(hdc,saved);
+}
+
+void TriggerFooterAction(int buttonId) {
+    const wchar_t* arg=(buttonId==1)?L"--xp-logoff":L"--xp-shutdown";
+    if(!controller.empty() && GetFileAttributesW(controller.c_str())!=INVALID_FILE_ATTRIBUTES) {
+        std::wstring cmd=L"\""+controller+L"\" "+arg;
+        STARTUPINFOW si{sizeof(si)};
+        PROCESS_INFORMATION pi{};
+        if(CreateProcessW(controller.c_str(),cmd.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi)) {
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            return;
+        }
+    }
+    if(buttonId==1) {
+        ExitWindowsEx(EWX_LOGOFF,0);
+    } else if(original) {
+        original(nullptr,L"open",L"shutdown.exe",L"/s /t 0",nullptr,SW_HIDE);
+    }
+}
+
+int HitTestFooterButton(HWND hwnd,POINT pt) {
+    XpFooterLayout lay=ComputeXpFooterLayout(hwnd);
+    if(!lay.valid)return 0;
+    if(PtInRect(&lay.logoffRect,pt))return 1;
+    if(PtInRect(&lay.shutdownRect,pt))return 2;
+    return 0;
+}
+
+LRESULT CALLBACK XpStartFooterSubclassProc(HWND hwnd,UINT uMsg,WPARAM wParam,LPARAM lParam,UINT_PTR uIdSubclass,DWORD_PTR) {
+    switch(uMsg) {
+        case WM_PAINT: {
+            LRESULT res=DefSubclassProc(hwnd,uMsg,wParam,lParam);
+            HDC hdc=GetDC(hwnd);
+            if(hdc) {
+                PaintXpFooterOverlay(hwnd,hdc);
+                ReleaseDC(hwnd,hdc);
+            }
+            return res;
+        }
+        case WM_PRINTCLIENT: {
+            LRESULT res=DefSubclassProc(hwnd,uMsg,wParam,lParam);
+            PaintXpFooterOverlay(hwnd,reinterpret_cast<HDC>(wParam));
+            return res;
+        }
+        case WM_MOUSEMOVE: {
+            POINT pt{static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};
+            int hit=HitTestFooterButton(hwnd,pt);
+            int prev=GetFooterHotButton(hwnd);
+            if(hit!=prev) {
+                SetFooterHotButton(hwnd,hit);
+                if(hit!=0) {
+                    TRACKMOUSEEVENT tme{sizeof(tme),TME_LEAVE,hwnd,0};
+                    TrackMouseEvent(&tme);
+                }
+                XpFooterLayout lay=ComputeXpFooterLayout(hwnd);
+                if(lay.valid)InvalidateRect(hwnd,&lay.footerRect,FALSE);
+            }
+            if(hit!=0)return 0;
+            break;
+        }
+        case WM_MOUSELEAVE: {
+            if(GetFooterHotButton(hwnd)!=0) {
+                SetFooterHotButton(hwnd,0);
+                XpFooterLayout lay=ComputeXpFooterLayout(hwnd);
+                if(lay.valid)InvalidateRect(hwnd,&lay.footerRect,FALSE);
+            }
+            break;
+        }
+        case WM_SETCURSOR: {
+            if(LOWORD(lParam)==HTCLIENT) {
+                POINT pt{};
+                GetCursorPos(&pt);
+                ScreenToClient(hwnd,&pt);
+                if(HitTestFooterButton(hwnd,pt)!=0) {
+                    SetCursor(LoadCursorW(nullptr,IDC_HAND));
+                    return TRUE;
+                }
+            }
+            break;
+        }
+        case WM_LBUTTONDOWN: {
+            POINT pt{static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};
+            if(HitTestFooterButton(hwnd,pt)!=0)return 0;
+            break;
+        }
+        case WM_LBUTTONUP: {
+            POINT pt{static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};
+            int hit=HitTestFooterButton(hwnd,pt);
+            if(hit!=0) {
+                PostMessageW(hwnd,WM_CANCELMODE,0,0);
+                TriggerFooterAction(hit);
+                return 0;
+            }
+            break;
+        }
+        case WM_NCDESTROY: {
+            RemoveWindowSubclass(hwnd,XpStartFooterSubclassProc,uIdSubclass);
+            RemoveFooterWindow(hwnd);
+            break;
+        }
+    }
+    return DefSubclassProc(hwnd,uMsg,wParam,lParam);
+}
+
+bool IsMenuContainerClass(HWND hwnd) {
+    if(!hwnd)return false;
+    wchar_t cls[64]{};
+    int len=GetClassNameW(hwnd,cls,64);
+    return len>0 && !_wcsicmp(cls,L"OpenShell.CMenuContainer");
+}
+
+HWND WINAPI CreateWindowExWHook(DWORD dwExStyle,LPCWSTR lpClassName,LPCWSTR lpWindowName,DWORD dwStyle,
+    int X,int Y,int nWidth,int nHeight,HWND hWndParent,HMENU hMenu,HINSTANCE hInstance,LPVOID lpParam) {
+    HWND hwnd=originalCreateWindowExW(dwExStyle,lpClassName,lpWindowName,dwStyle,X,Y,nWidth,nHeight,hWndParent,hMenu,hInstance,lpParam);
+    if(hwnd && enableXpStartFooter && IsMenuContainerClass(hwnd) && !IsMenuContainerClass(hWndParent)) {
+        if(SetWindowSubclass(hwnd,XpStartFooterSubclassProc,kXpFooterSubclassId,0)) {
+            EnterCriticalSection(&footerLock);
+            footerWindows.push_back({hwnd,0});
+            LeaveCriticalSection(&footerLock);
+        }
+    }
+    return hwnd;
 }
 
 void CleanTaskbarMenu(HMENU menu) {
@@ -189,14 +548,22 @@ HINSTANCE WINAPI ExecuteHook(HWND window,LPCWSTR verb,LPCWSTR file,LPCWSTR argum
 }
 BOOL Wh_ModInit() {
     useOwnTaskbarDialog=Wh_GetIntSetting(L"useOwnTaskbarDialog")!=0;
+    enableXpStartFooter=Wh_GetIntSetting(L"enableXpStartFooter")!=0;
     auto setting=Wh_GetStringSetting(L"controller");controller=setting;Wh_FreeStringSetting(setting);
-    // A missing controller only disables the taskbar route; all other exact routes remain useful.
+    auto lang=Wh_GetStringSetting(L"uiLanguage");uiLanguage=lang;Wh_FreeStringSetting(lang);
+    for(auto& c:uiLanguage)c=std::towlower(c);
+    // A missing controller only disables custom dialog routes; all other exact routes remain useful.
     auto shell=GetModuleHandleW(L"shell32.dll");
     if(!shell)shell=LoadLibraryW(L"shell32.dll");
     if(!shell)return FALSE;
     bool ok = Wh_SetFunctionHook(reinterpret_cast<void*>(GetProcAddress(shell,"ShellExecuteExW")),reinterpret_cast<void*>(ExecuteExHook),reinterpret_cast<void**>(&originalEx))
         && Wh_SetFunctionHook(reinterpret_cast<void*>(GetProcAddress(shell,"ShellExecuteW")),reinterpret_cast<void*>(ExecuteHook),reinterpret_cast<void**>(&original))
         && Wh_SetFunctionHook(reinterpret_cast<void*>(LoadMenuW),reinterpret_cast<void*>(LoadMenuHook),reinterpret_cast<void**>(&originalLoadMenu));
+    if(ok && enableXpStartFooter && IsStartMenuHostProcess()) {
+        InitializeCriticalSection(&footerLock);
+        footerLockInitialized=true;
+        ok = Wh_SetFunctionHook(reinterpret_cast<void*>(CreateWindowExW),reinterpret_cast<void*>(CreateWindowExWHook),reinterpret_cast<void**>(&originalCreateWindowExW));
+    }
     if(ok && IsExplorerProcess() && !controller.empty()) {
         themeWatcherThread=CreateThread(nullptr,0,ThemeWatcherMain,nullptr,0,nullptr);
     }
@@ -204,6 +571,21 @@ BOOL Wh_ModInit() {
 }
 
 void Wh_ModUninit() {
+    if(footerLockInitialized) {
+        std::vector<HWND> remaining;
+        EnterCriticalSection(&footerLock);
+        for(const auto& item:footerWindows)remaining.push_back(item.hwnd);
+        footerWindows.clear();
+        LeaveCriticalSection(&footerLock);
+        for(HWND hwnd:remaining) {
+            if(IsWindow(hwnd))RemoveWindowSubclass(hwnd,XpStartFooterSubclassProc,kXpFooterSubclassId);
+        }
+        DeleteCriticalSection(&footerLock);
+        footerLockInitialized=false;
+    }
+    if(cachedLogoffIcon){DestroyIcon(cachedLogoffIcon);cachedLogoffIcon=nullptr;}
+    if(cachedShutdownIcon){DestroyIcon(cachedShutdownIcon);cachedShutdownIcon=nullptr;}
+    cachedIconSize=0;
     if(themeWatcherWindow) {
         PostMessageW(themeWatcherWindow,WM_CLOSE,0,0);
     }

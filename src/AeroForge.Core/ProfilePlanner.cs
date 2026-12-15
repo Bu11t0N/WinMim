@@ -20,7 +20,9 @@ public sealed class ProfilePlanner(ContentStore store, Catalog catalog)
             profile.Settings["winmim-shell-behavior"]=new(){
                 {"controller",controller},
                 {"useOwnTaskbarDialog",ids.Contains("classic-taskbar-properties")?"0":"1"},
-                {"useXpControlPanel","0"}
+                {"useXpControlPanel","0"},
+                {"enableXpStartFooter",profile.Id=="windowsxp"?"1":"0"},
+                {"uiLanguage",UiText.Language}
             };
         }
         if(privateIconPack!=null)

@@ -5,12 +5,12 @@ def register(catalog):
     source=ROOT/'src/WinMim.Native/winmim-shell-behavior.wh.cpp'
     module={'id':'winmim-shell-behavior','name':'WinMim: классические переходы оболочки',
       'description':'Свойства панели задач и классические переходы из Параметров в штатную Панель управления.',
-      'category':'Поведение','author':'WinMim contributors','version':'0.6.0','license':'GPL-3.0',
+      'category':'Поведение','author':'WinMim contributors','version':'0.7.0','license':'GPL-3.0',
       'sourceUrl':'src/WinMim.Native/winmim-shell-behavior.wh.cpp',
       'sourcePath':'src/WinMim.Native/winmim-shell-behavior.wh.cpp','sourceSha256':sha(source),
       'includes':['explorer.exe','StartMenu.exe','control.exe','WinMim.ShellProbe.exe'],'excludes':[], 'architecture':['x86-64'],
-      'defaultSettings':{'controller':'','useOwnTaskbarDialog':'1','useXpControlPanel':'0'},'criticalProcess':False,'requiresResources':False,
-      'conflicts':[],'status':'source','binaries':[], 'compilerOptions':'-lshell32 -lole32'}
+      'defaultSettings':{'controller':'','useOwnTaskbarDialog':'1','useXpControlPanel':'0','enableXpStartFooter':'0','uiLanguage':''},'criticalProcess':False,'requiresResources':False,
+      'conflicts':[],'status':'source','binaries':[], 'compilerOptions':'-lshell32 -lole32 -lgdi32 -lcomctl32'}
     previous=next((m for m in catalog['modules'] if m['id']==module['id']),None)
     if previous and previous['sourceSha256']==module['sourceSha256']:
         module['status']=previous['status'];module['binaries']=previous['binaries']

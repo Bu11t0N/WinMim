@@ -2,6 +2,18 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.2.8 Preview
+
+- **Native Control Panel Category & Classic View parity fixes (`WinMim-XP-Pack-0.2.8.zip`):**
+  - Restored minimal `UIFILE 18` (`FolderLayout`) and moved the XP task pane into view-specific `HomePagePanel` and `AllItemsPanel` sections inside `UIFILE 24` (`Resources/shell32.dll` + `Luna/Shell/NormalColor/shellstyle.dll`) so only the opposite view switch link appears (`Switch to Classic View` in Category View; `Switch to Category View` in Classic View).
+  - Enlarged all 10 XP SP3 category icons (`3901`–`3910`) in Category View from `32×32` to authentic `48×48` (`48rp`) with wider 2-column grid spacing.
+  - Made Classic View (`AllItemsPanel`) match real Windows XP: pure white background (`background="window"`), crisp black label text on `class="largename"` / `class="smallname"` (preserving white-on-blue category subpage text), and removal of the blue `HomePageHeader` banner and `HomePageTitle` heading.
+- **Windows XP Start Menu visual parity (`WinMim XP.skin`, `Classic95Profile.cs`, `winmim-shell-behavior` `0.7.0`):**
+  - Fixed Start Menu height & icon sizing in `Menu/WinMim XP.skin`: separated `Main_icon_size=large` and `Main2_icon_size=small` with compact `Main2_icon_padding`/`Main2_text_padding` and `#0A246A` navy text (plus Olive/Silver right-column colors), and enhanced the 2px horizontal orange gradient divider across `BITMAP #2`, `#6`, and `#9`.
+  - Updated `Classic95Profile.cs` `MenuItems2`: renamed `ProgramsMenu` to `All Programs` (`Все программы`) with `ProgramsMenu.Icon=none`, renamed `DocumentsMenu` to `My Recent Documents` (`Недавние документы`), set `Settings=NOEXPAND` on right-column non-expanding items, and moved Log Off / Turn Off Computer out of `MenuItems2` into the bottom Luna bar.
+  - Extended `winmim-shell-behavior.wh.cpp` (`0.7.0`) to subclass the root `OpenShell.CMenuContainer` window (`CreateWindowExW` hook) and paint + handle native XP **Log Off** (`Выход из системы`) and **Turn Off Computer** (`Выключение`) buttons in the `38px` glossy Luna footer bar (`--xp-logoff` / `--xp-shutdown`).
+- **Open-Shell `ClassicExplorer` upgrade fix (`ThemePreparation.cs`):** `OpenShellReady()` now verifies `ClassicExplorer64.dll` alongside `StartMenu.exe`, and `PrepareDependencyAsync` upgrades existing StartMenu-only Open-Shell 4.4.198 installations via `REINSTALLMODE=vomus ADDLOCAL=StartMenu,ClassicExplorer`.
+
 ## 0.2.7 Preview
 
 - **Native-first architectural pivot:** codified the 4-tier native-first priority hierarchy in `AGENTS.md`, `README.md`, and `README.ru.md` (1. restore preserved Windows code, 2. modify native components via resources/hooks, 3. extend native components, 4. standalone replacements only when 1–3 are technically impossible).

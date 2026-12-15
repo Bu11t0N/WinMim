@@ -56,19 +56,25 @@ public static class Classic95Profile
                 .Concat(new[]{"FavoritesItem.Command=favorites","FavoritesItem.Label="+(russian?"Избранное":"Favorites")}).ToArray();
         if(theme.Xp)
         {
-            string? controller = ProfilePlanner.FindController();
-            string shutdownCmd = controller is not null ? $"\"{controller}\" --xp-shutdown" : "shutdown_box";
-            string logoffCmd = controller is not null ? $"\"{controller}\" --xp-logoff" : "logoff";
-            menu=menu.Where(line=>!line.StartsWith("Items=") && !line.StartsWith("ShutdownItem.Command=")).Concat(new[]{
-                "Items=COLUMN_PADDING, ProgramsMenu, COLUMN_BREAK, UserDocumentsItem, DocumentsMenu, UserPicturesItem, UserMusicItem, ComputerItem, NetworkItem, SEPARATOR, ControlPanelItem, PrintersItem, SEPARATOR, HelpItem, FindMenu, RunItem2, SEPARATOR, LogOffItem, ShutdownItem",
-                "UserDocumentsItem.Command=user_documents","UserDocumentsItem.Label="+(russian?"Мои документы":"My Documents"),
-                "UserPicturesItem.Command=user_pictures","UserPicturesItem.Label="+(russian?"Мои рисунки":"My Pictures"),
-                "UserMusicItem.Command=user_music","UserMusicItem.Label="+(russian?"Моя музыка":"My Music"),
-                "ComputerItem.Command=computer","ComputerItem.Label="+(russian?"Мой компьютер":"My Computer"),
-                "NetworkItem.Command=network_connections","NetworkItem.Label="+(russian?"Сетевое окружение":"My Network Places"),
-                "RunItem2.Command=run","RunItem2.Label="+(russian?"Выполнить…":"Run..."),"RunItem2.Icon=shell32.dll,328",
-                "LogOffItem.Command="+logoffCmd,"LogOffItem.Label="+(russian?"Выход из системы…":"Log Off..."),"LogOffItem.Icon=shell32.dll,44",
-                "ShutdownItem.Command="+shutdownCmd}).ToArray();
+            menu=menu.Where(line=>
+                !line.StartsWith("Items=")
+                && !line.StartsWith("ProgramsMenu.Label=")
+                && !line.StartsWith("ProgramsMenu.Icon=")
+                && !line.StartsWith("DocumentsMenu.Label=")
+                && !line.StartsWith("ShutdownItem.")).Concat(new[]{
+                "Items=COLUMN_PADDING, SEPARATOR, ProgramsMenu, COLUMN_BREAK, UserDocumentsItem, DocumentsMenu, UserPicturesItem, UserMusicItem, ComputerItem, NetworkItem, SEPARATOR, ControlPanelItem, PrintersItem, SEPARATOR, HelpItem, FindMenu, RunItem2",
+                "ProgramsMenu.Label="+(russian?"Все программы":"All Programs"),
+                "ProgramsMenu.Icon=none",
+                "DocumentsMenu.Label="+(russian?"Недавние документы":"My Recent Documents"),
+                "UserDocumentsItem.Command=user_documents","UserDocumentsItem.Label="+(russian?"Мои документы":"My Documents"),"UserDocumentsItem.Settings=NOEXPAND",
+                "UserPicturesItem.Command=user_pictures","UserPicturesItem.Label="+(russian?"Мои рисунки":"My Pictures"),"UserPicturesItem.Settings=NOEXPAND",
+                "UserMusicItem.Command=user_music","UserMusicItem.Label="+(russian?"Моя музыка":"My Music"),"UserMusicItem.Settings=NOEXPAND",
+                "ComputerItem.Command=computer","ComputerItem.Label="+(russian?"Мой компьютер":"My Computer"),"ComputerItem.Settings=NOEXPAND",
+                "NetworkItem.Command=network_connections","NetworkItem.Label="+(russian?"Сетевое окружение":"My Network Places"),"NetworkItem.Settings=NOEXPAND",
+                "ControlPanelItem.Settings=NOEXPAND",
+                "PrintersItem.Settings=NOEXPAND",
+                "FindMenu.Settings=NOEXPAND",
+                "RunItem2.Command=run","RunItem2.Label="+(russian?"Выполнить…":"Run..."),"RunItem2.Icon=shell32.dll,328"}).ToArray();
         }
 
         string iconDirectory = privateIcons ?? PrivateIcons;
@@ -95,7 +101,7 @@ public static class Classic95Profile
         if(originals)
         {
             var menuIcons=new Dictionary<string,string>{{"ProgramsMenu","programs"},{"DocumentsMenu","documents"},{"SettingsMenu","settings"},{"FindMenu","search"},{"HelpItem","help"},{"RunItem","run"},{"RunItem2","run"},{"LogOffItem","logoff"},{"ShutdownItem","shutdown"}};
-            menu=menu.Select(line=>{int at=line.IndexOf(".Icon=",StringComparison.Ordinal);if(at<=0||!menuIcons.TryGetValue(line[..at],out string? role))return line;if(HasIcon(role,out string iconPath))return line[..(at+6)]+iconPath;if(role=="logoff"&&HasIcon("shutdown",out string fallback))return line[..(at+6)]+fallback;return line;}).ToArray();
+            menu=menu.Select(line=>{if(line.EndsWith(".Icon=none",StringComparison.OrdinalIgnoreCase))return line;int at=line.IndexOf(".Icon=",StringComparison.Ordinal);if(at<=0||!menuIcons.TryGetValue(line[..at],out string? role))return line;if(HasIcon(role,out string iconPath))return line[..(at+6)]+iconPath;if(role=="logoff"&&HasIcon("shutdown",out string fallback))return line[..(at+6)]+fallback;return line;}).ToArray();
             var extraMenuIcons = new List<string>();
             if (HasIcon("printers", out string printersIcon)) extraMenuIcons.Add("PrintersItem.Icon=" + printersIcon);
             if (HasIcon("settings", out string settingsIcon)) extraMenuIcons.Add("ControlPanelItem.Icon=" + settingsIcon);

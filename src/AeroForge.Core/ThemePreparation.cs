@@ -17,6 +17,7 @@ public sealed class ThemePreparation(string content)
     private static readonly string SystemDirectory = Environment.GetFolderPath(Environment.SpecialFolder.System);
     private const string OpenShellSettings = @"Software\OpenShell\StartMenu\Settings";
     internal static string OpenShellExecutable => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Open-Shell", "StartMenu.exe");
+    internal static string OpenShellClassicExplorer => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Open-Shell", "ClassicExplorer64.dll");
 
     public static string[] Components(AppearanceTarget theme) => theme.Mode switch
     {
@@ -96,6 +97,14 @@ public sealed class ThemePreparation(string content)
         return true;
     }
 
+    internal static bool IsCompatibleOpenShellMissingExplorer()
+    {
+        if (!File.Exists(OpenShellExecutable)) return false;
+        var version = FileVersionInfo.GetVersionInfo(OpenShellExecutable);
+        return (version.FileMajorPart, version.FileMinorPart, version.FileBuildPart) == (4, 4, 198)
+            && !File.Exists(OpenShellClassicExplorer);
+    }
+
     internal static bool OpenShellReady()
     {
         RequireRestartCompleted("open-shell");
@@ -103,7 +112,7 @@ public sealed class ThemePreparation(string content)
         var version = FileVersionInfo.GetVersionInfo(OpenShellExecutable);
         if ((version.FileMajorPart, version.FileMinorPart, version.FileBuildPart) != (4, 4, 198))
             throw new InvalidOperationException(UiText.Get("ThemePreparation.ADifferentOpenShellVersionIsInstalled"));
-        return true;
+        return File.Exists(OpenShellClassicExplorer);
     }
 
     internal static bool SecureUxReady(string content)
@@ -123,9 +132,10 @@ public sealed class ThemePreparation(string content)
             return;
         }
         bool shell = id == "open-shell";
+        bool addingExplorerOnly = shell && IsCompatibleOpenShellMissingExplorer();
         if (!shell && new[] { "SecureUxTheme.dll", "SecureUxTheme4.dll" }.Any(name => File.Exists(Path.Combine(SystemDirectory, name))))
             throw new InvalidOperationException(UiText.Get("ThemePreparation.AnotherSecureUxThemeVersionIsInstalledAutomaticMigration"));
-        if (shell && OpenShellRegistered())
+        if (shell && OpenShellRegistered() && !addingExplorerOnly)
             throw new InvalidOperationException(UiText.Get("ThemePreparation.AnExistingOrIncompleteOpenShellInstallation"));
 
         var package = ReadApprovedDependency(id);
@@ -166,6 +176,8 @@ public sealed class ThemePreparation(string content)
             if (shell)
             {
                 start.ArgumentList.Add("ADDLOCAL=StartMenu,ClassicExplorer");
+                if (addingExplorerOnly)
+                    start.ArgumentList.Add("REINSTALLMODE=vomus");
                 start.ArgumentList.Add("NOSTART=1");
             }
             Process installer;

@@ -1338,6 +1338,37 @@ Test("XP profile enables allResourceRedirect with .mun mappings and upgrades out
     Assert(ThemePreparation.PrepareXpPackAsync(contentTmp, cacheTmp, transport: tr2, destinationRoot: destTmp, selectionPath: selTmp).GetAwaiter().GetResult());
     Assert(tr2.Requests == 1 && !XpThemePack.NeedsOfficialPackUpdate(contentTmp, selTmp, destTmp));
 });
+Test("XP Start Menu uses native footer overlay, compact right column, and preserves ProgramsMenu.Icon=none", () =>
+{
+    string dir = AppContext.BaseDirectory;
+    while (dir != null && !File.Exists(Path.Combine(dir, "content", "catalog.json")))
+        dir = Path.GetDirectoryName(dir)!;
+    Assert(dir != null, "Could not locate repo root");
+    string content = Path.Combine(dir!, "content");
+    var fixture = XpFixture();
+    var xp = Classic95Profile.Build(content, NewState(), ClassicAppearance.Read(), target: "windows-xp", xpPack: fixture.Pack);
+    var menuItems2Change = xp.Changes.Single(c => c.Kind == ChangeKind.Registry && c.ValueName == "MenuItems2");
+    string[] lines = System.Text.Json.JsonSerializer.Deserialize<string[]>(menuItems2Change.Value!)!;
+    Assert(lines.Contains("ProgramsMenu.Icon=none"), "ProgramsMenu must suppress the classic folder icon via Icon=none");
+    Assert(lines.Any(l => l is "ProgramsMenu.Label=Все программы" or "ProgramsMenu.Label=All Programs"), "ProgramsMenu must use XP All Programs label");
+    Assert(lines.Any(l => l is "DocumentsMenu.Label=Недавние документы" or "DocumentsMenu.Label=My Recent Documents"), "DocumentsMenu must use XP My Recent Documents label");
+    Assert(lines.Contains("UserMusicItem.Settings=NOEXPAND"), "Right column items must set NOEXPAND like XP");
+    Assert(lines.Contains("ControlPanelItem.Command=control_panel"), "ControlPanelItem must use native control_panel");
+    Assert(!lines.Any(l => l.StartsWith("LogOffItem.", StringComparison.Ordinal) || l.StartsWith("ShutdownItem.", StringComparison.Ordinal)),
+        "LogOff/Shutdown must render in the 38px glossy footer bar rather than right-column MenuItems2");
+
+    var store = new ContentStore(content);
+    var catalog = store.Load();
+    var planner = new ProfilePlanner(store, catalog);
+    string xpIni = Encoding.Unicode.GetString(planner.Build("windowsxp").Changes.Single(c => c.Kind == ChangeKind.File && c.Target.EndsWith("winmim-shell-behavior.ini", StringComparison.OrdinalIgnoreCase)).Content!);
+    string sevenIni = Encoding.Unicode.GetString(planner.Build("seven").Changes.Single(c => c.Kind == ChangeKind.File && c.Target.EndsWith("winmim-shell-behavior.ini", StringComparison.OrdinalIgnoreCase)).Content!);
+    Assert(xpIni.Contains("enableXpStartFooter=1"), "XP profile must enable native footer overlay");
+    Assert(sevenIni.Contains("enableXpStartFooter=0"), "Seven profile must not enable XP Start footer");
+
+    string cpp = File.ReadAllText(Path.Combine(dir!, "src", "WinMim.Native", "winmim-shell-behavior.wh.cpp"));
+    Assert(cpp.Contains("OpenShell.CMenuContainer") && cpp.Contains("--xp-logoff") && cpp.Contains("--xp-shutdown"),
+        "winmim-shell-behavior must subclass OpenShell.CMenuContainer and launch --xp-logoff / --xp-shutdown");
+});
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;
 
