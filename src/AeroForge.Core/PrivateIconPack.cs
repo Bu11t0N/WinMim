@@ -7,13 +7,13 @@ public sealed class PrivateIconPack
     private static readonly HashSet<string> SupportedLibraries=new(("aclui.dll appwiz.cpl.dll basebrd.dll batmeter.dll changepk.exe.dll cleanmgr.exe.dll cscui.dll DDORes.dll DeviceCenter.dll DevicePairing.dll DevicePairingFolder.dll DevicePairingWizard.exe.dll devmgr.dll Display.dll dmdskres.dll dsui.dll explorer.exe.dll explorerframe.dll FileHistory.exe.dll fontext.dll hdwwiz.cpl.dll hdwwiz.exe.dll HelpPane.exe.dll hotplug.dll imageres.dll imagesp1.dll joy.cpl.dll magnify.exe.dll main.cpl.dll mmres.dll mmsys.cpl.dll modemui.dll ndadmin.exe.dll networkexplorer.dll newdev.dll newdev.exe.dll pnidui.dll regedit.exe.dll SensorsCpl.dll sethc.exe.dll setupapi.dll shell32.dll shellbrd.dll SmartScreenSettings.exe.dll SndVolSSO.dll stobject.dll SyncCenter.dll taskmgr.exe.dll themeui.dll UserAccountControlSettings.exe.dll winver.exe.dll WorkFolders.exe.dll WorkFoldersControl.dll WorkFoldersRes.dll wuapi.dll zipfldr.dll").Split(' '),StringComparer.OrdinalIgnoreCase);
     public string Source { get; set; } = "";
     public List<PrivateIconFile> Files { get; set; } = [];
-    public static Dictionary<string,string> Settings(string directory)
+    public static Dictionary<string,string> Settings(string directory,bool allResourceRedirect=false)
     {
         directory=Path.GetFullPath(directory);
         var pack=JsonFile.Read<PrivateIconPack>(SafePath.Under(directory,"manifest.json"));
         if(pack.Files.Count<1 || pack.Files.Count>SupportedLibraries.Count || pack.Files.Select(f=>f.FileName).Distinct(StringComparer.OrdinalIgnoreCase).Count()!=pack.Files.Count)
             throw new InvalidDataException("Invalid private icon pack file list");
-        var settings=new Dictionary<string,string>{{"iconTheme",""},{"allResourceRedirect","0"},{"themePaths[0]",""}};
+        var settings=new Dictionary<string,string>{{"iconTheme",""},{"allResourceRedirect",allResourceRedirect?"1":"0"},{"themePaths[0]",""}};
         int mapping=0;long total=0;
         void Redirect(string original,string path)
         {
@@ -36,6 +36,8 @@ public sealed class PrivateIconPack
             string target=file.FileName.EndsWith(".exe.dll",StringComparison.OrdinalIgnoreCase)||file.FileName.EndsWith(".cpl.dll",StringComparison.OrdinalIgnoreCase)?file.FileName[..^4]:file.FileName;
             Redirect(@"%SystemRoot%\System32\"+target,path);
             Redirect(@"%SystemRoot%\SysWOW64\"+target,path);
+            if(!target.EndsWith(".exe",StringComparison.OrdinalIgnoreCase) && !target.EndsWith(".cpl",StringComparison.OrdinalIgnoreCase))
+                Redirect(@"%SystemRoot%\SystemResources\"+target+".mun",path);
             if(target.Equals("explorer.exe",StringComparison.OrdinalIgnoreCase)||target.Equals("regedit.exe",StringComparison.OrdinalIgnoreCase))Redirect(@"%SystemRoot%\"+target,path);
             if(target.Equals("basebrd.dll",StringComparison.OrdinalIgnoreCase))Redirect(@"%SystemRoot%\Branding\Basebrd\basebrd.dll",path);
         }

@@ -90,7 +90,12 @@ public sealed class Classic95Setup
             Verify("Open-Shell", RequireOpenShell);
             if (theme.Xp)
             {
-                Verify(UiText.Get("Classic95Setup.LunaBluePack"), () => XpThemePack.ReadDefault(content));
+                Verify(UiText.Get("Classic95Setup.LunaBluePack"), () =>
+                {
+                    _ = XpThemePack.ReadDefault(content);
+                    if (!HasRecoveryWork && XpThemePack.NeedsOfficialPackUpdate(content))
+                        throw new InvalidOperationException(UiText.Get("Classic95Setup.XpPackUpdateAvailable"));
+                });
                 Verify("SecureUxTheme", () => XpRuntime.Check(content));
             }
         }
@@ -123,6 +128,8 @@ public sealed class Classic95Setup
         var xp = theme.Xp ? XpThemePack.ReadDefault(content) : null;
         if (theme.Xp)
         {
+            if (!HasRecoveryWork && XpThemePack.NeedsOfficialPackUpdate(content))
+                throw new InvalidOperationException(UiText.Get("Classic95Setup.XpPackUpdateAvailable"));
             XpRuntime.Check(content);
             ClassicSession.RequireThemedXpSession();
         }

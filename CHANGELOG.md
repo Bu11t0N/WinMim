@@ -2,6 +2,13 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.2.6 Preview
+
+- Replaced tray icons with **100% genuine 3D Windows XP SP3 icons** extracted directly from Windows XP SP3 (`WinXP_Ru.esd`: `stobject.dll`, `netshell.dll`, `xpsp2res.dll`, `mmsys.cpl`) into `WinMim-XP-Pack-0.2.6.zip`: `pnidui.dll` (43 network / Wi-Fi / signal / globe states), `SndVolSSO.dll` (13 metallic XP speaker, muted, and mic icons), and `stobject.dll` (29 battery, Safely Remove Hardware green arrow, and indicator icons).
+- Fixed Windows 10 white tray icon fallback in `icon-resource-redirect`: `ProfilePlanner` now enables `allResourceRedirect=1` for `windowsxp`, and `PrivateIconPack` also maps `%SystemRoot%\SystemResources\<target>.mun` alongside `System32`/`SysWOW64` so `LoadIconWithScaleDown` and `.mun` resource lookups resolve XP icons cleanly.
+- Fixed Windows XP Control Panel (`XpControlPanelForm`) falling back to Windows 10 icons: it now resolves `XpThemePack.TryReadDefault(...)?.IconPackDirectory` first so Category View and Classic View display genuine Windows XP icons immediately.
+- Added automatic XP pack upgrade detection (`XpThemePack.NeedsOfficialPackUpdate`): when `pack-source.json` ships a new pack hash, `ThemePreparation` automatically downloads and imports `WinMim-XP-Pack-0.2.6.zip` cleanly.
+
 ## 0.2.5 Preview
 
 - Added authentic **Windows XP Control Panel** (`XpControlPanelForm`, launched via `--control-panel`):

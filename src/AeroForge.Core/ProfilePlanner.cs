@@ -25,7 +25,7 @@ public sealed class ProfilePlanner(ContentStore store, Catalog catalog)
         }
         if(privateIconPack!=null)
         {
-            iconSettings=PrivateIconPack.Settings(privateIconPack);
+            iconSettings=PrivateIconPack.Settings(privateIconPack,allResourceRedirect:profile.Id=="windowsxp");
             ids.Add("icon-resource-redirect");
             profile=new Profile{Id=profile.Id,Name=profile.Name,Description=profile.Description,Accent=profile.Accent,
                 Modules=profile.Modules,Settings=profile.Settings.ToDictionary(p=>p.Key,p=>new Dictionary<string,string>(p.Value))};

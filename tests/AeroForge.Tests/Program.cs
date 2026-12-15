@@ -1253,6 +1253,83 @@ Test("XP Control Panel policy enables shell routing only in windowsxp and preser
     string classicProfileCs = File.ReadAllText(Path.Combine(dir!, "src", "AeroForge.Core", "Classic95Profile.cs"));
     Assert(classicProfileCs.Contains("--control-panel") && classicProfileCs.Contains("!line.StartsWith(\"ControlPanelItem.Command=\")"));
 });
+Test("XP profile enables allResourceRedirect with .mun mappings and upgrades outdated XP packs", () =>
+{
+    string dir = AppContext.BaseDirectory;
+    while (dir != null && !File.Exists(Path.Combine(dir, "content", "catalog.json")))
+        dir = Path.GetDirectoryName(dir)!;
+    Assert(dir != null);
+    var store = new ContentStore(Path.Combine(dir!, "content"));
+    var catalog = store.Load();
+
+    byte[] resPe = new byte[128];
+    resPe[0] = (byte)'M'; resPe[1] = (byte)'Z'; resPe[60] = 64;
+    resPe[64] = (byte)'P'; resPe[65] = (byte)'E';
+    string iconDir = Path.Combine(NewState(), "Resources");
+    Directory.CreateDirectory(iconDir);
+    var packFiles = new List<PrivateIconFile>();
+    foreach (string dll in new[] { "pnidui.dll", "SndVolSSO.dll", "stobject.dll", "imageres.dll" })
+    {
+        File.WriteAllBytes(Path.Combine(iconDir, dll), resPe);
+        packFiles.Add(new PrivateIconFile { FileName = dll, Sha256 = Hashing.Bytes(resPe) });
+    }
+    JsonFile.Write(Path.Combine(iconDir, "manifest.json"), new PrivateIconPack { Source = "test", Files = packFiles });
+
+    var xpPlan = new ProfilePlanner(store, catalog).Build("windowsxp", privateIconPack: iconDir);
+    var redirectIniBytes = xpPlan.Changes.Single(c => c.Kind == ChangeKind.File && c.Target.EndsWith("icon-resource-redirect.ini", StringComparison.OrdinalIgnoreCase)).Content!;
+    string redirectIni = Encoding.Unicode.GetString(redirectIniBytes);
+    Assert(redirectIni.Contains("allResourceRedirect=1"), "XP must enable allResourceRedirect=1 for LoadIconWithScaleDown tray icons");
+    Assert(redirectIni.Contains(@"SystemResources\pnidui.dll.mun"), "Must map pnidui.dll.mun");
+    Assert(redirectIni.Contains(@"SystemResources\SndVolSSO.dll.mun"), "Must map SndVolSSO.dll.mun");
+    Assert(redirectIni.Contains(@"SystemResources\stobject.dll.mun"), "Must map stobject.dll.mun");
+
+    // Verify official pack update detection re-downloads when pack-source hash changes.
+    string packV1Dir = NewState();
+    Directory.CreateDirectory(Path.Combine(packV1Dir, "Luna"));
+    File.WriteAllBytes(Path.Combine(packV1Dir, "Luna", "luna.msstyles"), resPe);
+    string msHash = Hashing.Bytes(resPe);
+    var v1Manifest = new XpPackManifest { SchemaVersion = 1, Build = 0, Source = "v1", License = "test", Style = "Luna/luna.msstyles", Files = [new("Luna/luna.msstyles", msHash)] };
+    byte[] BuildPackZip(XpPackManifest manifest)
+    {
+        string zpath = Path.Combine(NewState(), "pack.zip");
+        Directory.CreateDirectory(Path.GetDirectoryName(zpath)!);
+        using (var za = System.IO.Compression.ZipFile.Open(zpath, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            var e1 = za.CreateEntry("Luna/luna.msstyles"); using (var s = e1.Open()) s.Write(resPe);
+            var e2 = za.CreateEntry("manifest.json"); using (var s = e2.Open()) s.Write(Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(manifest, JsonFile.Options)));
+        }
+        return File.ReadAllBytes(zpath);
+    }
+    byte[] zip1 = BuildPackZip(v1Manifest);
+    var v2Manifest = new XpPackManifest { SchemaVersion = 1, Build = 0, Source = "v2", License = "test", Style = "Luna/luna.msstyles", Files = [new("Luna/luna.msstyles", msHash)] };
+    byte[] zip2 = BuildPackZip(v2Manifest);
+
+    string contentTmp = NewState(), xpTmp = Path.Combine(contentTmp, "xp");
+    Directory.CreateDirectory(xpTmp);
+    JsonFile.Write(Path.Combine(xpTmp, "pack-source.json"), new Dependency
+    {
+        Id = "winmim-xp-pack", Version = "0.2.5", Name = "XP Pack",
+        DownloadUrl = "https://github.com/Bu11t0N/WinMim/releases/download/v0.2.5/WinMim-XP-Pack-0.2.5.zip",
+        Sha256 = Hashing.Bytes(zip1), FileName = "WinMim-XP-Pack-0.2.5.zip"
+    });
+    string cacheTmp = NewState(), destTmp = NewState(), selTmp = Path.Combine(NewState(), "sel.json");
+    var tr1 = new SyntheticRelease(zip1);
+    Assert(ThemePreparation.PrepareXpPackAsync(contentTmp, cacheTmp, transport: tr1, destinationRoot: destTmp, selectionPath: selTmp).GetAwaiter().GetResult());
+    Assert(!XpThemePack.NeedsOfficialPackUpdate(contentTmp, selTmp, destTmp));
+    Assert(!ThemePreparation.PrepareXpPackAsync(contentTmp, cacheTmp, transport: tr1, destinationRoot: destTmp, selectionPath: selTmp).GetAwaiter().GetResult());
+
+    // Simulate shipping v0.2.6 pack-source.json with new hash -> must trigger upgrade!
+    JsonFile.Write(Path.Combine(xpTmp, "pack-source.json"), new Dependency
+    {
+        Id = "winmim-xp-pack", Version = "0.2.6", Name = "XP Pack",
+        DownloadUrl = "https://github.com/Bu11t0N/WinMim/releases/download/v0.2.6/WinMim-XP-Pack-0.2.6.zip",
+        Sha256 = Hashing.Bytes(zip2), FileName = "WinMim-XP-Pack-0.2.6.zip"
+    });
+    Assert(XpThemePack.NeedsOfficialPackUpdate(contentTmp, selTmp, destTmp), "Updated pack-source hash must require XP pack refresh");
+    var tr2 = new SyntheticRelease(zip2);
+    Assert(ThemePreparation.PrepareXpPackAsync(contentTmp, cacheTmp, transport: tr2, destinationRoot: destTmp, selectionPath: selTmp).GetAwaiter().GetResult());
+    Assert(tr2.Requests == 1 && !XpThemePack.NeedsOfficialPackUpdate(contentTmp, selTmp, destTmp));
+});
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;
 

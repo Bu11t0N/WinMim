@@ -174,13 +174,14 @@ public partial class App : Application
                 System.Windows.Forms.Application.Run(cp);
                 Shutdown(); return;
             }
-            if (e.Args.Length == 3 && e.Args[0] == "--render-xp-dialog")
+            if (e.Args.Length >= 3 && e.Args[0] == "--render-xp-dialog")
             {
                 ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                string? iconOverride = e.Args.Length >= 4 ? e.Args[3] : null;
                 if (e.Args[1] == "display") XpDisplayPropertiesForm.RenderPreview(4, e.Args[2]);
                 else if (e.Args[1] == "themes") XpDisplayPropertiesForm.RenderPreview(0, e.Args[2]);
-                else if (e.Args[1] == "control-panel") XpControlPanelForm.RenderPreview(false, e.Args[2]);
-                else if (e.Args[1] == "control-panel-classic") XpControlPanelForm.RenderPreview(true, e.Args[2]);
+                else if (e.Args[1] == "control-panel") XpControlPanelForm.RenderPreview(false, e.Args[2], iconOverride);
+                else if (e.Args[1] == "control-panel-classic") XpControlPanelForm.RenderPreview(true, e.Args[2], iconOverride);
                 else XpPowerDialog.RenderPreview(e.Args[1] == "logoff" ? XpPowerDialogMode.LogOff : XpPowerDialogMode.Shutdown, e.Args[2]);
                 Shutdown(); return;
             }

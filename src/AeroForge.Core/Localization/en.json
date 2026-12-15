@@ -14,6 +14,7 @@
   "Classic95Setup.DesktopSettings": "Desktop settings",
   "Classic95Setup.EnablingNativeClassicRendering": "Enabling native Classic rendering",
   "Classic95Setup.LunaBluePack": "Windows XP resource pack",
+  "Classic95Setup.XpPackUpdateAvailable": "A newer Windows XP icon pack is available. Click Prepare theme to update XP tray and Control Panel icons.",
   "Classic95Setup.Modules": "Modules",
   "Classic95Setup.PreparingClassicExplorerAndTheTaskbar": "Preparing Classic Explorer and the taskbar",
   "Classic95Setup.Ready": "Ready",

@@ -2,6 +2,13 @@
 
 [English](CHANGELOG.md)
 
+## 0.2.6 Preview
+
+- Иконки системного трея заменены на **оригинальные 3D-иконки прямо из образа Windows XP SP3** (`stobject.dll`, `netshell.dll`, `xpsp2res.dll`, `mmsys.cpl`): `pnidui.dll` (43 состояния сети / Wi-Fi / уровня сигнала / глобуса), `SndVolSSO.dll` (13 металлических XP-динамиков звука/без звука и микрофонов) и `stobject.dll` (29 значков: батарея, «Безопасное извлечение устройства» с зелёной стрелкой и индикаторы).
+- Исправлено отображение белых плоских иконок Windows 10 в трее: для профиля `windowsxp` в `icon-resource-redirect` теперь включается `allResourceRedirect=1`, а `PrivateIconPack` дополнительно перенаправляет файлы `%SystemRoot%\SystemResources\*.mun`, благодаря чему перехватывается загрузка через `LoadIconWithScaleDown`.
+- Исправлен выбор иконок в **Панели управления Windows XP** (`XpControlPanelForm`): теперь окно в первую очередь берёт `shell32.dll` и `imageres.dll` из активного проверенного пакета `XpThemePack` (`%ProgramData%\WinMim\Packs\WindowsXP\...`), а не из `System32` Windows 10.
+- Добавлено автообновление устаревшего пакета ресурсов XP (`XpThemePack.NeedsOfficialPackUpdate`): если вышел новый `WinMim-XP-Pack`, **Подготовить тему** автоматически скачает свежий пакет `0.2.6`.
+
 ## 0.2.5 Preview
 
 - Добавлена аутентичная **Панель управления Windows XP** (`XpControlPanelForm`, флаг запуска `--control-panel`):

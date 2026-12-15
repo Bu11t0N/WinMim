@@ -61,7 +61,10 @@ public sealed class ThemePreparation(string content)
         IProgress<string>? progress = null, CancellationToken token = default,
         HttpMessageHandler? transport = null, string? destinationRoot = null, string? selectionPath = null)
     {
-        if (destinationRoot is null && XpThemePack.TryReadDefault(contentRoot) is not null)
+        bool upToDate = destinationRoot is null
+            ? XpThemePack.TryReadDefault(contentRoot) is not null && !XpThemePack.NeedsOfficialPackUpdate(contentRoot)
+            : selectionPath is not null && File.Exists(selectionPath) && !XpThemePack.NeedsOfficialPackUpdate(contentRoot, selectionPath, destinationRoot);
+        if (upToDate)
         {
             progress?.Report(UiText.Get("ThemePreparation.XpPackAlreadyReady"));
             return false;
@@ -88,6 +91,7 @@ public sealed class ThemePreparation(string content)
         token.ThrowIfCancellationRequested();
         progress?.Report(UiText.Get("ThemePreparation.ImportingXpPack"));
         _ = XpThemePack.ImportZip(archive, destinationRoot: destinationRoot, selectionPath: selectionPath);
+        XpThemePack.RecordOfficialPackSourceHash(descriptor.Sha256, selectionPath);
         progress?.Report(UiText.Get("ThemePreparation.XpPackReady"));
         return true;
     }

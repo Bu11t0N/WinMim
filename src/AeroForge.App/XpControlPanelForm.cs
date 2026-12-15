@@ -61,6 +61,7 @@ internal sealed class XpControlPanelForm : Form
 
     private readonly IReadOnlyList<CategoryDef> categories;
     private readonly IReadOnlyList<AppletDef> applets;
+    private readonly string? xpResourcesDir;
 
     private static string SettingsPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -131,10 +132,11 @@ internal sealed class XpControlPanelForm : Form
         public string ClassicListMode { get; set; } = "LargeIcon";
     }
 
-    public XpControlPanelForm(bool? forceClassic = null)
+    public XpControlPanelForm(bool? forceClassic = null, string? iconDirectoryOverride = null)
     {
         russian = !UiText.Language.Equals("en", StringComparison.OrdinalIgnoreCase);
         palette = PaletteForScheme(DetectActiveSchemeIndex());
+        xpResourcesDir = ResolveXpResourcesRoot(iconDirectoryOverride);
 
         categories = BuildCategories();
         applets = BuildApplets();
@@ -270,9 +272,9 @@ internal sealed class XpControlPanelForm : Form
         base.Dispose(disposing);
     }
 
-    public static void RenderPreview(bool classicView, string outputPath)
+    public static void RenderPreview(bool classicView, string outputPath, string? iconDirectoryOverride = null)
     {
-        using var form = new XpControlPanelForm(forceClassic: classicView);
+        using var form = new XpControlPanelForm(forceClassic: classicView, iconDirectoryOverride: iconDirectoryOverride);
         form.ShowInTaskbar = false;
         form.StartPosition = FormStartPosition.Manual;
         form.Location = new Point(-20000, -20000);
@@ -1300,6 +1302,23 @@ internal sealed class XpControlPanelForm : Form
 
     private static string KeyFor(AppletDef a) => a.Id;
 
+    private static string? ResolveXpResourcesRoot(string? overrideDir)
+    {
+        if (!string.IsNullOrWhiteSpace(overrideDir) && Directory.Exists(overrideDir))
+            return Path.GetFullPath(overrideDir);
+        if (XpThemePack.TryReadDefault("")?.IconPackDirectory is string activePackRes && Directory.Exists(activePackRes))
+            return activePackRes;
+        string stagedRes = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "AeroForge", "Classic95", "XP", "Resources");
+        if (Directory.Exists(stagedRes)) return stagedRes;
+        string progDataRes = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+            "WinMim", "Packs", "WindowsXP", "Resources");
+        if (Directory.Exists(progDataRes)) return progDataRes;
+        return null;
+    }
+
     private string? ResolveIconLibraryPath(string dllName, string? cplFallbackPath = null)
     {
         if (dllName.EndsWith(".cpl", StringComparison.OrdinalIgnoreCase))
@@ -1308,16 +1327,11 @@ internal sealed class XpControlPanelForm : Form
             if (File.Exists(sysCpl)) return sysCpl;
             if (cplFallbackPath is not null && File.Exists(cplFallbackPath)) return cplFallbackPath;
         }
-        string localRes = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "AeroForge", "Classic95", "XP", "Resources", dllName);
-        if (File.Exists(localRes)) return localRes;
-
-        string progDataRes = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "WinMim", "Packs", "WindowsXP", "Resources", dllName);
-        if (File.Exists(progDataRes)) return progDataRes;
-
+        if (xpResourcesDir is not null)
+        {
+            string xpLib = Path.Combine(xpResourcesDir, dllName);
+            if (File.Exists(xpLib)) return xpLib;
+        }
         string sys = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), dllName);
         if (File.Exists(sys)) return sys;
 

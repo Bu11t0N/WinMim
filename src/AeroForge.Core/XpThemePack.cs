@@ -39,6 +39,7 @@ public sealed class XpThemePack
     private static string LegacyUserAssets => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinMim", "Packs", "WindowsXP");
     private static string Selection => Path.Combine(LegacyUserAssets, "selected-pack.json");
+    private static string SelectionSourceHash => Path.Combine(LegacyUserAssets, "selected-pack-source.json");
 
     private static readonly HashSet<string> SupportedExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -196,6 +197,50 @@ public sealed class XpThemePack
     {
         try { return ReadDefault(content); }
         catch { return null; }
+    }
+
+    internal static void RecordOfficialPackSourceHash(string sha256, string? selectionPath = null)
+    {
+        if (string.IsNullOrWhiteSpace(sha256)) return;
+        string target = selectionPath is null
+            ? SelectionSourceHash
+            : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(selectionPath))!, "selected-pack-source.json");
+        JsonFile.Write(target, sha256.Trim().ToLowerInvariant());
+    }
+
+    public static bool NeedsOfficialPackUpdate(string contentRoot, string? selectionPath = null, string? officialRoot = null)
+    {
+        try
+        {
+            string sourcePath = SafePath.Under(contentRoot, "xp/pack-source.json");
+            if (!File.Exists(sourcePath)) return false;
+            var descriptor = JsonFile.Read<Dependency>(sourcePath);
+            if (string.IsNullOrWhiteSpace(descriptor.Sha256)) return false;
+
+            string selFile = selectionPath is null ? Selection : Path.GetFullPath(selectionPath);
+            if (!File.Exists(selFile)) return false;
+            string selectedManifest = Path.GetFullPath(JsonFile.Read<string>(selFile));
+
+            // Respect external/custom local manifests outside WinMim's managed XP pack storage.
+            string managedRoot = Path.GetFullPath(officialRoot ?? UserAssets).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            string legacyRoot = Path.GetFullPath(LegacyUserAssets).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            if (!selectedManifest.StartsWith(managedRoot, StringComparison.OrdinalIgnoreCase)
+                && (officialRoot is not null || !selectedManifest.StartsWith(legacyRoot, StringComparison.OrdinalIgnoreCase)))
+            {
+                return false;
+            }
+
+            string hashFile = selectionPath is null
+                ? SelectionSourceHash
+                : Path.Combine(Path.GetDirectoryName(selFile)!, "selected-pack-source.json");
+            if (!File.Exists(hashFile)) return true;
+            string recorded = JsonFile.Read<string>(hashFile);
+            return !string.Equals(recorded, descriptor.Sha256, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>
