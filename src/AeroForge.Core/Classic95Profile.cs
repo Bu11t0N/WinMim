@@ -1,5 +1,6 @@
 ﻿using System.Globalization;
 using System.Runtime.Versioning;
+using Microsoft.Win32;
 namespace AeroForge.Core;
 
 [SupportedOSPlatform("windows")]
@@ -62,7 +63,7 @@ public static class Classic95Profile
                 && !line.StartsWith("ProgramsMenu.Icon=")
                 && !line.StartsWith("DocumentsMenu.Label=")
                 && !line.StartsWith("ShutdownItem.")).Concat(new[]{
-                "Items=COLUMN_PADDING, SEPARATOR, ProgramsMenu, COLUMN_BREAK, UserDocumentsItem, DocumentsMenu, UserPicturesItem, UserMusicItem, ComputerItem, NetworkItem, SEPARATOR, ControlPanelItem, PrintersItem, SEPARATOR, HelpItem, FindMenu, RunItem2",
+                "Items=COLUMN_PADDING, SEPARATOR, ProgramsMenu, COLUMN_BREAK, UserDocumentsItem, DocumentsMenu, UserPicturesItem, UserMusicItem, ComputerItem, SEPARATOR, ControlPanelItem, DefaultsItem, PrintersItem, SEPARATOR, HelpItem, FindMenu, RunItem2",
                 "ProgramsMenu.Label="+(russian?"Все программы":"All Programs"),
                 "ProgramsMenu.Icon=none",
                 "DocumentsMenu.Label="+(russian?"Недавние документы":"My Recent Documents"),
@@ -70,8 +71,8 @@ public static class Classic95Profile
                 "UserPicturesItem.Command=user_pictures","UserPicturesItem.Label="+(russian?"Мои рисунки":"My Pictures"),"UserPicturesItem.Settings=NOEXPAND",
                 "UserMusicItem.Command=user_music","UserMusicItem.Label="+(russian?"Моя музыка":"My Music"),"UserMusicItem.Settings=NOEXPAND",
                 "ComputerItem.Command=computer","ComputerItem.Label="+(russian?"Мой компьютер":"My Computer"),"ComputerItem.Settings=NOEXPAND",
-                "NetworkItem.Command=network_connections","NetworkItem.Label="+(russian?"Сетевое окружение":"My Network Places"),"NetworkItem.Settings=NOEXPAND",
                 "ControlPanelItem.Settings=NOEXPAND",
+                "DefaultsItem.Command=defaults","DefaultsItem.Label="+(russian?"Выбор программ по умолчанию":"Set Program Access and Defaults"),"DefaultsItem.Settings=NOEXPAND",
                 "PrintersItem.Settings=NOEXPAND",
                 "FindMenu.Settings=NOEXPAND",
                 "RunItem2.Command=run","RunItem2.Label="+(russian?"Выполнить…":"Run..."),"RunItem2.Icon=shell32.dll,328"}).ToArray();
@@ -98,15 +99,21 @@ public static class Classic95Profile
             path = "";
             return false;
         }
+        string ToolbarIcon(string role, string fallback) => originals && HasIcon(role, out string iconPath) ? iconPath : fallback;
         if(originals)
         {
-            var menuIcons=new Dictionary<string,string>{{"ProgramsMenu","programs"},{"DocumentsMenu","documents"},{"SettingsMenu","settings"},{"FindMenu","search"},{"HelpItem","help"},{"RunItem","run"},{"RunItem2","run"},{"LogOffItem","logoff"},{"ShutdownItem","shutdown"}};
+            string recentRole = HasIcon("recent-documents", out _) ? "recent-documents" : "documents";
+            var menuIcons=new Dictionary<string,string>{{"ProgramsMenu","programs"},{"DocumentsMenu",recentRole},{"SettingsMenu","settings"},{"FindMenu","search"},{"HelpItem","help"},{"RunItem","run"},{"RunItem2","run"},{"LogOffItem","logoff"},{"ShutdownItem","shutdown"}};
             menu=menu.Select(line=>{if(line.EndsWith(".Icon=none",StringComparison.OrdinalIgnoreCase))return line;int at=line.IndexOf(".Icon=",StringComparison.Ordinal);if(at<=0||!menuIcons.TryGetValue(line[..at],out string? role))return line;if(HasIcon(role,out string iconPath))return line[..(at+6)]+iconPath;if(role=="logoff"&&HasIcon("shutdown",out string fallback))return line[..(at+6)]+fallback;return line;}).ToArray();
             var extraMenuIcons = new List<string>();
             if (HasIcon("printers", out string printersIcon)) extraMenuIcons.Add("PrintersItem.Icon=" + printersIcon);
             if (HasIcon("settings", out string settingsIcon)) extraMenuIcons.Add("ControlPanelItem.Icon=" + settingsIcon);
             if (HasIcon("computer", out string computerIcon)) extraMenuIcons.Add("ComputerItem.Icon=" + computerIcon);
             if (HasIcon("documents", out string documentsIcon)) extraMenuIcons.Add("UserDocumentsItem.Icon=" + documentsIcon);
+            if (HasIcon("pictures", out string picturesIcon)) extraMenuIcons.Add("UserPicturesItem.Icon=" + picturesIcon);
+            if (HasIcon("music", out string musicIcon)) extraMenuIcons.Add("UserMusicItem.Icon=" + musicIcon);
+            if (HasIcon("defaults", out string defaultsIcon)) extraMenuIcons.Add("DefaultsItem.Icon=" + defaultsIcon);
+            else if (HasIcon("settings", out string defaultsFallback)) extraMenuIcons.Add("DefaultsItem.Icon=" + defaultsFallback);
             if (HasIcon("network", out string networkIcon)) extraMenuIcons.Add("NetworkItem.Icon=" + networkIcon);
             if (extraMenuIcons.Count > 0) menu = menu.Concat(extraMenuIcons).ToArray();
             if (HasIcon("start", out string startIcon))
@@ -121,10 +128,13 @@ public static class Classic95Profile
         if(theme.Xp){
             Set(DesktopRegistryPolicy.Advanced,"LaunchTo","1","DWord");
             Set(DesktopRegistryPolicy.Advanced,"AlwaysShowMenus","1","DWord");
-            // classic-explorer-statusbar provides the XP status bar; keep Win10's modern bar off to prevent duplicates.
+            // Keep the modern status bar hidden by default in XP (toggleable via View -> Status Bar).
             Set(DesktopRegistryPolicy.Advanced,"ShowStatusBar","0","DWord");
             Set(DesktopRegistryPolicy.Advanced,"AutoCheckSelect","0","DWord");
             Set(DesktopRegistryPolicy.Advanced,"NavPaneExpandToCurrentFolder","0","DWord");
+            // Hide the modern Navigation Pane (ProperTree) by default so only the 210px XP task pane is shown; Folders button toggles it.
+            Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Modules\GlobalSettings\Sizer","PageSpaceControlSizer",
+                Convert.ToBase64String([0xB7, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xDF, 0x02, 0x00, 0x00]),"Binary");
             // Native Windows XP Alt+Tab dialog (built into Windows 10 Explorer).
             Set(DesktopRegistryPolicy.Explorer,"AltTabSettings","1","DWord");
             // Show classic XP desktop icons: My Computer, My Documents, My Network Places.
@@ -156,18 +166,25 @@ public static class Classic95Profile
             Set(classicExplorerSettings,"ShowUpButton","1","DWord");
             Set(classicExplorerSettings,"TreeStyle","XPSimple");
             Set(classicExplorerSettings,"NavigationPaneStyle","XPSimple");
+            string backIcon = ToolbarIcon("toolbar-back", "shell32.dll,16750");
+            string forwardIcon = ToolbarIcon("toolbar-forward", "shell32.dll,16751");
+            string upIcon = ToolbarIcon("toolbar-up", ",2");
+            string searchIcon = ToolbarIcon("search", "shell32.dll,323");
+            string foldersIcon = ToolbarIcon("toolbar-folders", ToolbarIcon("folder-open", "shell32.dll,4"));
+            string viewsIcon = ToolbarIcon("toolbar-views", "shell32.dll,63009");
             Set(classicExplorerSettings,"ToolbarItems",System.Text.Json.JsonSerializer.Serialize(new[]{
-                "Items=UpItem, SEPARATOR, CutItem, CopyItem, PasteItem, DeleteItem, SEPARATOR, PropertiesItem, ViewTilesItem, ViewIconsItem, ViewListItem, ViewDetailsItem",
-                "UpItem.Command=up","UpItem.Tip="+(russian?"Вверх":"Up"),
-                "CutItem.Command=cut","CutItem.Tip="+(russian?"Вырезать":"Cut"),
-                "CopyItem.Command=copy","CopyItem.Tip="+(russian?"Копировать":"Copy"),
-                "PasteItem.Command=paste","PasteItem.Tip="+(russian?"Вставить":"Paste"),
-                "DeleteItem.Command=delete","DeleteItem.Tip="+(russian?"Удалить":"Delete"),
-                "PropertiesItem.Command=properties","PropertiesItem.Tip="+(russian?"Свойства":"Properties"),
-                "ViewTilesItem.Command=viewtiles","ViewTilesItem.Tip="+(russian?"Плитка":"Tiles"),
-                "ViewIconsItem.Command=viewicons","ViewIconsItem.Tip="+(russian?"Значки":"Icons"),
-                "ViewListItem.Command=viewlist","ViewListItem.Tip="+(russian?"Список":"List"),
-                "ViewDetailsItem.Command=viewdetails","ViewDetailsItem.Tip="+(russian?"Таблица":"Details")
+                "Items=BackItem, ForwardItem, UpItem, SEPARATOR, SearchItem, NavPaneItem, SEPARATOR, ViewsItem",
+                "BackItem.Command=back","BackItem.Label="+(russian?"Назад":"Back"),"BackItem.Tip="+(russian?"Назад":"Back"),"BackItem.Icon="+backIcon,
+                "ForwardItem.Command=forward","ForwardItem.Tip="+(russian?"Вперёд":"Forward"),"ForwardItem.Icon="+forwardIcon,
+                "UpItem.Command=up","UpItem.Tip="+(russian?"Вверх":"Up"),"UpItem.Icon="+upIcon,
+                "SearchItem.Link=search-ms:","SearchItem.Label="+(russian?"Поиск":"Search"),"SearchItem.Tip="+(russian?"Поиск":"Search"),"SearchItem.Icon="+searchIcon,
+                "NavPaneItem.Command=nav_pane","NavPaneItem.Label="+(russian?"Папки":"Folders"),"NavPaneItem.Tip="+(russian?"Папки":"Folders"),"NavPaneItem.Icon="+foldersIcon,
+                "ViewsItem.Command=viewicons_medium","ViewsItem.Tip="+(russian?"Вид":"Views"),"ViewsItem.Icon="+viewsIcon,"ViewsItem.Items=ViewTilesItem, ViewIconsLargeItem, ViewIconsMediumItem, ViewListItem, ViewDetailsItem",
+                "ViewTilesItem.Command=viewtiles","ViewTilesItem.Label="+(russian?"Плитка":"Tiles"),"ViewTilesItem.Icon=none",
+                "ViewIconsLargeItem.Command=viewicons_large","ViewIconsLargeItem.Label="+(russian?"Крупные значки":"Large Icons"),"ViewIconsLargeItem.Icon=none",
+                "ViewIconsMediumItem.Command=viewicons_medium","ViewIconsMediumItem.Label="+(russian?"Значки":"Icons"),"ViewIconsMediumItem.Icon=none",
+                "ViewListItem.Command=viewlist","ViewListItem.Label="+(russian?"Список":"List"),"ViewListItem.Icon=none",
+                "ViewDetailsItem.Command=viewdetails","ViewDetailsItem.Label="+(russian?"Таблица":"Details"),"ViewDetailsItem.Icon=none"
             }),"MultiString");
 
             plan.Changes.Single(c=>c.Target==DesktopRegistryPolicy.Shell&&c.ValueName=="MenuStyle").Value="Classic2";
@@ -223,8 +240,58 @@ public static class Classic95Profile
                     if(theme.Xp)plan.Changes.Add(new(){Kind=ChangeKind.File,Target="Pinned/"+label+".lnk",Content=shortcut,Description="Закреплённая рабочая команда XP: "+label});
                 }
             }
+            if (theme.Xp)
+            {
+                if (TryFindDefaultApp("https") is string browserExe)
+                {
+                    string netLabel = russian ? "Интернет" : "Internet";
+                    byte[] link = DesktopShortcuts.Create(browserExe, arguments: "", iconLocation: browserExe + ",0");
+                    plan.Changes.Add(new(){Kind=ChangeKind.File,Target="Pinned/"+netLabel+".lnk",Content=link,Description="Закреплённый браузер XP: "+netLabel});
+                }
+                if (TryFindDefaultApp("mailto") is string mailExe)
+                {
+                    string mailLabel = russian ? "Электронная почта" : "E-mail";
+                    byte[] link = DesktopShortcuts.Create(mailExe, arguments: "", iconLocation: mailExe + ",0");
+                    plan.Changes.Add(new(){Kind=ChangeKind.File,Target="Pinned/"+mailLabel+".lnk",Content=link,Description="Закреплённая почта XP: "+mailLabel});
+                }
+            }
         }
         return plan;
+    }
+
+    private static string? TryFindDefaultApp(string scheme)
+    {
+        try
+        {
+            using var choice = Registry.CurrentUser.OpenSubKey($@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{scheme}\UserChoice");
+            string? progId = choice?.GetValue("ProgId") as string;
+            if (string.IsNullOrWhiteSpace(progId)) return null;
+            using var cmdKey = Registry.ClassesRoot.OpenSubKey($@"{progId}\shell\open\command");
+            string? raw = cmdKey?.GetValue(null) as string;
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            raw = raw.Trim();
+            string exe;
+            if (raw.StartsWith('"'))
+            {
+                int end = raw.IndexOf('"', 1);
+                if (end <= 1) return null;
+                exe = raw[1..end];
+            }
+            else
+            {
+                int space = raw.IndexOf(' ');
+                exe = space > 0 ? raw[..space] : raw;
+            }
+            exe = Environment.ExpandEnvironmentVariables(exe.Trim());
+            if (!Path.IsPathRooted(exe) || !File.Exists(exe)) return null;
+            string name = Path.GetFileName(exe);
+            if (name.Equals("LaunchWinApp.exe", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("TWinUI.exe", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("openwith.exe", StringComparison.OrdinalIgnoreCase))
+                return null;
+            return exe;
+        }
+        catch { return null; }
     }
     private sealed class AssetManifest{public Asset[] Files{get;set;}=[];public Dictionary<string,string> Icons{get;set;}=[];}
     private sealed class Asset{public string Name{get;set;}="";public string Sha256{get;set;}="";}

@@ -402,7 +402,7 @@ Test("XP shell plan keeps visual styles and usable navigation without classic fr
     var aerexplorer=catalog.Modules.Single(m=>m.Id=="aerexplorer");
     var xpSettings=catalog.Profiles.Single(p=>p.Id=="windowsxp");
     Assert(ProfilePlanner.Ini(aerexplorer,true,xpSettings).Contains("\r\nnoup=0\r\n"),"XP preserves Explorer's Up command");
-    Assert(xp.Modules.Contains("classic-explorer-statusbar")&&xp.Modules.Contains("classic-explorer-treeview")&&xp.Modules.Contains("settings-to-control-panel")&&xp.Modules.Contains("win32-tray-clock-experience"));
+    Assert(!xp.Modules.Contains("classic-explorer-statusbar")&&xp.Modules.Contains("classic-explorer-treeview")&&xp.Modules.Contains("settings-to-control-panel")&&xp.Modules.Contains("win32-tray-clock-experience"));
     var msgbox=catalog.Modules.Single(m=>m.Id=="msg-box-font-fix");
     Assert(ProfilePlanner.Ini(msgbox,true,xpSettings).Contains("\r\nstyle=xp\r\n"),"XP uses Windows XP message box style");
     var frame=catalog.Modules.Single(m=>m.Id=="winmim-classic-frames");
@@ -1368,6 +1368,36 @@ Test("XP Start Menu uses native footer overlay, compact right column, and preser
     string cpp = File.ReadAllText(Path.Combine(dir!, "src", "WinMim.Native", "winmim-shell-behavior.wh.cpp"));
     Assert(cpp.Contains("OpenShell.CMenuContainer") && cpp.Contains("--xp-logoff") && cpp.Contains("--xp-shutdown"),
         "winmim-shell-behavior must subclass OpenShell.CMenuContainer and launch --xp-logoff / --xp-shutdown");
+    Assert(cpp.Contains("MulDiv(42,out.dpi,96)") && cpp.Contains("MulDiv(24,out.dpi,96)"),
+        "winmim-shell-behavior 0.8.0 must render 42px footer with 24px icons per TZ 1.7");
+});
+Test("XP 0.2.9 visual parity sets PageSpaceControlSizer, XP toolbar icons, DefaultsItem, and disables forced status bar", () =>
+{
+    string dir = AppContext.BaseDirectory;
+    while (dir != null && !File.Exists(Path.Combine(dir, "content", "catalog.json")))
+        dir = Path.GetDirectoryName(dir)!;
+    Assert(dir != null);
+    string content = Path.Combine(dir!, "content");
+    var store = new ContentStore(content);
+    var catalog = store.Load();
+    var xpCatalogProfile = catalog.Profiles.Single(p => p.Id == "windowsxp");
+    Assert(!xpCatalogProfile.Modules.Contains("classic-explorer-statusbar"),
+        "windowsxp profile must omit forced classic-explorer-statusbar so View -> Status Bar stays user-controlled");
+
+    var fixture = XpFixture();
+    var xp = Classic95Profile.Build(content, NewState(), ClassicAppearance.Read(), target: "windows-xp", xpPack: fixture.Pack);
+
+    var sizer = xp.Changes.Single(c => c.Kind == ChangeKind.Registry && c.ValueName == "PageSpaceControlSizer");
+    Assert(sizer.ValueKind == "Binary" && DesktopRegistryPolicy.Allows(sizer), "PageSpaceControlSizer must be Binary and allowed in policy");
+
+    var toolbar = xp.Changes.Single(c => c.Kind == ChangeKind.Registry && c.ValueName == "ToolbarItems");
+    string[] tbLines = System.Text.Json.JsonSerializer.Deserialize<string[]>(toolbar.Value!)!;
+    foreach (string btn in new[] { "BackItem", "ForwardItem", "UpItem", "SearchItem", "NavPaneItem", "ViewsItem" })
+        Assert(tbLines.Any(l => l.StartsWith(btn + ".Icon=", StringComparison.Ordinal)), $"Missing explicit .Icon= on toolbar button {btn}");
+
+    var menuItems2 = System.Text.Json.JsonSerializer.Deserialize<string[]>(
+        xp.Changes.Single(c => c.Kind == ChangeKind.Registry && c.ValueName == "MenuItems2").Value!)!;
+    Assert(menuItems2.Contains("DefaultsItem.Command=defaults"), "XP right column must include Set Program Access and Defaults");
 });
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;

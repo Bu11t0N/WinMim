@@ -2,6 +2,20 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.2.9 Preview
+
+- **Native Control Panel Classic View 75×75 Grid & Category Centering (`WinMim-XP-Pack-0.2.9.zip`):**
+  - Converted Classic View (`AllItemsPanel` → `AllItemsContentPanel` → `AllItemsColumn` → `CategoryOrAppletSection` in `UIFILE 24`) into a wrapping **75×75 rp vertical tile grid** (centered 32×32 icon on top, up to 2 centered lines below, black text on `#FFFFFF` background, ~7 columns at 800×600) instead of wide horizontal rows; also converted category `AppletContentPanel` to wrapping layout.
+  - Updated Category View (`HomePagePanel`): tightened category `NavigateButton` vertical padding (`7rp`, `62px` row step), set 24px left offset & `540rp` 2-column grid for 800×600 fit, and wrapped `xp_cat_label` in `FlowLayout(0,2,0,2)` so 1-line and 2-line titles center vertically against the `48×48` XP SP3 icons.
+- **Explorer, Recycle Bin, & Status Bar (`Classic95Profile.cs`, `DesktopProfile.cs`, `own_modules.py`, `UIFILE 3/6/19/20`):**
+  - Removed forced `classic-explorer-statusbar` from the `windowsxp` module list so the bottom status bar stays hidden by default and user-toggleable via **View → Status Bar**.
+  - Added allowlisted & reversible `PageSpaceControlSizer` default-hidden setting (`Classic95Profile.cs` + `DesktopRegistryPolicy`) so Recycle Bin and folders open with only the single `210px` XP task pane (eliminating the simultaneous left tree pane), toggled natively by clicking **Folders**.
+  - Updated Explorer & Recycle Bin `Other Places` (`UIFILE 3`, `6`, `19`, `20`) to exact XP order (**Desktop**, **My Documents**, **My Computer**, **My Network Places** — removing `Shared Documents`) and added ellipsis padding on `File and Folder Tasks`.
+  - Replaced broken icon-less Open-Shell `ToolbarItems` with XP's **Standard Buttons** (`Back`, `Forward`, `Up`, `Search`, `Folders`, `Views ▼`) backed by genuine 24×24 + 16×16 RGBA icons extracted from XP SP3 `shell32.dll` (`BITMAP #214`/`#216`).
+- **Windows XP Start Menu Visual & Item Parity (`WinMim XP.skin`, `winmim-shell-behavior` `0.8.0`, `Classic95Profile.cs`):**
+  - Expanded `BITMAP #2`/`#6`/`#9` to `336×109` (`Main_bitmap_slices_Y=66,1,42`, `Main_padding=4,67,2,43`) and upgraded `winmim-shell-behavior` (`0.8.0`) to render `42px` footer with `24×24` **Log Off** & **Turn Off Computer** buttons; tightened right/left item paddings (`30px`/`40px` step) and reduced avatar-to-name gap (`User_name_position=68,15,-12,55`).
+  - Updated `MenuItems2` to exact XP right-column order including **Set Program Access and Defaults** (`Выбор программ по умолчанию`), embedded genuine XP SP3 icons (`recent-documents.ico`, `pictures.ico`, `music.ico`, `defaults.ico`), and auto-pinned real default browser (`Internet`/`Интернет`) & mail client (`E-mail`/`Электронная почта`) when installed.
+
 ## 0.2.8 Preview
 
 - **Native Control Panel Category & Classic View parity fixes (`WinMim-XP-Pack-0.2.8.zip`):**

@@ -35,6 +35,7 @@ public static class DesktopRegistryPolicy
         [Advanced + @"\People"] = Names("PeopleBand"),
         [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"] = Names("EnableTransparency AppsUseLightTheme SystemUsesLightTheme"),
         [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel"] = Names("AllItemsIconView StartupPage"),
+        [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Modules\GlobalSettings\Sizer"] = Names("PageSpaceControlSizer"),
         [@"HKCU\Software\Microsoft\Windows\Shell\Bags\1\Desktop"] = Names("IconSize"),
         [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Run"] = Names("AeroForge"),
         [Dwm] = Names("GlassType CaptionButtons RoundRectRadius TextGlowMode BlurDeviation ColorizationColorBalanceOverride ColorizationAfterglowBalanceOverride ColorizationBlurBalanceOverride ColorizationOpaqueBlend ColorPrevalence EnableWindowColorization DisableModernBorders DisableGlassOnBattery ColorizationColorCaption")

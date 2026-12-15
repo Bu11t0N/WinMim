@@ -5,7 +5,7 @@ def register(catalog):
     source=ROOT/'src/WinMim.Native/winmim-shell-behavior.wh.cpp'
     module={'id':'winmim-shell-behavior','name':'WinMim: классические переходы оболочки',
       'description':'Свойства панели задач и классические переходы из Параметров в штатную Панель управления.',
-      'category':'Поведение','author':'WinMim contributors','version':'0.7.0','license':'GPL-3.0',
+      'category':'Поведение','author':'WinMim contributors','version':'0.8.0','license':'GPL-3.0',
       'sourceUrl':'src/WinMim.Native/winmim-shell-behavior.wh.cpp',
       'sourcePath':'src/WinMim.Native/winmim-shell-behavior.wh.cpp','sourceSha256':sha(source),
       'includes':['explorer.exe','StartMenu.exe','control.exe','WinMim.ShellProbe.exe'],'excludes':[], 'architecture':['x86-64'],
@@ -61,7 +61,6 @@ def register(catalog):
         'fix-basic-caption-text',
         'aerexplorer',
         'classic-explorer-treeview',
-        'classic-explorer-statusbar',
         'classic-desktop-icons',
         'classic-file-picker-dialog',
         'syslistview32-enabler',

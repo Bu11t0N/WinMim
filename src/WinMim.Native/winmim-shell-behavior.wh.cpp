@@ -192,8 +192,8 @@ void RemoveFooterWindow(HWND hwnd) {
 struct XpFooterLayout {
     bool valid=false;
     UINT dpi=96;
-    int footerH=38;
-    int iconSz=22;
+    int footerH=42;
+    int iconSz=24;
     RECT footerRect{};
     RECT logoffRect{};
     RECT shutdownRect{};
@@ -214,8 +214,8 @@ XpFooterLayout ComputeXpFooterLayout(HWND hwnd) {
     if(w<260 || h<200)return out;
 
     out.dpi=WindowDpi(hwnd);
-    out.footerH=MulDiv(38,out.dpi,96);
-    out.iconSz=MulDiv(22,out.dpi,96);
+    out.footerH=MulDiv(42,out.dpi,96);
+    out.iconSz=MulDiv(24,out.dpi,96);
     out.footerRect={0,h-out.footerH,w,h};
 
     bool ru=UseRussianLabels();
@@ -235,11 +235,11 @@ XpFooterLayout ComputeXpFooterLayout(HWND hwnd) {
         ReleaseDC(hwnd,hdc);
     }
 
-    int padX=MulDiv(6,out.dpi,96);
-    int iconGap=MulDiv(5,out.dpi,96);
-    int btnGap=MulDiv(10,out.dpi,96);
+    int padX=MulDiv(3,out.dpi,96);
+    int iconGap=MulDiv(3,out.dpi,96);
+    int btnGap=MulDiv(8,out.dpi,96);
     int rightMargin=MulDiv(10,out.dpi,96);
-    int btnH=MulDiv(28,out.dpi,96);
+    int btnH=MulDiv(30,out.dpi,96);
     int btnTop=(h-out.footerH)+(out.footerH-btnH)/2;
 
     int shutdownW=padX+out.iconSz+iconGap+szShutdown.cx+padX;

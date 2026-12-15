@@ -4,11 +4,11 @@
 
 WinMim brings back the authentic look and desktop behavior of classic Windows versions — led by a full **Windows XP Luna** mode — on modern Windows 10 x64, with transactional rollback and clean one-click recovery.
 
-## Preview 0.2.8
+## Preview 0.2.9
 
-[Download Preview 0.2.8 (`Setup.exe`)](https://github.com/Bu11t0N/WinMim/releases/tag/v0.2.8) · [Changelog](CHANGELOG.md) · [XP Implementation Details](docs/XP-IMPLEMENTATION.md)
+[Download Preview 0.2.9 (`Setup.exe`)](https://github.com/Bu11t0N/WinMim/releases/tag/v0.2.9) · [Changelog](CHANGELOG.md) · [XP Implementation Details](docs/XP-IMPLEMENTATION.md)
 
-The x64 **`.exe` installer** (`WinMim-Preview-0.2.8-x64-Setup.exe`) automatically downloads and installs **.NET 10 Desktop Runtime (x64)** if it is missing, cleanly upgrades and replaces any previous WinMim version in-place, **automatically restores default Windows appearance when uninstalling WinMim**, and includes a built-in **Check for updates** updater directly inside the app (supports both prerelease and stable GitHub releases, restores default Windows appearance before updating to prevent conflicts, and sweeps old cached installers/packs from disk). Installing WinMim does not modify your desktop until you click **Apply**.
+The x64 **`.exe` installer** (`WinMim-Preview-0.2.9-x64-Setup.exe`) automatically downloads and installs **.NET 10 Desktop Runtime (x64)** if it is missing, cleanly upgrades and replaces any previous WinMim version in-place, **automatically restores default Windows appearance when uninstalling WinMim**, and includes a built-in **Check for updates** updater directly inside the app (supports both prerelease and stable GitHub releases, restores default Windows appearance before updating to prevent conflicts, and sweeps old cached installers/packs from disk). Installing WinMim does not modify your desktop until you click **Apply**.
 
 > **Safety note:** Windows XP mode works on Windows 10 x64 (19041–19045) without lab-VM locks, and every change is tracked in a WAL transaction journal. Because this is still a preview, testing in a VM or creating a restore point first is strongly recommended. Windows 11 is not yet a supported host.
 
@@ -39,15 +39,15 @@ Every change follows this strict priority order:
 
 ## Supported Profiles
 
-| Profile | Status in 0.2.8 Preview |
+| Profile | Status in 0.2.9 Preview |
 | --- | --- |
-| **Windows XP** | Full Luna mode (Blue, Olive Green, Silver) on Windows 10 x64 (19041–19045). Uses the **native Windows Control Panel** directly (`control.exe` / `shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}`, with no duplicate custom Control Panel), transformed via bilingual (`RU` + `EN`) DirectUI `UIFILE` resources (`17`, `18`, `23`, `24` + Explorer task panes `3`–`6`, `19`–`21`): **10 authentic Windows XP categories** with genuine `48×48` XP SP3 icons (`WinMim-XP-Pack-0.2.8.zip`), view-specific left task panes (only `Switch to Classic View` in Category View, only `Switch to Category View` in Classic View), and pure white background with crisp black labels in Classic View. Includes an authentic **Windows XP Start Menu** (compact right column, vibrant orange header divider across Blue/Olive/Silver, `All Programs` without Win95 folder icon, `My Recent Documents`, `NOEXPAND` right-column items, and native `Log Off` + `Turn Off Computer` buttons drawn on the `38px` glossy Luna footer bar via `winmim-shell-behavior`), authentic 3D XP SP3 tray icons (`pnidui.dll`, `SndVolSSO.dll`, `stobject.dll` via `.mun` Resource Redirect), automatic Open-Shell `ClassicExplorer` toolbar installation & activation, `winver` XP Professional banner, uniform XP Luna window frames, live RetroBar + Open-Shell synchronization, XP Shutdown/Log Off and 5-tab Display Properties dialogs, built-in updater, and verified conflict-free Restore (also runs automatically on uninstall). |
+| **Windows XP** | Full Luna mode (Blue, Olive Green, Silver) on Windows 10 x64 (19041–19045). Uses the **native Windows Control Panel** (`control.exe` / `shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}`) with XP SP3 layout parity (`WinMim-XP-Pack-0.2.9.zip`): **10 XP categories** (`48×48` SP3 icons, centered `62px` row step), view-specific left task panes, and a true **75×75 white icon grid** in Classic View (`UIFILE 24`). Explorer & Recycle Bin hide the double Navigation Pane by default (`PageSpaceControlSizer`, toggled by **Folders**), omit the forced status bar (`View -> Status Bar` remains user-controlled), display **XP Standard Buttons** icons (Back, Forward, Up, Search, Folders, Views) from XP SP3 `shell32.dll`, and use exact XP `Other Places` links (`UIFILE 3`/`6`/`19`/`20`). The **Windows XP Start Menu** renders the `42px` glossy Luna footer bar with `24px` **Log Off** & **Turn Off Computer** buttons (`winmim-shell-behavior` `0.8.0`), `30px`/`40px` right/left spacing, genuine XP SP3 icons for `My Recent Documents`, `My Pictures`, `My Music`, and `Set Program Access and Defaults`, and pins detected real default browser/mail clients alongside `winver`, XP tray icons, live theme switching, built-in updater, and verified Restore. |
 | **Windows 95 / Classic** | Experimental classic profiles with Open-Shell and RetroBar. |
 | **Windows 7** | Experimental. Requires additional external visual resources not bundled with WinMim. |
 
 ## Quick Start
 
-1. Run **`WinMim-Preview-0.2.8-x64-Setup.exe`** (it automatically installs `.NET 10 Desktop Runtime (x64)` if needed).
+1. Run **`WinMim-Preview-0.2.9-x64-Setup.exe`** (it automatically installs `.NET 10 Desktop Runtime (x64)` if needed).
 2. Open **WinMim Preview** from Start, select **Windows XP**, and click **Prepare Theme** — WinMim automatically installs Open-Shell, SecureUxTheme, and downloads the verified XP resource pack (no manual ZIP hunting).
 3. Click **Apply** and approve the UAC prompt. Explorer restarts cleanly into Windows XP Luna.
 4. Switch between **Windows XP (Blue)**, **Windows XP (Olive Green)**, and **Windows XP (Silver)** directly in classic Personalization or **Display Properties** — window frames, RetroBar taskbar, and Open-Shell Start Menu stay in sync automatically.
