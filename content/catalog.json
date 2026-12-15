@@ -1488,14 +1488,14 @@
     {
       "id": "winmim-shell-behavior",
       "name": "WinMim: классические переходы оболочки",
-      "description": "Свойства панели задач, Панель управления Windows XP и классические страницы вместо Параметров.",
+      "description": "Свойства панели задач и классические переходы из Параметров в штатную Панель управления.",
       "category": "Поведение",
       "author": "WinMim contributors",
-      "version": "0.5.0",
+      "version": "0.6.0",
       "license": "GPL-3.0",
       "sourceUrl": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
       "sourcePath": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
-      "sourceSha256": "025a0d60249285f900d1bdb8daa2cf3fc4c91f6453f694f055cc334f727393e5",
+      "sourceSha256": "bb133d79076412e178386c28c07cc0c82a97519236b05003bd2219d9b5b54493",
       "includes": [
         "explorer.exe",
         "StartMenu.exe",
@@ -1517,9 +1517,9 @@
       "status": "built",
       "binaries": [
         {
-          "path": "modules/64/aeroforge-winmim-shell-behavior_0.5.0-025a0d6024.dll",
-          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.5.0-025a0d6024.dll",
-          "sha256": "26d1b3bd4a6c7506534ab82aa23b8cdf4b8047c0b121dfcf290bb6a883580437"
+          "path": "modules/64/aeroforge-winmim-shell-behavior_0.6.0-bb133d7907.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.6.0-bb133d7907.dll",
+          "sha256": "c484fbc000c024d0228d2767ce18d5d23c6636bd0e376e0b7512be52b6a49ba3"
         }
       ],
       "compilerOptions": "-lshell32 -lole32"

@@ -2,6 +2,15 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.2.7 Preview
+
+- **Native-first architectural pivot:** codified the 4-tier native-first priority hierarchy in `AGENTS.md`, `README.md`, and `README.ru.md` (1. restore preserved Windows code, 2. modify native components via resources/hooks, 3. extend native components, 4. standalone replacements only when 1–3 are technically impossible).
+- **Native Windows Control Panel restored as primary:** removed the duplicate standalone `XpControlPanelForm`, reverted Start Menu `ControlPanelItem.Command` to `control_panel`, set `AllItemsIconView=0` & `StartupPage=0` (XP Category View default), disabled `--control-panel` hijacking in `ProfilePlanner` and `winmim-shell-behavior` (`0.6.0`) while keeping `ms-settings:` root routed cleanly to native `control.exe`, and routed legacy `--control-panel` calls to `control.exe`.
+- **10 authentic Windows XP categories & bilingual localization inside native Windows 10 Control Panel (`WinMim-XP-Pack-0.2.7.zip`):**
+  - Updated DirectUI `UIFILE` `17`, `18`, `23`, `24` (and Explorer task panes `3`, `4`, `5`, `6`, `19`, `20`, `21`) in both `Resources/shell32.dll` and `Luna/Shell/NormalColor/shellstyle.dll` (`lang=1049` Russian + `lang=1033` English) — eliminating hardcoded English (`Pick a category`, `See Also`, `View x86 Control Panel Icons`, `Other Control Panel Options`).
+  - Embedded all 10 verified XP SP3 category icons directly into `Resources/shell32.dll` (`3901`–`3910`, including `wscui.cpl #200` XP Security Center shield) and replaced the Windows 7 `imageres.dll #161` icon with XP SP3 `shell32.dll #271`.
+- **Open-Shell `ClassicExplorer` toolbar activation fix:** set `HKCU\Software\OpenShell\ClassicExplorer\ShowedToolbar=0` in `Classic95Profile.cs` so Open-Shell's `ExplorerBHO` auto-activates its classic toolbar in Explorer and Control Panel windows.
+
 ## 0.2.6 Preview
 
 - Replaced tray icons with **100% genuine 3D Windows XP SP3 icons** extracted directly from Windows XP SP3 (`WinXP_Ru.esd`: `stobject.dll`, `netshell.dll`, `xpsp2res.dll`, `mmsys.cpl`) into `WinMim-XP-Pack-0.2.6.zip`: `pnidui.dll` (43 network / Wi-Fi / signal / globe states), `SndVolSSO.dll` (13 metallic XP speaker, muted, and mic icons), and `stobject.dll` (29 battery, Safely Remove Hardware green arrow, and indicator icons).

@@ -15,7 +15,6 @@ using LoadMenuFn=HMENU(WINAPI*)(HINSTANCE,LPCWSTR);
 LoadMenuFn originalLoadMenu=nullptr;
 std::wstring controller;
 bool useOwnTaskbarDialog=true;
-bool useXpControlPanel=false;
 HANDLE themeWatcherThread=nullptr;
 HWND themeWatcherWindow=nullptr;
 constexpr UINT_PTR kThemeSyncTimerId=1;
@@ -130,27 +129,12 @@ std::wstring TrimLower(LPCWSTR s) {
     for(auto& c:r)c=std::towlower(c);
     return r;
 }
-bool EndsWith(const std::wstring& s,const std::wstring& suffix) {
-    return s.size()>=suffix.size() && s.compare(s.size()-suffix.size(),suffix.size(),suffix)==0;
-}
-bool IsControlPanelRootClsid(const std::wstring& s) {
-    return s==L"shell:::{26ee0668-a00a-44d7-9371-beb064c98683}"
-        || s==L"::{26ee0668-a00a-44d7-9371-beb064c98683}"
-        || s==L"shell:::{21ec2020-3aea-1069-a2dd-08002b30309d}"
-        || s==L"::{21ec2020-3aea-1069-a2dd-08002b30309d}"
-        || s==L"shell:::{5399e694-6ce5-4d6c-8fce-1d8870fdcba0}"
-        || s==L"::{5399e694-6ce5-4d6c-8fce-1d8870fdcba0}";
-}
 Destination Route(LPCWSTR file,LPCWSTR arguments=nullptr) {
     if(!file)return {};
     std::wstring uri=TrimLower(file);
     std::wstring argsTrimmed=TrimLower(arguments);
-    if(useXpControlPanel && !controller.empty() && GetFileAttributesW(controller.c_str())!=INVALID_FILE_ATTRIBUTES) {
-        if(argsTrimmed.empty() && (uri==L"control" || uri==L"control.exe" || EndsWith(uri,L"\\control.exe") || IsControlPanelRootClsid(uri) || uri==L"ms-settings:"))
-            return {controller.c_str(),L"--control-panel"};
-        if((uri==L"explorer" || uri==L"explorer.exe" || EndsWith(uri,L"\\explorer.exe")) && IsControlPanelRootClsid(argsTrimmed))
-            return {controller.c_str(),L"--control-panel"};
-    }
+    if(uri==L"ms-settings:" && argsTrimmed.empty())
+        return {L"control.exe",nullptr};
     auto query=uri.find(L'?');if(query!=std::wstring::npos)uri.resize(query);
     // Exact routes only. Unknown settings pages retain their Windows behavior.
     if(uri==L"ms-settings:taskbar") {
@@ -183,16 +167,6 @@ Destination Route(LPCWSTR file,LPCWSTR arguments=nullptr) {
 BOOL WINAPI ExecuteExHook(SHELLEXECUTEINFOW* info) {
     if(info && (!info->lpVerb || !_wcsicmp(info->lpVerb,L"open"))) {
         Destination route = info->lpFile ? Route(info->lpFile,info->lpParameters) : Destination{};
-        if(!route.file && useXpControlPanel && (info->fMask & (SEE_MASK_IDLIST|SEE_MASK_INVOKEIDLIST))!=0 && info->lpIDList
-           && !controller.empty() && GetFileAttributesW(controller.c_str())!=INVALID_FILE_ATTRIBUTES) {
-            PWSTR parsed=nullptr;
-            if(SUCCEEDED(SHGetNameFromIDList(reinterpret_cast<PCIDLIST_ABSOLUTE>(info->lpIDList),SIGDN_DESKTOPABSOLUTEPARSING,&parsed)) && parsed) {
-                std::wstring lowerParsed=TrimLower(parsed);
-                CoTaskMemFree(parsed);
-                if(IsControlPanelRootClsid(lowerParsed))
-                    route={controller.c_str(),L"--control-panel"};
-            }
-        }
         if(route.file) {
             auto copy=*info;
             copy.lpFile=route.file;copy.lpParameters=route.arguments;
@@ -215,7 +189,6 @@ HINSTANCE WINAPI ExecuteHook(HWND window,LPCWSTR verb,LPCWSTR file,LPCWSTR argum
 }
 BOOL Wh_ModInit() {
     useOwnTaskbarDialog=Wh_GetIntSetting(L"useOwnTaskbarDialog")!=0;
-    useXpControlPanel=Wh_GetIntSetting(L"useXpControlPanel")!=0;
     auto setting=Wh_GetStringSetting(L"controller");controller=setting;Wh_FreeStringSetting(setting);
     // A missing controller only disables the taskbar route; all other exact routes remain useful.
     auto shell=GetModuleHandleW(L"shell32.dll");

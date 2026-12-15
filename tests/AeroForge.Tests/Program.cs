@@ -1225,7 +1225,7 @@ Test("in-app updater reads prerelease GitHub releases array, skips drafts, and p
     var upToDate = AppUpdater.CheckForUpdateAsync(new SyntheticRelease(Encoding.UTF8.GetBytes(releasesJson)), new Version(0, 2, 4)).GetAwaiter().GetResult();
     Assert(!upToDate.UpdateAvailable && upToDate.LatestVersion == new Version(0, 2, 4));
 });
-Test("XP Control Panel policy enables shell routing only in windowsxp and preserves sub-applets", () =>
+Test("XP Control Panel policy uses native Control Panel cleanly and codifies native-first principles", () =>
 {
     string dir = AppContext.BaseDirectory;
     while (dir != null && !File.Exists(Path.Combine(dir, "content", "catalog.json")))
@@ -1238,20 +1238,28 @@ Test("XP Control Panel policy enables shell routing only in windowsxp and preser
     var xpPlan = planner.Build("windowsxp");
     var xpIniBytes = xpPlan.Changes.Single(c => c.Kind == ChangeKind.File && c.Target.EndsWith("winmim-shell-behavior.ini", StringComparison.OrdinalIgnoreCase)).Content!;
     string xpIni = Encoding.Unicode.GetString(xpIniBytes);
-    Assert(xpIni.Contains("useXpControlPanel=1"), "XP profile must enable useXpControlPanel=1");
+    Assert(xpIni.Contains("useXpControlPanel=0"), "XP profile must keep useXpControlPanel=0 so native Control Panel is primary");
 
     var sevenPlan = planner.Build("seven");
     var sevenIniBytes = sevenPlan.Changes.Single(c => c.Kind == ChangeKind.File && c.Target.EndsWith("winmim-shell-behavior.ini", StringComparison.OrdinalIgnoreCase)).Content!;
     string sevenIni = Encoding.Unicode.GetString(sevenIniBytes);
     Assert(sevenIni.Contains("useXpControlPanel=0"), "Seven profile must keep useXpControlPanel=0");
 
-    // Verify Classic95Profile Start Menu wires ControlPanelItem when WinMim.exe exists alongside tests or content.
     string cpp = File.ReadAllText(Path.Combine(dir!, "src", "WinMim.Native", "winmim-shell-behavior.wh.cpp"));
-    Assert(cpp.Contains("useXpControlPanel") && cpp.Contains("IsControlPanelRootClsid") && cpp.Contains("--control-panel"));
-    Assert(cpp.Contains("argsTrimmed.empty()"), "Non-empty sub-applet arguments like appwiz.cpl or mmsys.cpl must never be intercepted");
+    Assert(!cpp.Contains("--control-panel"), "winmim-shell-behavior must not hijack native Control Panel into a custom form");
+    Assert(cpp.Contains("ms-settings:") && cpp.Contains("control.exe"), "winmim-shell-behavior must route ms-settings: root to native control.exe");
 
     string classicProfileCs = File.ReadAllText(Path.Combine(dir!, "src", "AeroForge.Core", "Classic95Profile.cs"));
-    Assert(classicProfileCs.Contains("--control-panel") && classicProfileCs.Contains("!line.StartsWith(\"ControlPanelItem.Command=\")"));
+    Assert(!classicProfileCs.Contains("--control-panel"), "Classic95Profile must use native control_panel Start Menu item");
+    Assert(classicProfileCs.Contains("\"AllItemsIconView\",\"0\"") && classicProfileCs.Contains("\"StartupPage\",\"0\""), "XP Control Panel must default to Category View");
+    Assert(classicProfileCs.Contains("\"ShowedToolbar\",\"0\""), "Open-Shell ClassicExplorer must set ShowedToolbar=0 to auto-enable toolbar");
+
+    string agents = File.ReadAllText(Path.Combine(dir!, "AGENTS.md"));
+    string readmeEn = File.ReadAllText(Path.Combine(dir!, "README.md"));
+    string readmeRu = File.ReadAllText(Path.Combine(dir!, "README.ru.md"));
+    Assert(agents.Contains("Architecture & Native-First Priorities"), "AGENTS.md must codify native-first priorities");
+    Assert(readmeEn.Contains("Architecture & Native-First Principles"), "README.md must codify native-first principles");
+    Assert(readmeRu.Contains("приоритет штатных механизмов"), "README.ru.md must codify native-first principles");
 });
 Test("XP profile enables allResourceRedirect with .mun mappings and upgrades outdated XP packs", () =>
 {

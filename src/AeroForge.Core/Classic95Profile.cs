@@ -59,15 +59,13 @@ public static class Classic95Profile
             string? controller = ProfilePlanner.FindController();
             string shutdownCmd = controller is not null ? $"\"{controller}\" --xp-shutdown" : "shutdown_box";
             string logoffCmd = controller is not null ? $"\"{controller}\" --xp-logoff" : "logoff";
-            string controlPanelCmd = controller is not null ? $"\"{controller}\" --control-panel" : "control_panel";
-            menu=menu.Where(line=>!line.StartsWith("Items=") && !line.StartsWith("ShutdownItem.Command=") && !line.StartsWith("ControlPanelItem.Command=")).Concat(new[]{
+            menu=menu.Where(line=>!line.StartsWith("Items=") && !line.StartsWith("ShutdownItem.Command=")).Concat(new[]{
                 "Items=COLUMN_PADDING, ProgramsMenu, COLUMN_BREAK, UserDocumentsItem, DocumentsMenu, UserPicturesItem, UserMusicItem, ComputerItem, NetworkItem, SEPARATOR, ControlPanelItem, PrintersItem, SEPARATOR, HelpItem, FindMenu, RunItem2, SEPARATOR, LogOffItem, ShutdownItem",
                 "UserDocumentsItem.Command=user_documents","UserDocumentsItem.Label="+(russian?"Мои документы":"My Documents"),
                 "UserPicturesItem.Command=user_pictures","UserPicturesItem.Label="+(russian?"Мои рисунки":"My Pictures"),
                 "UserMusicItem.Command=user_music","UserMusicItem.Label="+(russian?"Моя музыка":"My Music"),
                 "ComputerItem.Command=computer","ComputerItem.Label="+(russian?"Мой компьютер":"My Computer"),
                 "NetworkItem.Command=network_connections","NetworkItem.Label="+(russian?"Сетевое окружение":"My Network Places"),
-                "ControlPanelItem.Command="+controlPanelCmd,
                 "RunItem2.Command=run","RunItem2.Label="+(russian?"Выполнить…":"Run..."),"RunItem2.Icon=shell32.dll,328",
                 "LogOffItem.Command="+logoffCmd,"LogOffItem.Label="+(russian?"Выход из системы…":"Log Off..."),"LogOffItem.Icon=shell32.dll,44",
                 "ShutdownItem.Command="+shutdownCmd}).ToArray();
@@ -134,13 +132,14 @@ public static class Classic95Profile
             Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","EnableTransparency","0","DWord");
             Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme","1","DWord");
             Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","SystemUsesLightTheme","1","DWord");
-            // Classic Windows XP 32x32 desktop icon grid & Classic Control Panel icon view.
+            // Classic Windows XP 32x32 desktop icon grid & XP Category Control Panel view.
             Set(@"HKCU\Software\Microsoft\Windows\Shell\Bags\1\Desktop","IconSize","32","DWord");
-            Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel","AllItemsIconView","1","DWord");
-            Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel","StartupPage","1","DWord");
+            Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel","AllItemsIconView","0","DWord");
+            Set(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel","StartupPage","0","DWord");
             // Open-Shell ClassicExplorer XP Standard Buttons toolbar (journaled & reversible).
+            // ShowedToolbar=0 prompts Open-Shell ExplorerBHO to show its toolbar band on first open.
             const string classicExplorerSettings = @"HKCU\Software\OpenShell\ClassicExplorer\Settings";
-            Set(@"HKCU\Software\OpenShell\ClassicExplorer","ShowedToolbar","1","DWord");
+            Set(@"HKCU\Software\OpenShell\ClassicExplorer","ShowedToolbar","0","DWord");
             Set(classicExplorerSettings,"BigButtons","1","DWord");
             Set(classicExplorerSettings,"SameSizeButtons","0","DWord");
             Set(classicExplorerSettings,"ToolbarListMode","1","DWord");
