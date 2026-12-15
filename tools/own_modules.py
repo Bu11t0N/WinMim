@@ -4,13 +4,13 @@ from prepare import ROOT,sha
 def register(catalog):
     source=ROOT/'src/WinMim.Native/winmim-shell-behavior.wh.cpp'
     module={'id':'winmim-shell-behavior','name':'WinMim: классические переходы оболочки',
-      'description':'Свойства панели задач и классические страницы Панели управления (Персонализация, Экран, Звук, Мышь и др.) вместо Параметров.',
-      'category':'Поведение','author':'WinMim contributors','version':'0.4.0','license':'GPL-3.0',
+      'description':'Свойства панели задач, Панель управления Windows XP и классические страницы вместо Параметров.',
+      'category':'Поведение','author':'WinMim contributors','version':'0.5.0','license':'GPL-3.0',
       'sourceUrl':'src/WinMim.Native/winmim-shell-behavior.wh.cpp',
       'sourcePath':'src/WinMim.Native/winmim-shell-behavior.wh.cpp','sourceSha256':sha(source),
-      'includes':['explorer.exe','StartMenu.exe','WinMim.ShellProbe.exe'],'excludes':[], 'architecture':['x86-64'],
-      'defaultSettings':{'controller':'','useOwnTaskbarDialog':'1'},'criticalProcess':False,'requiresResources':False,
-      'conflicts':[],'status':'source','binaries':[], 'compilerOptions':'-lshell32'}
+      'includes':['explorer.exe','StartMenu.exe','control.exe','WinMim.ShellProbe.exe'],'excludes':[], 'architecture':['x86-64'],
+      'defaultSettings':{'controller':'','useOwnTaskbarDialog':'1','useXpControlPanel':'0'},'criticalProcess':False,'requiresResources':False,
+      'conflicts':[],'status':'source','binaries':[], 'compilerOptions':'-lshell32 -lole32'}
     previous=next((m for m in catalog['modules'] if m['id']==module['id']),None)
     if previous and previous['sourceSha256']==module['sourceSha256']:
         module['status']=previous['status'];module['binaries']=previous['binaries']

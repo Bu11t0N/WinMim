@@ -1488,17 +1488,18 @@
     {
       "id": "winmim-shell-behavior",
       "name": "WinMim: классические переходы оболочки",
-      "description": "Свойства панели задач и классические страницы Панели управления (Персонализация, Экран, Звук, Мышь и др.) вместо Параметров.",
+      "description": "Свойства панели задач, Панель управления Windows XP и классические страницы вместо Параметров.",
       "category": "Поведение",
       "author": "WinMim contributors",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "license": "GPL-3.0",
       "sourceUrl": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
       "sourcePath": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
-      "sourceSha256": "23fe337cc400bd2fff5215ff05160fcc60cc99ef5d62f3acae65816fdbb596d1",
+      "sourceSha256": "025a0d60249285f900d1bdb8daa2cf3fc4c91f6453f694f055cc334f727393e5",
       "includes": [
         "explorer.exe",
         "StartMenu.exe",
+        "control.exe",
         "WinMim.ShellProbe.exe"
       ],
       "excludes": [],
@@ -1507,7 +1508,8 @@
       ],
       "defaultSettings": {
         "controller": "",
-        "useOwnTaskbarDialog": "1"
+        "useOwnTaskbarDialog": "1",
+        "useXpControlPanel": "0"
       },
       "criticalProcess": false,
       "requiresResources": false,
@@ -1515,12 +1517,12 @@
       "status": "built",
       "binaries": [
         {
-          "path": "modules/64/aeroforge-winmim-shell-behavior_0.4.0-23fe337cc4.dll",
-          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.4.0-23fe337cc4.dll",
-          "sha256": "f62e3b6fa8972cc102ae3f7575966c11fd45d4de45c674e1f968ebfd7546c5a3"
+          "path": "modules/64/aeroforge-winmim-shell-behavior_0.5.0-025a0d6024.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.5.0-025a0d6024.dll",
+          "sha256": "26d1b3bd4a6c7506534ab82aa23b8cdf4b8047c0b121dfcf290bb6a883580437"
         }
       ],
-      "compilerOptions": "-lshell32"
+      "compilerOptions": "-lshell32 -lole32"
     },
     {
       "id": "winmim-classic-frames",

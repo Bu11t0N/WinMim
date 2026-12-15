@@ -17,7 +17,11 @@ public sealed class ProfilePlanner(ContentStore store, Catalog catalog)
             profile=new Profile{Id=profile.Id,Name=profile.Name,Description=profile.Description,Accent=profile.Accent,
                 Modules=profile.Modules,Settings=profile.Settings.ToDictionary(p=>p.Key,p=>new Dictionary<string,string>(p.Value))};
             string controller=FindController()??"";
-            profile.Settings["winmim-shell-behavior"]=new(){{"controller",controller},{"useOwnTaskbarDialog",ids.Contains("classic-taskbar-properties")?"0":"1"}};
+            profile.Settings["winmim-shell-behavior"]=new(){
+                {"controller",controller},
+                {"useOwnTaskbarDialog",ids.Contains("classic-taskbar-properties")?"0":"1"},
+                {"useXpControlPanel",profile.Id=="windowsxp"?"1":"0"}
+            };
         }
         if(privateIconPack!=null)
         {

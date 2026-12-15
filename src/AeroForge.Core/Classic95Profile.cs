@@ -59,13 +59,15 @@ public static class Classic95Profile
             string? controller = ProfilePlanner.FindController();
             string shutdownCmd = controller is not null ? $"\"{controller}\" --xp-shutdown" : "shutdown_box";
             string logoffCmd = controller is not null ? $"\"{controller}\" --xp-logoff" : "logoff";
-            menu=menu.Where(line=>!line.StartsWith("Items=") && !line.StartsWith("ShutdownItem.Command=")).Concat(new[]{
+            string controlPanelCmd = controller is not null ? $"\"{controller}\" --control-panel" : "control_panel";
+            menu=menu.Where(line=>!line.StartsWith("Items=") && !line.StartsWith("ShutdownItem.Command=") && !line.StartsWith("ControlPanelItem.Command=")).Concat(new[]{
                 "Items=COLUMN_PADDING, ProgramsMenu, COLUMN_BREAK, UserDocumentsItem, DocumentsMenu, UserPicturesItem, UserMusicItem, ComputerItem, NetworkItem, SEPARATOR, ControlPanelItem, PrintersItem, SEPARATOR, HelpItem, FindMenu, RunItem2, SEPARATOR, LogOffItem, ShutdownItem",
                 "UserDocumentsItem.Command=user_documents","UserDocumentsItem.Label="+(russian?"Мои документы":"My Documents"),
                 "UserPicturesItem.Command=user_pictures","UserPicturesItem.Label="+(russian?"Мои рисунки":"My Pictures"),
                 "UserMusicItem.Command=user_music","UserMusicItem.Label="+(russian?"Моя музыка":"My Music"),
                 "ComputerItem.Command=computer","ComputerItem.Label="+(russian?"Мой компьютер":"My Computer"),
                 "NetworkItem.Command=network_connections","NetworkItem.Label="+(russian?"Сетевое окружение":"My Network Places"),
+                "ControlPanelItem.Command="+controlPanelCmd,
                 "RunItem2.Command=run","RunItem2.Label="+(russian?"Выполнить…":"Run..."),"RunItem2.Icon=shell32.dll,328",
                 "LogOffItem.Command="+logoffCmd,"LogOffItem.Label="+(russian?"Выход из системы…":"Log Off..."),"LogOffItem.Icon=shell32.dll,44",
                 "ShutdownItem.Command="+shutdownCmd}).ToArray();

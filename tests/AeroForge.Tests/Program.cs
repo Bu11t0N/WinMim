@@ -1225,6 +1225,34 @@ Test("in-app updater reads prerelease GitHub releases array, skips drafts, and p
     var upToDate = AppUpdater.CheckForUpdateAsync(new SyntheticRelease(Encoding.UTF8.GetBytes(releasesJson)), new Version(0, 2, 4)).GetAwaiter().GetResult();
     Assert(!upToDate.UpdateAvailable && upToDate.LatestVersion == new Version(0, 2, 4));
 });
+Test("XP Control Panel policy enables shell routing only in windowsxp and preserves sub-applets", () =>
+{
+    string dir = AppContext.BaseDirectory;
+    while (dir != null && !File.Exists(Path.Combine(dir, "content", "catalog.json")))
+        dir = Path.GetDirectoryName(dir)!;
+    Assert(dir != null, "Could not locate repo root");
+    var store = new ContentStore(Path.Combine(dir!, "content"));
+    var catalog = store.Load();
+    var planner = new ProfilePlanner(store, catalog);
+
+    var xpPlan = planner.Build("windowsxp");
+    var xpIniBytes = xpPlan.Changes.Single(c => c.Kind == ChangeKind.File && c.Target.EndsWith("winmim-shell-behavior.ini", StringComparison.OrdinalIgnoreCase)).Content!;
+    string xpIni = Encoding.Unicode.GetString(xpIniBytes);
+    Assert(xpIni.Contains("useXpControlPanel=1"), "XP profile must enable useXpControlPanel=1");
+
+    var sevenPlan = planner.Build("seven");
+    var sevenIniBytes = sevenPlan.Changes.Single(c => c.Kind == ChangeKind.File && c.Target.EndsWith("winmim-shell-behavior.ini", StringComparison.OrdinalIgnoreCase)).Content!;
+    string sevenIni = Encoding.Unicode.GetString(sevenIniBytes);
+    Assert(sevenIni.Contains("useXpControlPanel=0"), "Seven profile must keep useXpControlPanel=0");
+
+    // Verify Classic95Profile Start Menu wires ControlPanelItem when WinMim.exe exists alongside tests or content.
+    string cpp = File.ReadAllText(Path.Combine(dir!, "src", "WinMim.Native", "winmim-shell-behavior.wh.cpp"));
+    Assert(cpp.Contains("useXpControlPanel") && cpp.Contains("IsControlPanelRootClsid") && cpp.Contains("--control-panel"));
+    Assert(cpp.Contains("argsTrimmed.empty()"), "Non-empty sub-applet arguments like appwiz.cpl or mmsys.cpl must never be intercepted");
+
+    string classicProfileCs = File.ReadAllText(Path.Combine(dir!, "src", "AeroForge.Core", "Classic95Profile.cs"));
+    Assert(classicProfileCs.Contains("--control-panel") && classicProfileCs.Contains("!line.StartsWith(\"ControlPanelItem.Command=\")"));
+});
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;
 

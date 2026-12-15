@@ -2,6 +2,13 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.2.5 Preview
+
+- Added authentic **Windows XP Control Panel** (`XpControlPanelForm`, launched via `--control-panel`):
+  - Exact XP Category View (`Pick a category` across all 10 XP categories with verified XP resource icons, `Switch to Classic View` / `See Also` collapsible Luna task pane, category sub-pages with `Pick a task...` and `or pick a Control Panel icon`, live search filter, Back/Forward/Up navigation, and subtle bottom-right checkmark watermark) plus full `Classic View` (`Large Icons`, `Small Icons`, `List`, `Details`, dynamic `*.cpl` discovery, and `Details` sidebar card).
+  - Live adaptation to all three Luna color schemes (**Blue**, **Olive Green**, **Silver**) using active visual style detection and `UserPreferenceChanged`.
+  - Wired Start Menu **Control Panel** (`Classic95Profile.cs`) and upgraded `winmim-shell-behavior` (`0.5.0`) with `useXpControlPanel=1` for `windowsxp` to route `control` / `control.exe` and root Control Panel `shell:::{...}` openings to XP Control Panel without affecting sub-applets (`*.cpl`, `/name ...`) or Personalization/Display routes.
+
 ## 0.2.4 Preview
 
 - Fixed HTTP `404 (Not Found)` error when clicking **Check for updates**: GitHub's `/releases/latest` endpoint returns 404 when all published releases are marked as `prerelease` (Preview). `AppUpdater` now queries `/repos/Bu11t0N/WinMim/releases?per_page=10`, skips drafts, and selects the highest published version (prerelease or stable) with a verified `WinMim-Preview-*-x64-Setup.exe` asset.
