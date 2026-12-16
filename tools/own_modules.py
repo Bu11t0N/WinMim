@@ -20,7 +20,7 @@ def register(catalog):
             profile['modules'].append(module['id'])
         if profile['id']=='seven':
             available={m['id'] for m in catalog['modules']}
-            extras=['settings-to-control-panel','classic-taskbar-properties','win7-network-flyout-recreation',
+            extras=['winmim-seven-taskbar','settings-to-control-panel','control-panel-revival','classic-taskbar-properties','win7-network-flyout-recreation',
                 'win7-open-with-dialog','win7-legacy-applet-restorer','win7-action-center-recreation','win7-display-control-panel-restorer']
             for extra in extras:
                 if extra in available and extra not in profile['modules']:profile['modules'].append(extra)
@@ -33,6 +33,20 @@ def register(catalog):
                 if name in available:
                     target=profile.setdefault('settings',{}).setdefault(name,{})
                     for key,value in settings.items():target.setdefault(key,value)
+
+    seven_tb_source=ROOT/'src/WinMim.Native/winmim-seven-taskbar.wh.cpp'
+    seven_tb={'id':'winmim-seven-taskbar','name':'WinMim: кнопки панели задач Windows 7 Aero','description':'Рисует глянцевые кнопки панели задач Windows 7 через активный визуальный стиль TaskBand2Composited.',
+      'category':'Оформление','author':'WinMim contributors','version':'0.1.0','license':'GPL-3.0',
+      'sourceUrl':'src/WinMim.Native/winmim-seven-taskbar.wh.cpp','sourcePath':'src/WinMim.Native/winmim-seven-taskbar.wh.cpp','sourceSha256':sha(seven_tb_source),
+      'includes':['explorer.exe'],'excludes':[],'architecture':['x86-64'],'defaultSettings':{},'criticalProcess':False,'requiresResources':False,
+      'conflicts':[],'status':'source','binaries':[],'compilerOptions':'-luxtheme -lcomctl32 -lgdi32 -luser32'}
+    previous_seven_tb=next((m for m in catalog['modules'] if m['id']==seven_tb['id']),None)
+    if previous_seven_tb and previous_seven_tb['sourceSha256']==seven_tb['sourceSha256']:
+        seven_tb.update(status=previous_seven_tb['status'],binaries=previous_seven_tb['binaries'])
+    catalog['modules']=[m for m in catalog['modules'] if m['id']!=seven_tb['id']]+[seven_tb]
+    for profile in catalog['profiles']:
+        if profile['id']=='seven' and seven_tb['id'] not in profile['modules']:
+            profile['modules'].append(seven_tb['id'])
 
     frame_source=ROOT/'src/WinMim.Native/winmim-classic-frames.wh.cpp'
     frame={'id':'winmim-classic-frames','name':'WinMim: классические рамки окон','description':'Штатные классические или тематизированные basic-рамки для Windows 10 x64.','category':'Оформление','author':'WinMim contributors','version':'0.5.0','license':'GPL-3.0','sourceUrl':'src/WinMim.Native/winmim-classic-frames.wh.cpp','sourcePath':'src/WinMim.Native/winmim-classic-frames.wh.cpp','sourceSha256':sha(frame_source),'includes':['*'],'excludes':['dwm.exe','winlogon.exe','consent.exe','LogonUI.exe'],'architecture':['x86','x86-64'],'defaultSettings':{'basicThemed':'0'},'criticalProcess':False,'requiresResources':False,'conflicts':[],'status':'source','binaries':[],'compilerOptions':'-ldwmapi -luxtheme -ladvapi32'}

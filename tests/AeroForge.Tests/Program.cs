@@ -1683,6 +1683,54 @@ Test("Seven profile plans cleanly without external display.dll, enables allResou
     mgr.RollbackOwned(acceptCurrentState: DesktopController.IsSevenRuntimeMutableChange);
     Assert(mgr.History(false).Single().Status == "RolledBack", "Windows 7 Restore must accept runtime OS/DWM/Personalize edits without Conflict");
 });
+Test("WinMim 0.3.2 Windows 7 taskbar module, OpenGlass HKLM plan, and Aero profile details", () =>
+{
+    string content = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../content"));
+    var store = new ContentStore(content);
+    var catalog = store.Load();
+    var sevenProfile = catalog.Profiles.Single(p => p.Id == "seven");
+    Assert(sevenProfile.Modules.Contains("winmim-seven-taskbar"), "Seven profile must include native winmim-seven-taskbar module");
+    Assert(sevenProfile.Modules.Contains("control-panel-revival"), "Seven profile must include control-panel-revival");
+    Assert(store.VerifyAll(catalog).Length == 0, "All catalog modules including winmim-seven-taskbar must verify cleanly");
+
+    // MachineSeven DefaultProfileId must configure OpenGlass 3.0.2 Scope::Machine HKLM DWM values without touching XpProfileId.
+    var sevenMachinePlan = MachineSeven.Plan(MachineSeven.DefaultProfileId);
+    var xpMachinePlan = MachineSeven.Plan(MachineSeven.XpProfileId);
+    Assert(xpMachinePlan.Changes.All(c => !c.Target.Equals(MachineSeven.Dwm, StringComparison.OrdinalIgnoreCase)), "XP machine plan must not include HKLM DWM keys");
+    foreach (var (name, expected) in new (string, string)[] {
+        ("GlassType", "1"), ("BlurDeviation", "30"), ("RoundRectRadius", "12"), ("GlassOpacity", "49"),
+        ("CaptionButtons", "2"), ("TextGlowMode", "1"), ("ColorizationGlassReflectionIntensity", "100"),
+        ("GlassOverrideAccent", "1"), ("DisableModernBorders", "1")
+    })
+    {
+        var change = sevenMachinePlan.Changes.Single(c => c.Target == MachineSeven.Dwm && c.ValueName == name);
+        Assert(change.Value == expected && change.ValueKind == "DWord", $"MachineSeven {name} mismatch");
+    }
+
+    var backend = new MemoryBackend();
+    var machine = new MachineSeven(NewState(), backend, skipGuard: true);
+    bool applied = machine.EnsureConfiguredAsync(MachineSeven.DefaultProfileId, id => { machine.Apply(id); return Task.CompletedTask; }).GetAwaiter().GetResult();
+    Assert(applied && machine.IsCurrentConfigured(MachineSeven.DefaultProfileId));
+    var reverted = machine.Restore(MachineSeven.DefaultProfileId);
+    Assert(reverted?.Status == "RolledBack" && !machine.IsCurrentConfigured(MachineSeven.DefaultProfileId));
+
+    // Verify DesktopProfile.BuildSeven sets Win7 Sky Aero colorization, taskbar borders, and 16x40 RGBA texture.
+    string root = NewState();
+    string assets = Path.Combine(root, "assets");
+    Directory.CreateDirectory(assets);
+    string style = Path.Combine(assets, "style.msstyles"); File.WriteAllBytes(style, []);
+    string wallpaper = Path.Combine(assets, "Harmony.jpg"); File.WriteAllBytes(wallpaper, [0xFF, 0xD8, 0xFF, 0xD9]);
+    var sevenDesktopPlan = DesktopProfile.BuildSeven(root, style, wallpaper);
+    string ColorVal(string name) => sevenDesktopPlan.Changes.Single(c => c.Target == DesktopRegistryPolicy.Dwm && c.ValueName == name).Value!;
+    Assert(ColorVal("ColorizationColor") == unchecked((int)0xC474B8FC).ToString(System.Globalization.CultureInfo.InvariantCulture));
+    Assert(ColorVal("ColorizationAfterglow") == unchecked((int)0xC474B8FC).ToString(System.Globalization.CultureInfo.InvariantCulture));
+    Assert(ColorVal("RoundRectRadius") == "12" && ColorVal("BlurDeviation") == "30");
+    Assert(sevenDesktopPlan.Changes.Single(c => c.Target == DesktopRegistryPolicy.Shell && c.ValueName == "TaskbarBordersV").Value == "2,0");
+    byte[] tex = DesktopProfile.TaskbarTexture();
+    Assert(tex.Length > 33 && tex[0] == 137 && tex[1] == 80 && tex[2] == 78 && tex[3] == 71);
+    Assert(System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(tex.AsSpan(16, 4)) == 16);
+    Assert(System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(tex.AsSpan(20, 4)) == 40);
+});
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;
 

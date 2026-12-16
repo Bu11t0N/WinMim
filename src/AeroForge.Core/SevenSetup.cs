@@ -62,6 +62,7 @@ public sealed class SevenSetup
             throw new InvalidOperationException(UiText.Get("SevenSetup.RestoreXPOrClassicFirst"));
 
         // Preserve the per-user journals if the system settings still need restoration.
+        DesktopController.StopOpenShell();
         var machine = new MachineSeven();
         if (machine.HasRecoveryWorkFor(MachineSeven.DefaultProfileId))
             await machine.RestoreElevatedAsync(MachineSeven.DefaultProfileId);
@@ -70,10 +71,11 @@ public sealed class SevenSetup
         {
             await host.StopAsync();
             transactions.RollbackOwned(progress, Owns);
+            ClearExplorerIconCache();
         }, allowElevated: allowElevated);
         if (desktop.HasRecoveryWork && desktop.Restore(progress, allowElevated).Status != "RolledBack")
             throw new IOException(UiText.Get("SevenSetup.Windows7RecoveryNeedsAJournalReview"));
-        ClearExplorerIconCache();
+        DesktopBackend.NotifySettingsChanged();
         try { new WindowsBackend(hostRoot).CleanupRetiredModules(); } catch { }
         try { new WindowsBackend(desktop.Root).CleanupRetiredModules(); } catch { }
     }
@@ -128,7 +130,7 @@ public sealed class SevenSetup
                 catch (System.ComponentModel.Win32Exception) { }
                 catch (InvalidOperationException) { }
         result.Add(new(UiText.Get("SevenSetup.Engine"),!foreign,foreign?UiText.Get("SevenSetup.StopTheOtherWindhawkInstanceFirst"):UiText.Get("SevenSetup.NoConflictingInstances")));
-        try{result.Add(new(UiText.Get("SevenSetup.SystemSettings"),true,MachineSeven.IsConfigured()?UiText.Get("SevenSetup.ClassicVolumeAndActionCenterSettingsAre"):UiText.Get("SevenSetup.WindowsMayAskForAdministratorApprovalTo")));}
+        try{result.Add(new(UiText.Get("SevenSetup.SystemSettings"),true,MachineSeven.IsConfigured(MachineSeven.DefaultProfileId)?UiText.Get("SevenSetup.ClassicVolumeAndActionCenterSettingsAre"):UiText.Get("SevenSetup.WindowsMayAskForAdministratorApprovalTo")));}
         catch(Exception error){result.Add(new(UiText.Get("SevenSetup.SystemSettings"),false,error.Message));}
         return result.ToArray();
     }
@@ -144,21 +146,36 @@ public sealed class SevenSetup
         bool machineChanged=false;
         var previousDesktopIds=desktop.History(false).Select(r=>r.Id).ToHashSet();
         progress?.Report(UiText.Get("SevenSetup.16StoppingTheEngine"));
+        DesktopController.StopOpenShell();
         await host.StopAsync();
         try
         {
             progress?.Report(UiText.Get("SevenSetup.26PreparingSevenModules"));
             shellReceipt=transactions.Apply(new ProfilePlanner(store,catalog).Build("seven",autostart:true,hostExecutable:host.Executable,privateIconPack:IconPack,privateDisplayProvider:displayProvider,resumeLauncher:ProfilePlanner.FindController()),progress,cancellationToken);
             progress?.Report(UiText.Get("SevenSetup.36ApplyingTheThemeStartMenu"));
-            desktopReceipt=desktop.Apply(Style,Wallpaper,Button,progress,cancellationToken,privateIconPack:IconPack,sevenPack:SevenPack);
-            ClearExplorerIconCache();
-            cancellationToken.ThrowIfCancellationRequested();
-            // Resource hooks must already be active when Explorer builds its image lists.
-            progress?.Report(UiText.Get("SevenSetup.46StartingModules")); host.Start();
-            await host.WaitForExplorerAsync(TimeSpan.FromSeconds(45),cancellationToken);
+            desktopReceipt=desktop.Apply(Style,Wallpaper,Button,progress,cancellationToken,privateIconPack:IconPack,sevenPack:SevenPack,startOpenShell:false);
             progress?.Report(UiText.Get("SevenSetup.56SevenSystemSettings"));
-            machineChanged=await new MachineSeven().EnsureConfiguredAsync();
-            if(restartExplorer){progress?.Report(UiText.Get("SevenSetup.66RefreshingExplorer"));await DesktopController.RestartExplorerAsync();await host.WaitForExplorerAsync(TimeSpan.FromSeconds(45),cancellationToken);}
+            machineChanged=await new MachineSeven().EnsureConfiguredAsync(MachineSeven.DefaultProfileId);
+            cancellationToken.ThrowIfCancellationRequested();
+            // Resource hooks must already be active before Explorer builds taskbar/icon state.
+            progress?.Report(UiText.Get("SevenSetup.46StartingModules"));
+            if (restartExplorer)
+            {
+                progress?.Report(UiText.Get("SevenSetup.66RefreshingExplorer"));
+                DesktopController.StopExplorer();
+                ClearExplorerIconCache();
+                host.Start();
+                await DesktopController.EnsureExplorerStartedAsync();
+                await host.WaitForExplorerAsync(TimeSpan.FromSeconds(45), cancellationToken);
+            }
+            else
+            {
+                ClearExplorerIconCache();
+                host.Start();
+                await host.WaitForExplorerAsync(TimeSpan.FromSeconds(45), cancellationToken);
+            }
+            DesktopController.EnsureOpenShellStarted(progress: progress);
+            DesktopBackend.NotifySettingsChanged();
             DesktopIconOverrides.Refresh();
             cancellationToken.ThrowIfCancellationRequested();
             return new(shellReceipt.FilePath,desktopReceipt.FilePath);
@@ -166,9 +183,10 @@ public sealed class SevenSetup
         catch(Exception original)
         {
             var recoveryErrors=new List<Exception>();
+            try{DesktopController.StopOpenShell();}catch(Exception error){recoveryErrors.Add(error);}
             try{await host.StopAsync();}catch(Exception error){throw new AggregateException(UiText.Get("SevenSetup.TheEngineDidNotStopFilesWere"),original,error);}
             if(machineChanged)
-                try{await new MachineSeven().RestoreElevatedAsync();}catch(Exception error){recoveryErrors.Add(error);}
+                try{await new MachineSeven().RestoreElevatedAsync(MachineSeven.DefaultProfileId);}catch(Exception error){recoveryErrors.Add(error);}
             if(desktopReceipt!=null&&!previousDesktopIds.Contains(desktopReceipt.Id))
                 try{var restored=desktop.RollbackUpdate(desktopReceipt.FilePath,progress);if(restored.Status!="RolledBack")throw new IOException(UiText.Get("SevenSetup.AppearanceRecoveryHasConflicts"));}catch(Exception error){recoveryErrors.Add(error);}
             if(shellReceipt!=null)

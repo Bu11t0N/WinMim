@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md)
 
+## 0.3.2 Preview
+
+- **Исправления панели задач Windows 7, стекла OpenGlass Aero и запуска оболочки (`winmim-seven-taskbar.wh.cpp`, `DesktopController.cs`, `SevenSetup.cs`, `MachineSeven.cs`, `DesktopProfile.cs`, `App.xaml.cs`):**
+  - **Исправлено отсутствие изменений панели задач (`DesktopController.cs`, `SevenSetup.cs`, `App.xaml.cs`):** обнаружено, что `Open-Shell 4.4.198` (`StartMenu.exe -reloadsettings`) завершается без запуска, если фоновый процесс ещё не запущен (а установщик ставится с `NOSTART=1`). Добавлены `EnsureOpenShellStarted()` и `StopOpenShell()`, запуск `StartMenu.exe` в `SevenSetup.ApplyAsync` и при входе (`--resume-shell`), а также чистое завершение при откате (`SevenSetup.RestoreAsync`).
+  - **Собственный нативный модуль панели задач Windows 7 (`src/WinMim.Native/winmim-seven-taskbar.wh.cpp`, `tools/own_modules.py`):** по приоритетам WinMim (без использования закрытого проприетарного StartIsBack++) создан оригинальный GPL-3.0 модуль Windhawk, перехватывающий `CTaskBtnGroup::_DrawBar` (+ опционально `GetGroupType` / `GetNumItems`) в `explorer.exe` для отрисовки подлинных глянцевых кнопок Windows 7 и многооконных стопок через `uxtheme.dll` `TaskBand2Composited::TaskBand2` прямо из `W7Aero-Redstone\style.msstyles`.
+  - **Параметры OpenGlass 3.0.2 в `HKLM` и цвет Windows 7 Sky Aero (`MachineSeven.cs`, `DesktopProfile.cs`):** 13 параметров уровня `Scope::Machine` из OpenGlass 3.0.2 (`GlassType=1`, `BlurDeviation=30`, `RoundRectRadius=12`, `GlassOpacity=49`, `CaptionButtons=2`, `TextGlowMode=1`, `ColorizationGlassReflectionIntensity=100`, `GlassOverrideAccent=1`, `DisableModernBorders=1` и др.) перенесены в WAL-журнал `HKLM\SOFTWARE\Microsoft\Windows\DWM` исключительно для профиля Windows 7 (`XpProfileId` не затронут). В `HKCU` добавлены подлинные цвета `0xC474B8FC` и улучшенная глянцевая текстура панели задач (`TaskbarBordersV=2,0`).
+  - **Сброс кэша иконок при остановленном Проводнике и Панель управления (`SevenSetup.cs`, `tools/own_modules.py`):** очистка `iconcache_*.db` перенесена в окно, когда `explorer.exe` остановлен, а в профиль `seven` добавлен уже собранный модуль `control-panel-revival`. Пакет ресурсов **`WinMim-Seven-Pack-0.3.1.zip`** используется без изменений.
+
 ## 0.3.1 Preview
 
 - **Полноценный режим Windows 7 Aero «из коробки» (`WinMim-Seven-Pack-0.3.1.zip`, `SevenThemePack.cs`, `ThemePreparation.cs`, `SevenSetup.cs`):**

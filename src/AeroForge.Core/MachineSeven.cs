@@ -15,6 +15,26 @@ public sealed class MachineSeven
     public const string Explorer=@"HKLM\SOFTWARE\Policies\Microsoft\Windows\Explorer";
     public const string Volume=@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\MTCUVC";
     public const string ShellExplorer=@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer";
+    public const string Dwm=@"HKLM\SOFTWARE\Microsoft\Windows\DWM";
+
+    private static readonly (string Name, int Value, string Description)[] OpenGlassMachineValues =
+    [
+        ("GlassType", 1, "OpenGlass 3.0.2 Aero glass renderer"),
+        ("BlurDeviation", 30, "OpenGlass 3.0.2 blur radius (decodes to 9.0f)"),
+        ("RoundRectRadius", 12, "Windows 7 Aero rounded window corners"),
+        ("GlassOpacity", 49, "Windows 7 Aero frame opacity"),
+        ("CaptionButtons", 2, "Windows 7 Aero caption button geometry"),
+        ("TextGlowMode", 1, "Windows 7 Aero title bar text glow"),
+        ("ColorizationGlassReflectionIntensity", 100, "Windows 7 Aero glass diagonal reflection"),
+        ("ColorizationGlassReflectionParallaxIntensity", 10, "Windows 7 Aero reflection parallax"),
+        ("ColorizationOpaqueBlend", 0, "Transparent Aero glass blend"),
+        ("GlassOverrideAccent", 1, "Use Windows 7 Aero colorization instead of Windows 10 accent"),
+        ("DisableModernBorders", 1, "Disable flat Windows 10 DWM border strokes"),
+        ("DisableGlassOnBattery", 0, "Keep Aero glass enabled on battery power"),
+        ("ColorizationColorCaption", 0, "Keep classic Aero caption text contrast")
+    ];
+
+    private static readonly HashSet<string> AllowedOpenGlassNames = new(OpenGlassMachineValues.Select(v => v.Name), StringComparer.OrdinalIgnoreCase);
 
     private readonly IChangeBackend backend;
     private readonly TransactionManager transactions;
@@ -40,17 +60,23 @@ public sealed class MachineSeven
     public static Plan Plan(string profileId = DefaultProfileId)
     {
         string id = ValidateProfileId(profileId);
+        var changes = new List<Change>
+        {
+            new(){Kind=ChangeKind.Registry,Target=Explorer,ValueName="DisableNotificationCenter",ValueKind="DWord",Value="1",Description=UiText.Get("MachineSeven.DisableTheWindows10ActionCenter")},
+            new(){Kind=ChangeKind.Registry,Target=Volume,ValueName="EnableMtcUvc",ValueKind="DWord",Value="0",Description=UiText.Get("MachineSeven.ClassicVolumeControl")},
+            new(){Kind=ChangeKind.Registry,Target=ShellExplorer,ValueName="HubMode",ValueKind="DWord",Value="1",Description=UiText.Get("MachineSeven.HideQuickAccessWhenFavoritesIsRestored")}
+        };
+        if (id == DefaultProfileId)
+        {
+            foreach (var (name, value, description) in OpenGlassMachineValues)
+                changes.Add(new() { Kind = ChangeKind.Registry, Target = Dwm, ValueName = name, ValueKind = "DWord", Value = value.ToString(CultureInfo.InvariantCulture), Description = description });
+        }
         return new()
         {
             ProfileId = id,
             ProfileName = id == XpProfileId ? "Системные параметры Windows XP" : UiText.Get("MachineSeven.SevenSystemSettings"),
             Exclusive = true,
-            Changes =
-            [
-                new(){Kind=ChangeKind.Registry,Target=Explorer,ValueName="DisableNotificationCenter",ValueKind="DWord",Value="1",Description=UiText.Get("MachineSeven.DisableTheWindows10ActionCenter")},
-                new(){Kind=ChangeKind.Registry,Target=Volume,ValueName="EnableMtcUvc",ValueKind="DWord",Value="0",Description=UiText.Get("MachineSeven.ClassicVolumeControl")},
-                new(){Kind=ChangeKind.Registry,Target=ShellExplorer,ValueName="HubMode",ValueKind="DWord",Value="1",Description=UiText.Get("MachineSeven.HideQuickAccessWhenFavoritesIsRestored")}
-            ]
+            Changes = changes
         };
     }
 
@@ -98,20 +124,23 @@ public sealed class MachineSeven
         return result??throw new InvalidOperationException(UiText.Get("MachineSeven.ThereAreNoWinMimSystemSettingsTo"));
     }
 
-    public Dictionary<string, ValueState> InspectCurrent()
+    public Dictionary<string, ValueState> InspectCurrent(string profileId = DefaultProfileId)
     {
         Guard(false);
-        return Plan().Changes.ToDictionary(c => c.ValueName, c => backend.Read(c));
+        return Plan(profileId).Changes.ToDictionary(c => c.ValueName, c => backend.Read(c));
     }
 
-    public bool IsCurrentConfigured()
+    public bool IsCurrentConfigured(string? profileId = null)
     {
-        var current = InspectCurrent();
-        return Plan().Changes.All(c => current[c.ValueName].Fingerprint == ValueState.Desired(c).Fingerprint);
+        string resolvedId = profileId is not null
+            ? ValidateProfileId(profileId)
+            : (HasRecoveryWorkFor(DefaultProfileId) ? DefaultProfileId : HasRecoveryWorkFor(XpProfileId) ? XpProfileId : DefaultProfileId);
+        var current = InspectCurrent(resolvedId);
+        return Plan(resolvedId).Changes.All(c => current[c.ValueName].Fingerprint == ValueState.Desired(c).Fingerprint);
     }
 
-    public static Dictionary<string,ValueState> Inspect() => new MachineSeven().InspectCurrent();
-    public static bool IsConfigured() => new MachineSeven().IsCurrentConfigured();
+    public static Dictionary<string,ValueState> Inspect(string profileId = DefaultProfileId) => new MachineSeven().InspectCurrent(profileId);
+    public static bool IsConfigured(string? profileId = null) => new MachineSeven().IsCurrentConfigured(profileId);
 
     public async Task<bool> EnsureConfiguredAsync(string profileId = DefaultProfileId, Func<string, Task>? elevatedRunner = null, string? xpPackManifest = null)
     {
@@ -120,10 +149,10 @@ public sealed class MachineSeven
         if(transactions.History(false).Any(r=>r.Status is not ("Applied" or "RolledBack")))
             throw new InvalidOperationException(UiText.Get("MachineSeven.AWinMimSystemOperationIsIncompleteRestore"));
         bool needMirror = id == XpProfileId && !string.IsNullOrWhiteSpace(xpPackManifest);
-        if(IsCurrentConfigured() && !needMirror)return false;
+        if(IsCurrentConfigured(id) && !needMirror)return false;
         if (elevatedRunner is not null) await elevatedRunner(id);
         else await ElevatedAsync("machine-seven-apply", id, xpPackManifest);
-        if(!IsCurrentConfigured())throw new IOException(UiText.Get("MachineSeven.SevenSystemSettingsFailedVerification"));
+        if(!IsCurrentConfigured(id))throw new IOException(UiText.Get("MachineSeven.SevenSystemSettingsFailedVerification"));
         return true;
     }
 
@@ -177,7 +206,8 @@ public sealed class MachineSeven
         {
             bool allowed=c.Kind==ChangeKind.Registry && (c.Target.Equals(Explorer,StringComparison.OrdinalIgnoreCase)&&c.ValueName=="DisableNotificationCenter"
                 || c.Target.Equals(Volume,StringComparison.OrdinalIgnoreCase)&&c.ValueName=="EnableMtcUvc"
-                || c.Target.Equals(ShellExplorer,StringComparison.OrdinalIgnoreCase)&&c.ValueName=="HubMode");
+                || c.Target.Equals(ShellExplorer,StringComparison.OrdinalIgnoreCase)&&c.ValueName=="HubMode"
+                || c.Target.Equals(Dwm,StringComparison.OrdinalIgnoreCase)&&AllowedOpenGlassNames.Contains(c.ValueName));
             if(!allowed)throw new InvalidDataException(UiText.Get("MachineSeven.SystemSettingOutsideWinMimSAllowedList"));
         }
         public ValueState Read(Change c)

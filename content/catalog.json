@@ -1527,6 +1527,38 @@
       "compilerOptions": "-lshell32 -lole32 -lgdi32 -lcomctl32"
     },
     {
+      "id": "winmim-seven-taskbar",
+      "name": "WinMim: кнопки панели задач Windows 7 Aero",
+      "description": "Рисует глянцевые кнопки панели задач Windows 7 через активный визуальный стиль TaskBand2Composited.",
+      "category": "Оформление",
+      "author": "WinMim contributors",
+      "version": "0.1.0",
+      "license": "GPL-3.0",
+      "sourceUrl": "src/WinMim.Native/winmim-seven-taskbar.wh.cpp",
+      "sourcePath": "src/WinMim.Native/winmim-seven-taskbar.wh.cpp",
+      "sourceSha256": "075df3e1c555f711ca183f5b73cd91af53205dd56c04829cafa9ede731310c47",
+      "includes": [
+        "explorer.exe"
+      ],
+      "excludes": [],
+      "architecture": [
+        "x86-64"
+      ],
+      "defaultSettings": {},
+      "criticalProcess": false,
+      "requiresResources": false,
+      "conflicts": [],
+      "status": "built",
+      "binaries": [
+        {
+          "path": "modules/64/aeroforge-winmim-seven-taskbar_0.1.0-075df3e1c5.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-seven-taskbar_0.1.0-075df3e1c5.dll",
+          "sha256": "a03b88fd1b0a7f65a251bee96b650b1432ffb62bd3bb80d1d1744071232b771f"
+        }
+      ],
+      "compilerOptions": "-luxtheme -lcomctl32 -lgdi32 -luser32"
+    },
+    {
       "id": "winmim-classic-frames",
       "name": "WinMim: классические рамки окон",
       "description": "Штатные классические или тематизированные basic-рамки для Windows 10 x64.",
@@ -1629,7 +1661,9 @@
         "win7-open-with-dialog",
         "win7-legacy-applet-restorer",
         "win7-action-center-recreation",
-        "win7-display-control-panel-restorer"
+        "win7-display-control-panel-restorer",
+        "control-panel-revival",
+        "winmim-seven-taskbar"
       ],
       "settings": {
         "settings-to-control-panel": {

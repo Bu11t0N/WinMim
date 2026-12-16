@@ -139,6 +139,11 @@ public partial class App : Application
                     var catalog=new ContentStore(content).Load();
                     var runtime=new ShellHost(Path.Combine(root,"Host"),catalog);
                     if (startEngine && File.Exists(Path.Combine(root, "Host", "active-profile.json"))) runtime.Start();
+                    if (!classicRecovery && new DesktopController().HasRecoveryWork)
+                    {
+                        DesktopController.EnsureOpenShellStarted();
+                        DesktopBackend.NotifySettingsChanged();
+                    }
                     File.Delete(Path.Combine(root,"resume-error.txt"));
                     JsonFile.Write(Path.Combine(root,"resume-status.json"),new{requestedAt=DateTimeOffset.UtcNow,state="StartRequested",executable=runtime.Executable});
                 }

@@ -2,6 +2,14 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.3.2 Preview
+
+- **Real-World Windows 7 Taskbar, Aero Glass & Shell Lifecycle Fixes (`winmim-seven-taskbar.wh.cpp`, `DesktopController.cs`, `SevenSetup.cs`, `MachineSeven.cs`, `DesktopProfile.cs`, `App.xaml.cs`):**
+  - **Fixed why the Windows 7 taskbar did not change (`DesktopController.cs`, `SevenSetup.cs`, `App.xaml.cs`):** `Open-Shell 4.4.198` (`StartMenu.exe`) ignores `-reloadsettings` when no live instance holds its desktop mutex. Added `DesktopController.EnsureOpenShellStarted()` / `StopOpenShell()`, wired `SevenSetup.ApplyAsync` and `--resume-shell` to launch `StartMenu.exe` after Windhawk & Explorer initialize, and wired `SevenSetup.RestoreAsync` / `DesktopController.Restore` to exit `StartMenu.exe` cleanly.
+  - **Original Native GPL-3.0 Windows 7 Taskbar Renderer (`src/WinMim.Native/winmim-seven-taskbar.wh.cpp`, `tools/own_modules.py`):** Following WinMim's native-first principles (without bundling closed-source third-party StartIsBack binaries), hooked `CTaskBtnGroup::_DrawBar` (+ optional `GetGroupType` / `GetNumItems`) in `explorer.exe` to draw authentic Windows 7 glossy Aero taskbar buttons and 2/3+ window stacked cards using `uxtheme.dll` `TaskBand2Composited::TaskBand2` directly from `W7Aero-Redstone\style.msstyles`.
+  - **OpenGlass 3.0.2 Machine-Scope DWM Configuration & Colorization (`MachineSeven.cs`, `DesktopProfile.cs`):** Moved `OpenGlass 3.0.2`'s `Scope::Machine` keys (`GlassType=1`, `BlurDeviation=30`, `RoundRectRadius=12`, `GlassOpacity=49`, `CaptionButtons=2`, `TextGlowMode=1`, `ColorizationGlassReflectionIntensity=100`, `ColorizationGlassReflectionParallaxIntensity=10`, `ColorizationOpaqueBlend=0`, `GlassOverrideAccent=1`, `DisableModernBorders=1`, `DisableGlassOnBattery=0`, `ColorizationColorCaption=0`) into WAL-journaled `HKLM\SOFTWARE\Microsoft\Windows\DWM` under `MachineSeven.DefaultProfileId` (keeping `XpProfileId` strictly isolated), added Sky Aero colorization (`0xC474B8FC`) in `HKCU\Software\Microsoft\Windows\DWM`, and upgraded `DesktopProfile.TaskbarTexture()` + `TaskbarBordersV=2,0`.
+  - **Explorer Cache Ordering & Control Panel Revival (`SevenSetup.cs`, `tools/own_modules.py`):** Moved `ClearExplorerIconCache()` while `explorer.exe` is stopped in `SevenSetup.ApplyAsync` / `RestoreAsync` so locked `iconcache_*.db` files clear reliably, broadcast DWM/theme settings after startup, and enabled already-verified `control-panel-revival` in `seven`. Reuses **`WinMim-Seven-Pack-0.3.1.zip`** unchanged.
+
 ## 0.3.1 Preview
 
 - **Full Out-of-the-Box Windows 7 Aero Mode (`WinMim-Seven-Pack-0.3.1.zip`, `SevenThemePack.cs`, `ThemePreparation.cs`, `SevenSetup.cs`):**

@@ -56,14 +56,19 @@ public sealed class DesktopController
         var receipt=transactions.Apply(plan,allowProfileUpdate:true);
         DesktopBackend.NotifySettingsChanged();return receipt;
     }
-    public Receipt Apply(string style,string wallpaper,string? button,IProgress<string>? progress=null,CancellationToken cancellationToken=default,string? privateIconPack=null,SevenThemePack? sevenPack=null)
+    public static string OpenShellExecutable => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+        "Open-Shell",
+        "StartMenu.exe");
+
+    public Receipt Apply(string style,string wallpaper,string? button,IProgress<string>? progress=null,CancellationToken cancellationToken=default,string? privateIconPack=null,SevenThemePack? sevenPack=null,bool startOpenShell=true)
     {
         EnsureLab();
-        string shell=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Open-Shell","StartMenu.exe");
+        string shell=OpenShellExecutable;
         if(!File.Exists(shell))throw new FileNotFoundException(UiText.Get("DesktopController.InstallOpenShellFirst"),shell);
         var plan=DesktopProfile.BuildSeven(Root,style,wallpaper,button,taskbarPreferences:TaskbarSettings(),privateIconPack:privateIconPack,sevenPack:sevenPack);
         var receipt=transactions.Apply(plan,progress,cancellationToken,allowProfileUpdate:true);
-        RefreshShell(shell,progress);
+        RefreshShell(shell,progress,startOpenShell);
         return receipt;
     }
     public Receipt Restore(IProgress<string>? progress=null, bool allowElevated = false)
@@ -73,14 +78,14 @@ public sealed class DesktopController
         var receipt=transactions.Rollback(latest.FilePath,progress,TaskbarPreferences.UserSettingIdentities,IsSevenRuntimeMutableChange);
         while(receipt.Status=="RolledBack" && History(false).FirstOrDefault(r=>r.Status!="RolledBack") is {} previous)
             receipt=transactions.Rollback(previous.FilePath,progress,TaskbarPreferences.UserSettingIdentities,IsSevenRuntimeMutableChange);
-        RefreshShell(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Open-Shell","StartMenu.exe"),progress);
+        RefreshShell(OpenShellExecutable,progress,startOpenShell:false,stopOpenShell:true);
         return receipt;
     }
     internal Receipt RollbackUpdate(string receiptPath,IProgress<string>? progress)
     {
         EnsureLab();
         var receipt=transactions.Rollback(receiptPath,progress,TaskbarPreferences.UserSettingIdentities,IsSevenRuntimeMutableChange);
-        RefreshShell(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Open-Shell","StartMenu.exe"),progress);
+        RefreshShell(OpenShellExecutable,progress,startOpenShell:false,stopOpenShell:true);
         return receipt;
     }
     internal static bool IsSevenRuntimeMutableChange(JournalEntry entry, ValueState state)
@@ -175,15 +180,113 @@ public sealed class DesktopController
             catch(System.ComponentModel.Win32Exception)when(process.HasExited){}
         }
     }
-    private static void RefreshShell(string shell,IProgress<string>? progress)
+    internal static bool IsOpenShellRunning(string? shell = null)
+    {
+        string target = Path.GetFullPath(shell ?? OpenShellExecutable);
+        int session = Process.GetCurrentProcess().SessionId;
+        foreach (var process in Process.GetProcessesByName("StartMenu"))
+        {
+            using (process)
+            {
+                try
+                {
+                    if (process.HasExited || process.SessionId != session) continue;
+                    string? image = WindowsProcessInfo.ImagePath(process.Id);
+                    if (image is null || string.Equals(Path.GetFullPath(image), target, StringComparison.OrdinalIgnoreCase))
+                        return true;
+                }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
+            }
+        }
+        return false;
+    }
+
+    public static void EnsureOpenShellStarted(string? shell = null, IProgress<string>? progress = null)
+    {
+        string target = shell ?? OpenShellExecutable;
+        if (!File.Exists(target)) return;
+        try
+        {
+            if (IsOpenShellRunning(target))
+            {
+                using var reload = Process.Start(new ProcessStartInfo(target, "-reloadsettings")
+                {
+                    WorkingDirectory = Path.GetDirectoryName(target)!,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                reload?.WaitForExit(2000);
+                return;
+            }
+            // StartMenu.exe ignores -reloadsettings when no live instance holds its desktop mutex.
+            Process.Start(new ProcessStartInfo(target)
+            {
+                WorkingDirectory = Path.GetDirectoryName(target)!,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            })?.Dispose();
+            var deadline = DateTime.UtcNow.AddSeconds(2);
+            while (!IsOpenShellRunning(target) && DateTime.UtcNow < deadline)
+                Thread.Sleep(100);
+        }
+        catch (Exception error)
+        {
+            progress?.Report(UiText.Get("DesktopController.SettingsWereSavedShellRefresh") + error.Message);
+        }
+    }
+
+    public static void StopOpenShell(string? shell = null)
+    {
+        string target = shell ?? OpenShellExecutable;
+        int session = Process.GetCurrentProcess().SessionId;
+        if (File.Exists(target) && IsOpenShellRunning(target))
+        {
+            try
+            {
+                using var exit = Process.Start(new ProcessStartInfo(target, "-exit")
+                {
+                    WorkingDirectory = Path.GetDirectoryName(target)!,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                });
+                exit?.WaitForExit(3000);
+            }
+            catch { }
+            var deadline = DateTime.UtcNow.AddSeconds(2);
+            while (IsOpenShellRunning(target) && DateTime.UtcNow < deadline)
+                Thread.Sleep(100);
+        }
+        foreach (var process in Process.GetProcessesByName("StartMenu"))
+        {
+            using (process)
+            {
+                try
+                {
+                    if (process.HasExited || process.SessionId != session) continue;
+                    string? image = WindowsProcessInfo.ImagePath(process.Id);
+                    if (image is null || string.Equals(Path.GetFullPath(image), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
+                    {
+                        process.Kill();
+                        process.WaitForExit(3000);
+                    }
+                }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
+            }
+        }
+    }
+
+    private static void RefreshShell(string shell,IProgress<string>? progress,bool startOpenShell=true,bool stopOpenShell=false)
     {
         // A committed transaction remains committed if a component can't refresh.
         try
         {
+            if (stopOpenShell) StopOpenShell(shell);
             DesktopBackend.NotifySettingsChanged();
             DesktopIconOverrides.Refresh();
             try { XpDesktopResources.RefreshCursors(); } catch { }
-            if(File.Exists(shell))Process.Start(new ProcessStartInfo(shell,"-reloadsettings"){UseShellExecute=false,CreateNoWindow=true})?.Dispose();
+            if (startOpenShell && !stopOpenShell) EnsureOpenShellStarted(shell, progress);
         }
         catch(Exception error){progress?.Report(UiText.Get("DesktopController.SettingsWereSavedShellRefresh")+error.Message);}
     }
