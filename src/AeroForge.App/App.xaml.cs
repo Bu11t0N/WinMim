@@ -84,13 +84,18 @@ public partial class App : Application
                 try
                 {
                     string content = Path.Combine(AppContext.BaseDirectory, "content");
+                    bool elevated = WindowsBackend.Inspect().IsAdministrator;
                     await Task.Run(async () =>
                     {
                         bool classicRecovery = e.Args[0] == "--restore-classic" || Classic95Setup.HasRecoveryWork;
                         if (classicRecovery)
-                            await Classic95Setup.ForRecovery(content).RestoreAsync();
-                        if (e.Args[0] == "--restore-theme" && new SevenSetup(content).HasRecoveryWork)
-                            await new SevenSetup(content).RestoreAsync();
+                            await Classic95Setup.ForRecovery(content).RestoreAsync(allowElevated: elevated);
+                        if (e.Args[0] == "--restore-theme" && Directory.Exists(content) && new SevenSetup(content).HasRecoveryWork)
+                            await new SevenSetup(content).RestoreAsync(allowElevated: elevated);
+                        if (e.Args[0] == "--restore-theme" && XpSystemThemesMirror.HasRecoveryWork)
+                            await new MachineSeven().RestoreElevatedAsync(MachineSeven.XpProfileId);
+                        if (e.Args[0] == "--restore-theme" && new MachineSeven().HasRecoveryWork)
+                            await new MachineSeven().RestoreElevatedAsync();
                     });
                     MessageBox.Show(UiText.Get("App.xaml.RecoveryCompleted"),
                         UiText.Get("App.xaml.WinMimRecovery"), MessageBoxButton.OK, MessageBoxImage.Information);

@@ -76,15 +76,19 @@ public sealed class XpThemePack
     {
         if (File.Exists(Selection))
         {
-            string selected = JsonFile.Read<string>(Selection);
-            var pack = ReadPersonalManifest(selected);
-            string safeManifest = EnsureDwmAccessiblePack(pack, selected);
-            if (!safeManifest.Equals(selected, StringComparison.OrdinalIgnoreCase))
+            string? selected = null;
+            try { selected = JsonFile.Read<string>(Selection); } catch { }
+            if (!string.IsNullOrWhiteSpace(selected) && File.Exists(selected))
             {
-                JsonFile.Write(Selection, safeManifest);
-                return ReadPersonalManifest(safeManifest);
+                var pack = ReadPersonalManifest(selected);
+                string safeManifest = EnsureDwmAccessiblePack(pack, selected);
+                if (!safeManifest.Equals(selected, StringComparison.OrdinalIgnoreCase))
+                {
+                    JsonFile.Write(Selection, safeManifest);
+                    return ReadPersonalManifest(safeManifest);
+                }
+                return pack;
             }
-            return pack;
         }
         string userManifest = Path.Combine(UserAssets, "manifest.json");
         if (File.Exists(userManifest)) return ReadPersonalManifest(userManifest);
@@ -196,6 +200,17 @@ public sealed class XpThemePack
     public static XpThemePack? TryReadDefault(string content)
     {
         try { return ReadDefault(content); }
+        catch { return null; }
+    }
+
+    internal static string? TryGetSelectedPackDirectory()
+    {
+        try
+        {
+            if (!File.Exists(Selection)) return null;
+            string selected = JsonFile.Read<string>(Selection);
+            return string.IsNullOrWhiteSpace(selected) ? null : Path.GetDirectoryName(Path.GetFullPath(selected));
+        }
         catch { return null; }
     }
 

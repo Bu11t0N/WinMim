@@ -6,9 +6,46 @@ using Microsoft.Win32;
 
 namespace AeroForge.Core;
 
-[SupportedOSPlatform("windows")]
-public sealed class DesktopBackend(string root,bool preserveStyleMetrics=false) : IChangeBackend
+public interface IRollbackFallbackBackend
 {
+    ValueState ResolveRollbackState(Change change, ValueState recordedBefore);
+}
+
+[SupportedOSPlatform("windows")]
+public sealed class DesktopBackend(string root,bool preserveStyleMetrics=false) : IChangeBackend, IRollbackFallbackBackend
+{
+    public ValueState ResolveRollbackState(Change change, ValueState recordedBefore)
+    {
+        if (change.Kind == ChangeKind.Wallpaper
+            && recordedBefore.Exists
+            && !string.IsNullOrEmpty(recordedBefore.Value)
+            && !File.Exists(recordedBefore.Value))
+        {
+            string stock = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Web\Wallpaper\Windows\img0.jpg");
+            string fallback = File.Exists(stock) ? Path.GetFullPath(stock).ToUpperInvariant() : "";
+            return new ValueState { Exists = true, Kind = "Wallpaper", Value = fallback };
+        }
+        if (change.Kind == ChangeKind.VisualStyle)
+        {
+            bool needsFallback = !recordedBefore.Exists || string.IsNullOrWhiteSpace(recordedBefore.Value);
+            if (!needsFallback)
+            {
+                try
+                {
+                    var style = VisualStyleState.Decode(recordedBefore.Value!);
+                    needsFallback = !File.Exists(style.Path);
+                }
+                catch { needsFallback = true; }
+            }
+            if (needsFallback)
+            {
+                string aero = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Resources\Themes\Aero\aero.msstyles");
+                if (File.Exists(aero))
+                    return new ValueState { Exists = true, Kind = "VisualStyle", Value = new VisualStyleState(aero, "NormalColor", "NormalSize").Encode() };
+            }
+        }
+        return recordedBefore;
+    }
     private readonly WindowsBackend filesAndRegistry = new(root, allowDesktopSettings: true);
     public void Validate(Change change)
     {

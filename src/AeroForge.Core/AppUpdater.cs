@@ -19,7 +19,7 @@ public sealed record UpdateCheckResult(
 public static class AppUpdater
 {
     public const string RepositoryUrl = "https://github.com/Bu11t0N/WinMim";
-    public const string ReleasesApiUrl = "https://api.github.com/repos/Bu11t0N/WinMim/releases?per_page=10";
+    public const string ReleasesApiUrl = "https://api.github.com/repos/Bu11t0N/WinMim/releases?per_page=30";
     public const string LatestReleaseApiUrl = ReleasesApiUrl;
     private const string AllowedDownloadPrefix = "https://github.com/Bu11t0N/WinMim/releases/download/";
     private const long MaxInstallerBytes = 128L * 1024 * 1024;
@@ -60,10 +60,17 @@ public static class AppUpdater
         new(Math.Max(0, v.Major), Math.Max(0, v.Minor), Math.Max(0, v.Build));
 
     /// <summary>
-    /// Removes leftover cached Setup.exe installers and old superseded XP pack ZIPs
+    /// Removes leftover cached Setup.exe installers, partial downloads, old superseded XP pack ZIPs,
+    /// and (when no appearance is currently applied) old superseded imported XP pack directories
     /// so previous versions never accumulate on disk.
     /// </summary>
-    public static int CleanupOldArtifacts(string? updatesDir = null, string? downloadsDir = null, string? keepInstallerPath = null)
+    public static int CleanupOldArtifacts(
+        string? updatesDir = null,
+        string? downloadsDir = null,
+        string? keepInstallerPath = null,
+        string? importedPacksDir = null,
+        string? activePackDir = null,
+        bool? hasActiveRecovery = null)
     {
         int removed = 0;
         string upd = updatesDir ?? UpdatesDirectory;
@@ -75,7 +82,9 @@ public static class AppUpdater
                 if (keepFull is not null && string.Equals(Path.GetFullPath(file), keepFull, StringComparison.OrdinalIgnoreCase))
                     continue;
                 string name = Path.GetFileName(file);
-                if (!name.StartsWith("WinMim-Preview-", StringComparison.OrdinalIgnoreCase)) continue;
+                bool staleInstaller = name.StartsWith("WinMim-", StringComparison.OrdinalIgnoreCase)
+                    && (name.EndsWith("-Setup.exe", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".part", StringComparison.OrdinalIgnoreCase));
+                if (!staleInstaller) continue;
                 try { File.Delete(file); removed++; } catch { }
             }
         }
@@ -92,6 +101,25 @@ public static class AppUpdater
                 try { oldPack.Delete(); removed++; } catch { }
             }
         }
+
+        bool recoveryActive = hasActiveRecovery ?? (OperatingSystem.IsWindows() && Classic95Setup.HasRecoveryWork);
+        if (!recoveryActive)
+        {
+            string imported = importedPacksDir ?? Path.Combine(XpThemePack.UserAssets, "Imported");
+            if (Directory.Exists(imported))
+            {
+                string? activeFull = string.IsNullOrWhiteSpace(activePackDir)
+                    ? XpThemePack.TryGetSelectedPackDirectory()
+                    : Path.GetFullPath(activePackDir);
+                foreach (string dir in Directory.EnumerateDirectories(imported, "pack-*"))
+                {
+                    string dirFull = Path.GetFullPath(dir);
+                    if (activeFull is not null && string.Equals(dirFull, activeFull, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    try { Directory.Delete(dirFull, recursive: true); removed++; } catch { }
+                }
+            }
+        }
         return removed;
     }
 
@@ -104,7 +132,15 @@ public static class AppUpdater
         var current = Normalize(currentOverride ?? CurrentVersion);
         using var client = CreateClient(transport);
         using var response = await client.GetAsync(apiUrlOverride ?? LatestReleaseApiUrl, token);
-        response.EnsureSuccessStatusCode();
+        if (!response.IsSuccessStatusCode)
+        {
+            if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+                throw new HttpRequestException(UiText.Get("Updater.RateLimited"), null, response.StatusCode);
+            throw new HttpRequestException(
+                UiText.Format("Updater.CheckFailed", (int)response.StatusCode, response.ReasonPhrase ?? response.StatusCode.ToString()),
+                null,
+                response.StatusCode);
+        }
         string json = await response.Content.ReadAsStringAsync(token);
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -158,7 +194,7 @@ public static class AppUpdater
                 string name = asset.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
                 string url = asset.TryGetProperty("browser_download_url", out var u) ? u.GetString() ?? "" : "";
                 long size = asset.TryGetProperty("size", out var s) && s.TryGetInt64(out long sv) ? sv : 0;
-                if (name.StartsWith("WinMim-Preview-", StringComparison.OrdinalIgnoreCase)
+                if (name.StartsWith("WinMim-", StringComparison.OrdinalIgnoreCase)
                     && name.EndsWith("-x64-Setup.exe", StringComparison.OrdinalIgnoreCase)
                     && url.StartsWith(AllowedDownloadPrefix, StringComparison.OrdinalIgnoreCase))
                 {
@@ -199,54 +235,62 @@ public static class AppUpdater
         string partial = target + ".part";
         try { if (File.Exists(partial)) File.Delete(partial); } catch { }
 
-        using var client = CreateClient(transport, TimeSpan.FromMinutes(10));
-        using var response = await client.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, token);
-        response.EnsureSuccessStatusCode();
-
-        long total = response.Content.Headers.ContentLength ?? update.AssetSize;
-        if (total > MaxInstallerBytes)
-            throw new InvalidDataException("Installer exceeds maximum expected size.");
-
-        await using (var remote = await response.Content.ReadAsStreamAsync(token))
-        await using (var local = File.Create(partial))
+        try
         {
-            byte[] buffer = new byte[64 * 1024];
-            long readTotal = 0;
-            int lastPercent = -1;
-            int read;
-            while ((read = await remote.ReadAsync(buffer, token)) > 0)
+            using var client = CreateClient(transport, TimeSpan.FromMinutes(10));
+            using var response = await client.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, token);
+            response.EnsureSuccessStatusCode();
+
+            long? exactLength = response.Content.Headers.ContentLength;
+            long total = exactLength ?? update.AssetSize;
+            if (total > MaxInstallerBytes)
+                throw new InvalidDataException("Installer exceeds maximum expected size.");
+
+            await using (var remote = await response.Content.ReadAsStreamAsync(token))
+            await using (var local = File.Create(partial))
             {
-                readTotal += read;
-                if (readTotal > MaxInstallerBytes)
-                    throw new InvalidDataException("Installer download exceeded maximum allowed size.");
-                await local.WriteAsync(buffer.AsMemory(0, read), token);
-                if (total > 0)
+                byte[] buffer = new byte[64 * 1024];
+                long readTotal = 0;
+                int lastPercent = -1;
+                int read;
+                while ((read = await remote.ReadAsync(buffer, token)) > 0)
                 {
-                    int pct = (int)(readTotal * 100 / total);
-                    if (pct != lastPercent && (pct % 5 == 0 || pct == 100))
+                    readTotal += read;
+                    if (readTotal > MaxInstallerBytes)
+                        throw new InvalidDataException("Installer download exceeded maximum allowed size.");
+                    await local.WriteAsync(buffer.AsMemory(0, read), token);
+                    if (total > 0)
                     {
-                        lastPercent = pct;
-                        progress?.Report(UiText.Format("Updater.DownloadingPercent", update.LatestVersion.ToString(3), pct));
+                        int pct = (int)(readTotal * 100 / total);
+                        if (pct != lastPercent && (pct % 5 == 0 || pct == 100))
+                        {
+                            lastPercent = pct;
+                            progress?.Report(UiText.Format("Updater.DownloadingPercent", update.LatestVersion.ToString(3), pct));
+                        }
                     }
                 }
+                if (readTotal < 64)
+                    throw new InvalidDataException("Downloaded installer is empty or truncated.");
+                if (exactLength.HasValue && readTotal != exactLength.Value)
+                    throw new InvalidDataException("Downloaded installer size does not match Content-Length.");
             }
-            if (readTotal < 64)
-                throw new InvalidDataException("Downloaded installer is empty or truncated.");
-        }
 
-        // Basic PE executable sanity check (MZ signature)
-        byte[] header = new byte[2];
-        await using (var verify = File.OpenRead(partial))
-        {
-            if (await verify.ReadAsync(header, token) < 2 || header[0] != (byte)'M' || header[1] != (byte)'Z')
+            // Basic PE executable sanity check (MZ signature)
+            byte[] header = new byte[2];
+            await using (var verify = File.OpenRead(partial))
             {
-                try { File.Delete(partial); } catch { }
-                throw new InvalidDataException("Downloaded update is not a valid Windows executable.");
+                if (await verify.ReadAsync(header, token) < 2 || header[0] != (byte)'M' || header[1] != (byte)'Z')
+                    throw new InvalidDataException("Downloaded update is not a valid Windows executable.");
             }
-        }
 
-        File.Move(partial, target, overwrite: true);
-        return target;
+            File.Move(partial, target, overwrite: true);
+            return target;
+        }
+        catch
+        {
+            try { if (File.Exists(partial)) File.Delete(partial); } catch { }
+            throw;
+        }
     }
 
     [SupportedOSPlatform("windows")]

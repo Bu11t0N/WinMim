@@ -1399,8 +1399,186 @@ Test("XP 0.2.9 visual parity sets PageSpaceControlSizer, XP toolbar icons, Defau
         xp.Changes.Single(c => c.Kind == ChangeKind.Registry && c.ValueName == "MenuItems2").Value!)!;
     Assert(menuItems2.Contains("DefaultsItem.Command=defaults"), "XP right column must include Set Program Access and Defaults");
 });
+Test("XP Restore accepts OS/Explorer/Open-Shell runtime-mutated keys and offline WinMimXP styles without Conflict", () =>
+{
+    var runtimeKeys = new Change[]
+    {
+        new() { Kind = ChangeKind.Registry, Target = @"HKCU\Software\OpenShell\ClassicExplorer", ValueName = "ShowedToolbar", ValueKind = "DWord", Value = "0" },
+        new() { Kind = ChangeKind.Registry, Target = @"HKCU\Software\OpenShell\StartMenu", ValueName = "ShowedStyle2", ValueKind = "DWord", Value = "1" },
+        new() { Kind = ChangeKind.Registry, Target = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Modules\GlobalSettings\Sizer", ValueName = "PageSpaceControlSizer", ValueKind = "Binary", Value = "AAAA" },
+        new() { Kind = ChangeKind.Registry, Target = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel", ValueName = "AllItemsIconView", ValueKind = "DWord", Value = "0" },
+        new() { Kind = ChangeKind.Registry, Target = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel", ValueName = "StartupPage", ValueKind = "DWord", Value = "0" },
+        new() { Kind = ChangeKind.Registry, Target = @"HKCU\Software\Microsoft\Windows\Shell\Bags\1\Desktop", ValueName = "IconSize", ValueKind = "DWord", Value = "32" },
+        new() { Kind = ChangeKind.Registry, Target = DesktopRegistryPolicy.Advanced, ValueName = "ShowStatusBar", ValueKind = "DWord", Value = "0" },
+        new() { Kind = ChangeKind.Registry, Target = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", ValueName = "EnableTransparency", ValueKind = "DWord", Value = "0" },
+        new() { Kind = ChangeKind.Registry, Target = DesktopRegistryPolicy.Shell, ValueName = "SkinC2", ValueKind = "String", Value = "WinMim XP" },
+    };
+    foreach (var ch in runtimeKeys)
+        Assert(XpThemesCatalog.IsThemeSwitchManagedChange(ch), $"Expected runtime-mutated key {ch.Target}\\{ch.ValueName} to be accepted on XP Restore");
+
+    var mem = new MemoryBackend();
+    var mgr = new TransactionManager(mem, NewState());
+    var receipt = mgr.Apply(new Plan { ProfileId = "desktop-windows-xp", Changes = runtimeKeys.ToList() });
+    // Simulate OS / Open-Shell runtime edits after Apply (e.g. ShowedToolbar=1, Classic View=1, larger IconSize)
+    mem.Write(runtimeKeys[0], new() { Exists = true, Kind = "DWord", Value = "1" });
+    mem.Write(runtimeKeys[3], new() { Exists = true, Kind = "DWord", Value = "1" });
+    mem.Write(runtimeKeys[5], new() { Exists = true, Kind = "DWord", Value = "48" });
+    mgr.RollbackOwned(acceptCurrentState: (entry, _) => XpThemesCatalog.IsThemeSwitchManagedChange(entry.Change));
+    Assert(mgr.History(false).Single().Status == "RolledBack", "Runtime OS mutations must roll back cleanly without Conflict");
+
+    string mirrorStyle = Path.Combine(XpThemesCatalog.SystemThemesMirrorDirectory, "Homestead", "Homestead.msstyles");
+    string localXpStyle = Path.Combine(Classic95Setup.Data, "Classic95", "XP", "Luna", "Luna.msstyles");
+    Assert(XpThemesCatalog.IsManagedXpVisualStyle(mirrorStyle, pack: null, requireExists: false), "Offline recovery must accept WinMimXP mirror style when pack is null");
+    Assert(XpThemesCatalog.IsManagedXpVisualStyle(localXpStyle, pack: null, requireExists: false), "Offline recovery must accept staged Classic95 XP style");
+    Assert(!XpThemesCatalog.IsManagedXpVisualStyle(@"C:\ThirdParty\AlienTheme.msstyles", pack: null, requireExists: false), "Foreign third-party visual style must remain protected");
+});
+Test("rollback retires locked .skin, RetroBar.exe, and XpSystemThemesMirror binaries cleanly", () =>
+{
+    string root = NewState();
+    var backend = new WindowsBackend(root);
+    var manager = new TransactionManager(backend, NewState());
+    byte[] peBytes = File.ReadAllBytes(Path.Combine(Environment.SystemDirectory, "version.dll"));
+    var skin = new Change { Kind = ChangeKind.File, Target = "XP/Menu/WinMim XP.skin", Content = peBytes };
+    var retroBar = new Change { Kind = ChangeKind.File, Target = "Runtime/RetroBar/RetroBar.exe", Content = peBytes };
+    var mirrorStyle = new Change { Kind = ChangeKind.File, Target = "Shell/NormalColor/shellstyle.dll", Content = peBytes };
+    var receipt = manager.Apply(PlanOf(skin, retroBar, mirrorStyle));
+
+    nint h1 = 0, h2 = 0, h3 = 0;
+    try
+    {
+        h1 = System.Runtime.InteropServices.NativeLibrary.Load(SafePath.Under(root, skin.Target));
+        h2 = System.Runtime.InteropServices.NativeLibrary.Load(SafePath.Under(root, retroBar.Target));
+        h3 = System.Runtime.InteropServices.NativeLibrary.Load(SafePath.Under(root, mirrorStyle.Target));
+        var restored = manager.Rollback(receipt.FilePath);
+        Assert(restored.Status == "RolledBack", "Locked .skin, RetroBar, and mirror DLL files must roll back via retirement");
+        Assert(!backend.Read(skin).Exists && !backend.Read(retroBar).Exists && !backend.Read(mirrorStyle).Exists);
+    }
+    finally
+    {
+        if (h1 != 0) System.Runtime.InteropServices.NativeLibrary.Free(h1);
+        if (h2 != 0) System.Runtime.InteropServices.NativeLibrary.Free(h2);
+        if (h3 != 0) System.Runtime.InteropServices.NativeLibrary.Free(h3);
+    }
+    backend.CleanupRetiredModules();
+    Assert(!Directory.Exists(Path.Combine(root, "Data/Engine/Retired")), "All retired binaries should be deleted cleanly after unload");
+});
+Test("DesktopBackend resolves safe fallbacks when original wallpaper or visual style disappeared before Restore", () =>
+{
+    var desktopBackend = new DesktopBackend(NewState());
+    string deletedWallpaper = Path.Combine(NewState(), "SpotlightTemp.jpg");
+    var wallpaperChange = new Change { Kind = ChangeKind.Wallpaper, Target = "Windows.Wallpaper", ValueKind = "Wallpaper" };
+    var wallpaperFallback = desktopBackend.ResolveRollbackState(wallpaperChange, new() { Exists = true, Kind = "Wallpaper", Value = deletedWallpaper });
+    Assert(wallpaperFallback.Exists && wallpaperFallback.Kind == "Wallpaper");
+    string stockImg0 = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Web\Wallpaper\Windows\img0.jpg");
+    if (File.Exists(stockImg0))
+        Assert(string.Equals(wallpaperFallback.Value, Path.GetFullPath(stockImg0).ToUpperInvariant(), StringComparison.Ordinal));
+    else
+        Assert(wallpaperFallback.Value == "");
+
+    var styleChange = new Change { Kind = ChangeKind.VisualStyle, Target = "Windows.VisualStyle", ValueKind = "VisualStyle" };
+    var styleFallback = desktopBackend.ResolveRollbackState(styleChange, new() { Exists = false, Kind = "VisualStyle", Value = "" });
+    string aeroPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), @"Resources\Themes\Aero\aero.msstyles");
+    if (File.Exists(aeroPath))
+        Assert(styleFallback.Exists && VisualStyleState.Decode(styleFallback.Value!).Path.Equals(aeroPath, StringComparison.OrdinalIgnoreCase));
+
+    // Also verify TransactionManager uses IRollbackFallbackBackend when rolling back a missing original target.
+    var memWithFallback = new FallbackMemoryBackend();
+    var wpPlan = new Plan { Changes = [new() { Kind = ChangeKind.Wallpaper, Target = "Windows.Wallpaper", ValueKind = "Wallpaper", Value = @"C:\XP\Bliss.bmp" }] };
+    memWithFallback.Values["Windows.Wallpaper"] = new() { Exists = true, Kind = "Wallpaper", Value = deletedWallpaper };
+    var mgr = new TransactionManager(memWithFallback, NewState());
+    var receipt = mgr.Apply(wpPlan);
+    var rb = mgr.Rollback(receipt.FilePath);
+    Assert(rb.Status == "RolledBack" && memWithFallback.Read(wallpaperChange).Value == "FALLBACK_WALLPAPER");
+});
+Test("AppUpdater handles 403 rate limits, cleans failed .part files, rejects truncated installers, and sweeps superseded Imported packs", () =>
+{
+    bool threwRateLimit = false;
+    try
+    {
+        AppUpdater.CheckForUpdateAsync(new StatusHandler(System.Net.HttpStatusCode.Forbidden, []), currentOverride: new Version(0, 3, 0)).GetAwaiter().GetResult();
+    }
+    catch (HttpRequestException ex)
+    {
+        threwRateLimit = ex.StatusCode == System.Net.HttpStatusCode.Forbidden && !string.IsNullOrWhiteSpace(ex.Message);
+    }
+    Assert(threwRateLimit, "GitHub 403 rate limit must surface a friendly localized HttpRequestException");
+
+    string stableJson = "[{\"tag_name\":\"v0.3.0\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"WinMim-0.3.0-x64-Setup.exe\",\"size\":128,\"browser_download_url\":\"https://github.com/Bu11t0N/WinMim/releases/download/v0.3.0/WinMim-0.3.0-x64-Setup.exe\"}]}]";
+    var stableCheck = AppUpdater.CheckForUpdateAsync(new SyntheticRelease(Encoding.UTF8.GetBytes(stableJson)), currentOverride: new Version(0, 2, 9)).GetAwaiter().GetResult();
+    Assert(stableCheck.UpdateAvailable && stableCheck.AssetName == "WinMim-0.3.0-x64-Setup.exe");
+
+    string updDir = Path.Combine(NewState(), "Updates");
+    Directory.CreateDirectory(updDir);
+    bool threwTruncated = false;
+    try
+    {
+        AppUpdater.DownloadInstallerAsync(stableCheck, transport: new TruncatedInstallerHandler(), destinationDir: updDir).GetAwaiter().GetResult();
+    }
+    catch (InvalidDataException) { threwTruncated = true; }
+    Assert(threwTruncated, "Truncated download vs Content-Length must fail verification");
+    Assert(!Directory.EnumerateFiles(updDir, "*.part").Any(), "Failed download must delete leftover .part files");
+
+    string importedRoot = Path.Combine(NewState(), "Imported");
+    string oldPackDir = Path.Combine(importedRoot, "pack-old");
+    string activePackDir = Path.Combine(importedRoot, "pack-active");
+    Directory.CreateDirectory(oldPackDir);
+    Directory.CreateDirectory(activePackDir);
+    File.WriteAllText(Path.Combine(oldPackDir, "marker.txt"), "old");
+    File.WriteAllText(Path.Combine(activePackDir, "marker.txt"), "active");
+
+    AppUpdater.CleanupOldArtifacts(updDir, Path.Combine(NewState(), "Downloads"), importedPacksDir: importedRoot, activePackDir: activePackDir, hasActiveRecovery: true);
+    Assert(Directory.Exists(oldPackDir), "Pack directories must be preserved while an appearance is active");
+    AppUpdater.CleanupOldArtifacts(updDir, Path.Combine(NewState(), "Downloads"), importedPacksDir: importedRoot, activePackDir: activePackDir, hasActiveRecovery: false);
+    Assert(!Directory.Exists(oldPackDir) && Directory.Exists(activePackDir), "Superseded pack dirs should be cleaned when inactive while keeping active pack");
+});
+Test("branding WinMim.ico contains valid multi-size PNG frames and WinMim.wxs sets ARPPRODUCTICON", () =>
+{
+    string dir = AppContext.BaseDirectory;
+    while (dir != null && !File.Exists(Path.Combine(dir, "installer", "WinMim.wxs")))
+        dir = Path.GetDirectoryName(dir)!;
+    Assert(dir != null);
+    byte[] ico = File.ReadAllBytes(Path.Combine(dir!, "assets", "branding", "WinMim.ico"));
+    Assert(ico.Length > 22 && BitConverter.ToUInt16(ico, 0) == 0 && BitConverter.ToUInt16(ico, 2) == 1);
+    ushort frameCount = BitConverter.ToUInt16(ico, 4);
+    Assert(frameCount >= 6, $"Expected multi-resolution ICO, found {frameCount} frames");
+    var widths = Enumerable.Range(0, frameCount).Select(i => ico[6 + i * 16] == 0 ? 256 : (int)ico[6 + i * 16]).ToHashSet();
+    Assert(widths.Contains(16) && widths.Contains(32) && widths.Contains(256), "WinMim.ico must include 16, 32, and 256 px frames");
+    string wxs = File.ReadAllText(Path.Combine(dir!, "installer", "WinMim.wxs"));
+    Assert(wxs.Contains("ARPPRODUCTICON") && wxs.Contains("WinMimIcon.exe"), "WinMim.wxs must wire ARPPRODUCTICON");
+});
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;
+
+sealed class FallbackMemoryBackend : IChangeBackend, IRollbackFallbackBackend
+{
+    public Dictionary<string, ValueState> Values { get; } = [];
+    public void Validate(Change change) { }
+    public ValueState Read(Change c) => Values.GetValueOrDefault(c.Target) ?? new();
+    public void Write(Change c, ValueState s) { if (s.Exists) Values[c.Target] = s; else Values.Remove(c.Target); }
+    public ValueState ResolveRollbackState(Change c, ValueState recordedBefore) =>
+        new() { Exists = true, Kind = "Wallpaper", Value = "FALLBACK_WALLPAPER" };
+}
+
+sealed class StatusHandler(System.Net.HttpStatusCode statusCode, byte[] body) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+        Task.FromResult(new HttpResponseMessage(statusCode) { Content = new ByteArrayContent(body) });
+}
+
+sealed class TruncatedInstallerHandler : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        byte[] actual = new byte[128];
+        actual[0] = (byte)'M'; actual[1] = (byte)'Z';
+        var msg = new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new MemoryStream(actual))
+        };
+        msg.Content.Headers.ContentLength = 4096; // Advertise larger size than delivered to simulate truncated transfer
+        return Task.FromResult(msg);
+    }
+}
 
 sealed class MemoryBackend : IChangeBackend
 {

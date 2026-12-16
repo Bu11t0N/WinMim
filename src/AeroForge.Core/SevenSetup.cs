@@ -97,7 +97,10 @@ public sealed class SevenSetup
         result.Add(new(UiText.Get("SevenSetup.SevenProfile"),plan.Blockers.Count==0,string.Join("; ",plan.Blockers)));
         bool foreign=false;
         foreach(var process in Process.GetProcessesByName("windhawk"))
-            using(process)if(!string.Equals(WindowsProcessInfo.ImagePath(process.Id),host.Executable,StringComparison.OrdinalIgnoreCase))foreign=true;
+            using(process)
+                try { if(!string.Equals(WindowsProcessInfo.ImagePath(process.Id),host.Executable,StringComparison.OrdinalIgnoreCase))foreign=true; }
+                catch (System.ComponentModel.Win32Exception) { }
+                catch (InvalidOperationException) { }
         result.Add(new(UiText.Get("SevenSetup.Engine"),!foreign,foreign?UiText.Get("SevenSetup.StopTheOtherWindhawkInstanceFirst"):UiText.Get("SevenSetup.NoConflictingInstances")));
         try{result.Add(new(UiText.Get("SevenSetup.SystemSettings"),true,MachineSeven.IsConfigured()?UiText.Get("SevenSetup.ClassicVolumeAndActionCenterSettingsAre"):UiText.Get("SevenSetup.WindowsMayAskForAdministratorApprovalTo")));}
         catch(Exception error){result.Add(new(UiText.Get("SevenSetup.SystemSettings"),false,error.Message));}

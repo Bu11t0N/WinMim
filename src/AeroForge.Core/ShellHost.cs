@@ -71,6 +71,7 @@ public sealed class ShellHost(string hostRoot, Catalog catalog)
             using (p)
                 try { if (string.Equals(WindowsProcessInfo.ImagePath(p.Id), Executable, StringComparison.OrdinalIgnoreCase)) return true; }
                 catch (System.ComponentModel.Win32Exception) { }
+                catch (InvalidOperationException) { }
         }
         return false;
     }
@@ -139,7 +140,25 @@ public sealed class ShellHost(string hostRoot, Catalog catalog)
             using var p = Process.Start(start);
             if (p != null) await p.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
         }
-        for (int i = 0; i < 60 && (IsRunning() || IsHelperRunning()); i++) await Task.Delay(250);
+        for (int i = 0; i < 60 && (IsRunning() || IsHelperRunning()); i++)
+        {
+            if (i >= 12 && !IsRunning() && IsHelperRunning())
+            {
+                string helper = SafePath.Under(root, "windhawk-x64-helper.exe");
+                foreach (var proc in Process.GetProcessesByName("windhawk-x64-helper"))
+                {
+                    using (proc)
+                        try
+                        {
+                            if (string.Equals(WindowsProcessInfo.ImagePath(proc.Id), helper, StringComparison.OrdinalIgnoreCase))
+                                proc.Kill();
+                        }
+                        catch (System.ComponentModel.Win32Exception) { }
+                        catch (InvalidOperationException) { }
+                }
+            }
+            await Task.Delay(250);
+        }
         if (IsRunning()) throw new IOException(UiText.Get("ShellHost.TheEngineIsStillRunningExitFrom"));
         // Give injected processes a brief settle window to finish unloading windhawk.dll / *.whl.
         await Task.Delay(400);

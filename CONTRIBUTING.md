@@ -1,47 +1,43 @@
 # Contributing to WinMim
 
-[Русский](CONTRIBUTING.ru.md) · [Build & Architecture](docs/DEVELOPMENT.md) · [Home](README.md)
+[Русский](CONTRIBUTING.ru.md) · [Development Guide](docs/DEVELOPMENT.md) · [Architecture Priorities](AGENTS.md)
 
-Thank you for helping improve WinMim. Please follow the guidelines below so changes stay reversible, auditable, and safe to test.
+Start with the [README](README.md), [AGENTS.md](AGENTS.md), and [build & test guide](docs/DEVELOPMENT.md).
+
+## Architectural Priorities (Native-First)
+
+Every contribution affecting desktop UX must follow the strict priority hierarchy in [AGENTS.md](AGENTS.md):
+1. Restore preserved original Windows code and functionality.
+2. Modify native Windows components via resources, hooks, and OS mechanisms.
+3. Extend native Windows components to restore lost functionality.
+4. Create standalone custom replacements only when options 1–3 are technically impossible — never merely because a custom UI is easier to write.
 
 ## Development Workflow
 
-1. Install the prerequisites (`.NET 10 SDK`, `Python 3.10+`, `7-Zip`) and run `.\tools\build.ps1 -PrepareNative`.
-2. Keep each pull request focused on one adapter, module, profile, or documentation area.
-3. Run the full verification suite before opening a PR:
-   - `.\tools\build.ps1` (builds `.NET 10` Release, runs all `AeroForge.Tests`, publishes `WinMim.exe` & `AeroForge.Cli.exe`, runs `AeroForge.Cli.exe verify`)
-   - `python -m unittest discover -s tests -p 'test_*.py'`
-   - `python tools/verify_native.py`
-4. If you change desktop or shell behavior, test **Apply → Repeat/Re-import → Reboot/Logon → Restore** in a disposable Windows 10 x64 VM with a snapshot. Record the exact Windows build/UBR, edition, DPI, resolution, dependency versions, and WinMim commit.
-5. In your PR description, list changed behavior, tests run, VM restore result, and any known limitations.
+1. Install prerequisites and run `.\tools\build.ps1 -PrepareNative`.
+2. Work on one adapter, bug fix, or behavior at a time.
+3. Run `.\tools\build.ps1` (C# tests), `python tools/verify_native.py`, and `python -m unittest discover -s tests -p 'test_*.py' -v`.
+4. Test desktop, updater, and installer changes in a disposable Windows 10 x64 VM (builds 19041–19045) with a snapshot. Record the exact Windows build/UBR, dependency versions, and WinMim commit/version.
+5. Describe the changed behavior, automated tests, VM apply/restore results, and remaining limitations in your handoff or pull request.
 
-> [!CAUTION]
-> Never launch the shell engine or inject Windhawk modules into your development host as part of an automated build or unit test. Do not disable antivirus or add security exclusions.
+Do not start the shell engine or inject modules into the development host as part of a build or automated test. Do not disable antivirus or add exclusions.
 
-## Recovery & Journal Invariants
+## Changes and Recovery
 
-- **Write-ahead snapshot first:** record the original state (`Before`) to disk before mutating any file, registry key, visual style, or ACL.
-- **Conflict-safe rollback:** verify current fingerprints against `ExpectedAfter` before restoring; preserve unrelated user/external modifications and surface conflicts instead of blindly overwriting them.
-- **Explicit ownership:** separate external installers (`Open-Shell`, `SecureUxTheme`, `OpenGlass`) and per-profile machine state (`machine-xp` vs `machine-seven`) so restoring one profile never undoes another owner’s changes.
-- **Failure & reboot recovery:** test interrupted apply/rollback paths and post-reboot `--resume-shell` / `--restore-theme` behavior separately from same-session apply/restore.
-- **Honest verification:** a clean compile or unit test run does not count as visual or live-desktop verification.
+- Record the before/after state in the WAL journal for every managed mutation.
+- Handle legitimate OS runtime mutations safely during rollback (via explicit accept predicates or fallback resolution) without silently overwriting unrelated third-party user edits.
+- Keep external installers separate from journaled profile operations.
+- Test interrupted apply, retry recovery, reboot recovery, pre-update restore, and `--uninstall-restore` cleanly.
+- Do not claim visual or runtime verification for a build that was only compiled without VM testing.
 
-## Upstream Code, Locks & Assets
+## Upstream Code and Artwork
 
-- Preserve author headers, license files, and source provenance.
-- Pin upstream versions, commits, and SHA-256 checksums in `third-party.lock.json` and `content/catalog.json`; review hash updates alongside the corresponding source diff.
-- **Never commit** proprietary Microsoft binaries, extracted Windows resource packs (`Luna.msstyles`, XP/7 icons, cursors, sounds, wallpapers), credentials, Microsoft symbol caches, or private VM disk files to Git.
-- Treat `tools/prepare.py` hash updates carefully: a freshly generated hash is not proof of trustworthiness on its own.
+Preserve author headers, licenses, and source provenance. Pin upstream versions/commits and review hash changes alongside source changes. Do not add proprietary binaries, extracted Windows resource packs, credentials, Microsoft symbol caches, installer binaries (`.exe`), or private VM files to Git.
 
 ## Bug Reports
 
-Please include:
-- WinMim version / commit and target profile (`windows-xp`, `windows-95`, `windows-7`, etc.)
-- Exact Windows 10 build, UBR, edition, display resolution, and DPI scaling
-- Installed versions of `Open-Shell`, `SecureUxTheme`, and `OpenGlass` (if applicable)
-- Steps to reproduce, expected behavior, actual behavior, and whether **Restore** succeeded cleanly
-- Screenshots at native resolution/DPI if visual (strip any personal data or credentials from logs/screenshots)
+Include the WinMim version (e.g., `0.3.0 Preview`), profile, exact Windows build/UBR, dependency versions, reproduction steps, expected vs. actual results, and relevant logs (such as `%LOCALAPPDATA%\AeroForge\uninstall-restore-error.txt` or journal IDs). Scrub personal data and credentials from logs and screenshots.
 
-## Licensing
+## Licensing Contributions
 
-Contributions to original WinMim code are licensed under **[GPL-3.0](LICENSE)**. Separately licensed upstream files keep their original licenses and attribution in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Contributions to original WinMim code are provided under the repository's GPL-3.0 license ([LICENSE](LICENSE)). Separately licensed upstream components keep their original terms ([THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)).

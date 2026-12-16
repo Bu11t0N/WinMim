@@ -216,8 +216,11 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
                         {entry.State="Preserved";entry.Error=null;Save(receipt);continue;}
                         throw new IOException(UiText.Get("Transactions.AnotherProgramChangedThisValueTheChange") + entry.Change.Target);
                     }
-                    backend.Write(entry.Change, entry.Before);
-                    if (backend.Read(entry.Change).Fingerprint != entry.Before.Fingerprint)
+                    var targetBefore = backend is IRollbackFallbackBackend fallback
+                        ? fallback.ResolveRollbackState(entry.Change, entry.Before)
+                        : entry.Before;
+                    backend.Write(entry.Change, targetBefore);
+                    if (backend.Read(entry.Change).Fingerprint != targetBefore.Fingerprint)
                         throw new IOException(UiText.Get("Transactions.RecoveryVerificationFailed") + entry.Change.Target);
                 }
                 entry.State = "RolledBack"; entry.Error = null;

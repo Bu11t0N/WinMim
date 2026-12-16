@@ -88,10 +88,10 @@ try {
     Set-Content -LiteralPath $licenseRtf -Value $rtf -Encoding ascii
     New-Item -ItemType Directory -Path (Split-Path -Parent $BundleOutput) -Force | Out-Null
 
-    & $Wix build installer/WinMim.wxs -arch x64 -ext $UiExtension -ext $NetFxExtension -d "Version=$Version" -d "Payload=$payload" -d "LicenseRtf=$licenseRtf" -pdbtype none -out $internalMsi
+    $iconPath = Join-Path $root 'assets/branding/WinMim.ico'
+    & $Wix build installer/WinMim.wxs -arch x64 -ext $UiExtension -ext $NetFxExtension -d "Version=$Version" -d "Payload=$payload" -d "LicenseRtf=$licenseRtf" -d "IconPath=$iconPath" -pdbtype none -out $internalMsi
     if ($LASTEXITCODE -ne 0) { throw 'WiX embedded MSI build failed' }
 
-    $iconPath = Join-Path $root 'assets/branding/WinMim.ico'
     & $Wix build installer/WinMimBundle.wxs -arch x64 -ext $BalExtension -ext $NetFxExtension -d "Version=$Version" -d "MsiPath=$internalMsi" -d "LicenseRtf=$licenseRtf" -d "IconPath=$iconPath" -pdbtype none -out $BundleOutput
     if ($LASTEXITCODE -ne 0) { throw 'WiX Setup.exe build failed' }
     Get-FileHash -LiteralPath $BundleOutput -Algorithm SHA256

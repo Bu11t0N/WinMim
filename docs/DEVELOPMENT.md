@@ -1,87 +1,46 @@
-# Build, Testing & Architecture
+# Build and test WinMim
 
-[Русский](DEVELOPMENT.ru.md) · [Home](../README.md) · [Contributing](../CONTRIBUTING.md)
+[Русский](DEVELOPMENT.ru.md) · [Home](../README.md) · [Architecture Priorities](../AGENTS.md)
 
----
-
-## 1. Prerequisites
-
-On 64-bit Windows:
-- **.NET 10 SDK** (see `global.json` / `Directory.Build.props`)
-- **Python 3.10+** (`pip install -r requirements-dev.txt`)
-- **7-Zip** (required on first `-PrepareNative` run to extract the pinned Windhawk LLVM toolchain and runtime)
-- *(Optional, for MSI)* **WiX Toolset 6.0.2** (`WixToolset.UI.wixext` and `WixToolset.Netfx.wixext`, see [`.github/workflows/validate.yml`](../.github/workflows/validate.yml))
-
----
-
-## 2. Building & Verification Commands
-
-From the repository root in PowerShell:
+On Windows, install the **.NET 10 SDK**, **Python 3.10+**, and **7-Zip** (plus **WiX Toolset 6.x** when building the `.exe` installer). From the repository root in PowerShell:
 
 ```powershell
 python -m pip install -r requirements-dev.txt
-
-# First build: downloads & verifies pinned Windhawk 1.7.3 and RetroBar v1.22.122,
-# compiles all native C++ modules, builds .NET 10 Release, runs Core tests, publishes app & CLI.
 .\tools\build.ps1 -PrepareNative
-
-# Subsequent builds (when native binaries haven't changed):
-.\tools\build.ps1
-
-# Python tool & pack-builder tests:
-python -m unittest discover -s tests -p 'test_*.py'
-
-# Verify SHA-256, PE architecture, and Wh_ModInit exports across all 58 native DLLs:
 python tools/verify_native.py
+python -m unittest discover -s tests -p 'test_*.py' -v
 ```
 
-### Recompiling a Single Native C++ Module
-After editing `src/WinMim.Native/winmim-classic-frames.wh.cpp` or `winmim-shell-behavior.wh.cpp` (and updating its version in `tools/own_modules.py` if bumped):
+`.\tools\build.ps1` compiles all .NET 10 projects and executes the full C# test suite (`tests/AeroForge.Tests`). The first build prepares the pinned Windhawk and RetroBar components (`-PrepareNative`); omit `-PrepareNative` on subsequent builds if native artifacts have not changed.
 
-```powershell
-python tools/build_modules.py --only winmim-classic-frames
-python tools/verify_native.py
-```
+## Build Outputs & Installer (`.exe` Bundle Only)
 
-Build outputs:
-- Desktop app: `build/app/WinMim.exe`
-- CLI & elevation helper: `build/cli/AeroForge.Cli.exe`
-- Native build logs: `build/native-logs/`
-- MSI package (via `tools/build-installer.ps1`): `build/installer/*.msi`
+- **Desktop app:** `build/app/WinMim.exe` (icon: `assets/branding/WinMim.ico`)
+- **CLI:** `build/cli/AeroForge.Cli.exe`
+- **Unified `.exe` Installer (Burn bundle + .NET 10 bootstrapper):**
+  ```powershell
+  .\tools\build-installer.ps1 -Wix path\to\wix.exe -Output build\installer\WinMim-Preview-0.3.0-x64-Setup.exe
+  ```
+  WinMim distributes releases exclusively as a signed/verified `.exe` Burn setup bundle (`WinMim-Preview-<Version>-x64-Setup.exe`), which embeds the internal installer, sets `ARPPRODUCTICON` to `assets/branding/WinMim.ico`, auto-installs .NET 10 Desktop Runtime (x64) if missing, handles `MajorUpgrade` cleanly, and invokes `WinMim.exe --uninstall-restore` before uninstalling. No standalone `.msi` is distributed.
 
----
+## Repository Layout
 
-## 3. Repository Layout
-
-| Path | Purpose |
+| Directory / File | Contents |
 | --- | --- |
-| `src/AeroForge.Core` | Core engine: profiles (`AppearanceCatalog`, `ClassicThemes`, `Classic95Profile`, `DesktopProfile`), WAL `TransactionManager`, backends (`WindowsBackend`, `DesktopBackend`, `RetroBarSettingsBackend`, `ClassicSession`, `MachineSeven`), `ShellHost` (portable Windhawk 1.7.3), `ThemePreparation`, `XpThemePack`, `XpCompatibility`, `UiText` (RU/EN) |
-| `src/AeroForge.App` | WinForms + WPF desktop application (`WinMim.exe`), `NativeMainForm`, `RetroFileBrowser` (`WinMim Files`), `NativeTaskbarProperties`, `WindowSwitcher`, `ExtrasWindow` |
-| `src/AeroForge.Cli` | CLI controller and targeted UAC helper (`AeroForge.Cli.exe`) |
-| `src/WinMim.Native` | Original GPL-3.0 C++ Windhawk modules (`winmim-classic-frames.wh.cpp`, `winmim-shell-behavior.wh.cpp`) and build-time `.inc.cpp` additions |
-| `vendor/windhawk-mods` | 38 hash-pinned upstream Windhawk `.wh.cpp` sources (commit `3f110694...`) |
-| `content/` | Generated `catalog.json`, compiled `modules/{32,64}/*.dll`, pinned `runtime/` & `classic-runtime/`, reference manifests (`content/xp/`, `content/classic95/`), and open-source licenses |
-| `tools/` | Build (`build.ps1`, `build-installer.ps1`, `build_modules.py`, `prepare.py`, `own_modules.py`, `verify_native.py`) and user pack tooling (`pack_xp_theme.py`, `import_xp_assets.py`, `import_classic95_icons.py`) |
-| `tests/` | C# unit tests (`tests/AeroForge.Tests`), Python tests (`tests/test_*.py`), VM smoke runner (`tests/AeroForge.VmSmoke`), and native Win32 probes (`tests/native/*.cpp`) |
-| `installer/` | WiX v6 MSI definition (`WinMim.wxs`) |
+| `src/AeroForge.App` | WinForms/WPF desktop UI, in-app updater integration, dialogs (`--xp-shutdown`, `--display-properties`, `--retro-files`), CLI entrypoints (`--restore-theme`, `--uninstall-restore`) |
+| `src/AeroForge.Cli` | Scriptable CLI (`AeroForge.Cli.exe`), diagnostics, elevated `machine-seven-*` & XP mirror adapter |
+| `src/AeroForge.Core` | Appearance profiles, WAL transaction engine (`Transactions.cs`), rollback fallbacks, `AppUpdater`, `ThemePreparation`, localization (`Localization/en.json`, `ru.json`) |
+| `src/WinMim.Native` and `vendor/windhawk-mods` | Native C++ Windhawk shell modules and upstream sources |
+| `assets/branding` | Application icon (`WinMim.ico` multi-resolution 16–256 px, `WinMim.png`, `WinMim-256.png`) |
+| `installer` | WiX v4/v6 package (`WinMim.wxs`) and Burn bundle (`WinMimBundle.wxs`) |
+| `tools` and `tests` | Build, installer bundling, XP pack tooling, native verification, and C#/Python test suites |
 
----
+## Architecture & Testing Rules
 
-## 4. Architecture Highlights
+Follow the 4-tier **native-first** development priority order defined in [AGENTS.md](../AGENTS.md):
+1. Restore preserved original Windows code and functionality.
+2. Modify native components (resources, hooks, OS mechanisms).
+3. Extend native components to restore lost functionality.
+4. Create standalone replacements only when options 1–3 are technically impossible.
 
-- **Write-Ahead Journaling (`Transactions.cs`):** Every file, registry value, visual style, wallpaper, taskbar state, and ACL change snapshots `Before` to JSON before mutating, verifies read-after-write against `ExpectedAfter`, and refuses to overwrite external modifications during rollback (`Conflict`).
-- **Isolated Windhawk Runtime (`ShellHost.cs` & `ProfilePlanner.cs`):** Deploys portable Windhawk 1.7.3 under `%LOCALAPPDATA%\AeroForge\Host`, verifies every runtime/DLL SHA-256 before starting, excludes critical OS processes (`dwm.exe`, `winlogon.exe`, `consent.exe`, `LogonUI.exe`, etc.) and WinMim recovery processes in generated `.ini` files, and stops `explorer.exe` cleanly during transitions (`WithDesktopStoppedAsync` / `WithXpDesktopStoppedAsync`).
-- **Native Classic Frames (`winmim-classic-frames.wh.cpp` v0.4.0):** Disables DWM non-client rendering (`DWMNCRP_DISABLED`) for visible top-level captioned windows on Windows 10 x64 (`19041–19045`). In XP mode (`basicThemed=1`), checks `IsThemeActive()` and `STAP_ALLOW_NONCLIENT` first and hooks `explorer.exe` (`DwmIsCompositionEnabled`, `DwmExtendFrameIntoClientArea`, `SetWindowTheme` on the navigation ReBar) so Luna basic frames and native navigation coexist cleanly.
-- **No `winlogon` Injection for Classic (`ClassicSession.cs`):** Classic 95–2000 rendering modifies only the current logon session’s `\Sessions\<id>\Windows\ThemeSection` DACL and stores the original SDDL keyed by logon SID (`S-1-5-5-...`).
-- **Scoped Machine Ownership (`MachineSeven.cs`):** Manages 3 allowlisted HKLM values (`DisableNotificationCenter`, `EnableMtcUvc`, `HubMode`) in `C:\ProgramData\WinMim\MachineState`, tagged by owner (`machine-xp` vs `machine-seven`) so XP restore never rolls back Seven/CLI entries.
-- **Immutable XP Pack Storage (`XpThemePack.cs`):** `ImportZip` extracts into a unique `Imported\pack-<sha12>-<guid8>` folder, validates resource-only PE (`AddressOfEntryPoint == 0`) and asset formats, and updates `selected-pack.json` only after full verification so an active `.msstyles` is never deleted underneath Windows.
-
----
-
-## 5. VM Verification Protocol
-
-Automated builds and unit tests never apply a theme or start Windhawk on the development host. For any shell or visual change, verify in a disposable Windows 10 x64 VM with a snapshot:
-1. Record OS build/UBR, edition, DPI, resolution, dependency versions, and WinMim commit.
-2. Run **Prepare Theme → Reboot (if SecureUxTheme installed) → Import/Select XP pack → Apply → Repeat Apply / Re-import → Reboot/Logon (`--resume-shell`) → Restore (`--restore-theme`)**.
-3. Check Windows Application Event Log for `explorer.exe` crashes (`Event ID 1000`) across the entire cycle.
-4. For non-client frame verification, compile and run `tests/native/xp-controls-probe.cpp` (x86 and x64, default and `--client-theme-only`) and compare against `xp-controls-probe.cpp --xp-reference` on Windows XP SP3.
+Automated build checks do not prove visual or shell fidelity. Test Apply, live theme switching, Restore, pre-update Restore, Upgrade, and Uninstall-Restore inside a disposable Windows 10 x64 VM (builds 19041–19045) with a snapshot, including recovery after an interrupted Apply and across reboots. Never start the shell engine or apply desktop profiles onto the development host during automated tests.

@@ -76,7 +76,7 @@ try
         if(!args.Contains("--accept-experimental"))throw new InvalidOperationException("Windows 95 requires --accept-experimental");
         var setup=new Classic95Setup(content);
         if(command=="windows95-apply")Console.WriteLine(JsonSerializer.Serialize(await setup.ApplyAsync(new Progress<string>(Console.Error.WriteLine)),JsonFile.Options));
-        else{await setup.RestoreAsync(new Progress<string>(Console.Error.WriteLine));Console.WriteLine("Restored");}return 0;
+        else{await Classic95Setup.ForRecovery(content).RestoreAsync(new Progress<string>(Console.Error.WriteLine));Console.WriteLine("Restored");}return 0;
     }
     if(command.StartsWith("classic-session-",StringComparison.Ordinal))
     {
@@ -153,7 +153,7 @@ try
             "Shell: shell-status (reads the engine's actual Loaded/Loading/Unloaded metadata)\nTaskbar: taskbar-get, taskbar-set --accept-experimental --preferences FILE\nMachine lab: machine-seven-inspect, machine-seven-apply, machine-seven-restore (apply/restore require elevation and --accept-experimental)\n" +
             "desktop-inspect reads the active native visual style and wallpaper without applying a profile.\n" +
             "desktop-apply requires --accept-experimental. Options: --desktop-root DIR --desktop-state DIR --assets DIR --style FILE --wallpaper FILE --button FILE.\n" +
-            "desktop-refresh closes Explorer folder windows. Desktop changes are restricted to AEROFORGE-LAB.");
+            "desktop-refresh closes Explorer folder windows. XP mode supports Windows 10 x64 (19041-19045); Win95/Seven profiles are experimental.");
         Console.WriteLine("Sound lab: sounds-apply / sounds-restore --accept-experimental; sounds-history");
         Console.WriteLine("XP packs: xp-import --zip FILE [--color NormalColor|Homestead|Metallic]; xp-pack-info");
         Console.WriteLine("Preparation: prepare-theme --target ID --accept-experimental");
@@ -186,7 +186,10 @@ try
             var backend=new DesktopBackend(root);
             var currentStyle=backend.Read(new Change{Kind=ChangeKind.VisualStyle,Target="Windows.VisualStyle"});
             var currentWallpaper=backend.Read(new Change{Kind=ChangeKind.Wallpaper,Target="Windows.Wallpaper"});
-            Console.WriteLine(JsonSerializer.Serialize(new{visualStyle=VisualStyleState.Decode(currentStyle.Value!),wallpaper=currentWallpaper.Value},JsonFile.Options));
+            var decodedStyle = currentStyle.Exists && !string.IsNullOrWhiteSpace(currentStyle.Value)
+                ? VisualStyleState.Decode(currentStyle.Value)
+                : null;
+            Console.WriteLine(JsonSerializer.Serialize(new{visualStyle=decodedStyle,wallpaper=currentWallpaper.Value},JsonFile.Options));
             return 0;
         }
         var desktop=new DesktopController(args.Contains("--desktop-root")?Get("--desktop-root"):null,args.Contains("--desktop-state")?Get("--desktop-state"):null);

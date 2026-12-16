@@ -2,6 +2,23 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.3.0 Preview
+
+- **Rollback & Recovery Reliability Fixes (`XpThemesCatalog.cs`, `Classic95Setup.cs`, `WindowsBackend.cs`, `DesktopBackend.cs`, `Transactions.cs`, `ShellHost.cs`):**
+  - Eliminated false-positive `Conflict` (`RollbackIncomplete`) errors during **Restore** caused by runtime values that Windows, Explorer, and Open-Shell mutate normally during use: `ShowedToolbar`, `ShowedStyle2`, `PageSpaceControlSizer`, `AllItemsIconView`, `StartupPage`, `IconSize`, `ShowStatusBar`, `AlwaysShowMenus`, `NavPaneExpandToCurrentFolder`, `AutoCheckSelect`, `TaskbarSmallIcons`, `TaskbarGlomLevel`, `MMTaskbarGlomLevel`, `ListviewShadow`, `ShowTaskViewButton`, `TaskbarSizeMove`, `DisablePreviewDesktop`, `Personalize` (`EnableTransparency`/`AppsUseLightTheme`/`SystemUsesLightTheme`), and `SkinVariationC2`/`SkinC2`/`SkinOptionsC2`/`MenuStyle`.
+  - Fixed XP `VisualStyle` conflict checks when running offline/`ForRecovery()` recovery (`xpPack == null`) or when `%SystemRoot%\Resources\Themes\WinMimXP` was already cleaned up: added `XpThemesCatalog.IsManagedXpVisualStyle` covering all WinMim XP pack/mirror locations, and allowed `themeFilesTransactions` rollback to cleanly remove `WinMim-XP-*.theme` even if modified in Control Panel.
+  - Extended `WindowsBackend.IsRetirableBinary` and increased delete retry attempts (5×150 ms) so locked `XP/Menu/WinMim XP.skin`, `Runtime/RetroBar/RetroBar.exe`, `RetroBar/*.dll`, and `%SystemRoot%\Resources\Themes\WinMimXP` styles/DLLs retire cleanly instead of blocking rollback with `Access Denied`; ensured `XpSystemThemesMirror.Restore()` sweeps retired modules.
+  - Added `IRollbackFallbackBackend` to `DesktopBackend` + `TransactionManager.RollbackInternal`: if a user's pre-WinMim temporary/deleted wallpaper or absent/missing visual style is no longer on disk during Restore, rollback falls back cleanly to standard Windows wallpaper (`img0.jpg` / solid color) and stock `aero.msstyles` instead of aborting.
+  - Hardened `ShellHost.StopAsync()` (safely kills stalled owned `windhawk-x64-helper.exe` processes after 3 s if Windhawk has already exited) and `DesktopController.EnsureExplorerStartedAsync()` (polls Explorer readiness cleanly instead of a blind 3 s delay).
+- **Updater, UI, CLI, & Localization Fixes (`AppUpdater.cs`, `NativeMainForm.cs`, `App.xaml.cs`, `AeroForge.Cli/Program.cs`, `XpThemePack.cs`, `SevenSetup.cs`):**
+  - Updated `AppUpdater` to query up to 30 GitHub releases, surface localized errors for GitHub API `403` rate limits and non-2xx statuses, verify exact `Content-Length` completion, clean up `.part` files on canceled/failed downloads, match both `WinMim-Preview-*` and `WinMim-*` installer assets, and sweep superseded `Imported\pack-*` directories when no appearance is active.
+  - Fixed `NativeMainForm` bugs: custom pack import no longer displays `"XP pack ready"` when canceled or failed; pre-update restore hides the cancel button so restore cannot be interrupted mid-flight; `Restore` now detects and restores orphaned `MachineSeven` / `XpSystemThemesMirror` state; `AggregateException` error dialogs are deduplicated and cleanly formatted; `Check()` no longer crashes on exited processes.
+  - Fixed `App.xaml.cs --restore-theme` to support elevated runs (`allowElevated: true`) and restore orphaned machine/mirror state; fixed `AeroForge.Cli` `desktop-inspect` null handling, `windows95-restore` recovery, and stale help text; fixed `XpThemePack.ReadDefault` fallback when `selected-pack.json` points to a deleted manifest; replaced remaining `"MSI"` repair strings in EN/RU localization with `"WinMim installation"`.
+- **New WinMim Application Icon (`assets/branding/WinMim.ico`, `WinMim.png`, `WinMim-256.png`, `installer/WinMim.wxs`):**
+  - Replaced the application icon with the new multi-era 4-window logo (Red Classic, Green XP Luna, Blue Vista/Win7 Aero, Yellow Modern Flat) cleanly keyed to a transparent background across sizes `16×16` through `256×256` and wired `ARPPRODUCTICON` in `WinMim.wxs`.
+- **Documentation & Version 0.3.0 Overhaul:**
+  - Bumped product version to **`0.3.0 Preview`**, added thorough `0.3.0` updates across bilingual `README.md` / `README.ru.md`, `CHANGELOG.md` / `CHANGELOG.ru.md`, `docs/XP-IMPLEMENTATION.md` / `docs/XP-IMPLEMENTATION.ru.md`, `docs/DEVELOPMENT.md` / `docs/DEVELOPMENT.ru.md`, and `CONTRIBUTING.md` / `CONTRIBUTING.ru.md`. Note: XP appearance assets remain unchanged and cleanly reuse **`WinMim-XP-Pack-0.2.9.zip`**.
+
 ## 0.2.9 Preview
 
 - **Native Control Panel Classic View 75×75 Grid & Category Centering (`WinMim-XP-Pack-0.2.9.zip`):**

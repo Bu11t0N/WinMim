@@ -92,9 +92,23 @@ public sealed class DesktopController
     {
         int session=Process.GetCurrentProcess().SessionId;
         string executable=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
-        await Task.Delay(3000);
-        bool started=Process.GetProcessesByName("explorer").Any(p=>{using(p)return p.SessionId==session;});
-        if(!started)Process.Start(new ProcessStartInfo(executable){UseShellExecute=true})?.Dispose();
+        bool HasExplorerInSession()
+        {
+            foreach(var p in Process.GetProcessesByName("explorer"))
+            {
+                using(p)
+                    try { if(!p.HasExited && p.SessionId==session)return true; }
+                    catch(InvalidOperationException) { }
+                    catch(System.ComponentModel.Win32Exception) { }
+            }
+            return false;
+        }
+        for(int i=0;i<12;i++)
+        {
+            await Task.Delay(250);
+            if(HasExplorerInSession())return;
+        }
+        if(!HasExplorerInSession())Process.Start(new ProcessStartInfo(executable){UseShellExecute=true})?.Dispose();
     }
     internal static void StopExplorer()
     {

@@ -286,14 +286,15 @@ public sealed class Classic95Setup
             });
             var xpPack = xp && content.Length != 0 ? XpThemePack.TryReadDefault(content) : null;
             Func<JournalEntry, ValueState, bool>? acceptXpThemeSwitch = !xp ? null : (entry, state) =>
-                (entry.Change.Kind == ChangeKind.VisualStyle && (!state.Exists || (xpPack is not null && state.Value is not null
-                    && XpThemesCatalog.IsStyleFromPack(xpPack, VisualStyleState.Decode(state.Value).Path))))
+                (entry.Change.Kind == ChangeKind.VisualStyle && (!state.Exists || (state.Value is not null
+                    && XpThemesCatalog.IsManagedXpVisualStyle(VisualStyleState.Decode(state.Value).Path, xpPack, requireExists: false))))
                 || XpThemesCatalog.IsThemeSwitchManagedChange(entry.Change);
             await AttemptAsync(UiText.Get("Classic95Setup.DesktopSettings"), () => UndoAsync(desktopTransactions,
                 xp ? receipt => receipt.ProfileId == "desktop-windows-xp" : null, acceptCurrentState: acceptXpThemeSwitch));
             if (xp)
             {
-                await AttemptAsync(UiText.Get("Classic95Setup.DesktopSettings"), () => UndoAsync(themeFilesTransactions));
+                await AttemptAsync(UiText.Get("Classic95Setup.DesktopSettings"), () => UndoAsync(themeFilesTransactions,
+                    acceptCurrentState: (_, _) => true));
                 ClearExplorerIconCache();
             }
             if (engineStopped)

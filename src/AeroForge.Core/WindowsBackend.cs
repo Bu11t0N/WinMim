@@ -92,13 +92,13 @@ public sealed class WindowsBackend(string hostRoot, bool allowDesktopSettings = 
     {
         if (!File.Exists(path)) return;
         Exception? lastError = null;
-        for (int attempt = 0; attempt < 3; attempt++)
+        for (int attempt = 0; attempt < 5; attempt++)
         {
             try { File.Delete(path); return; }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 lastError = error;
-                if (attempt < 2) Thread.Sleep(150);
+                if (attempt < 4) Thread.Sleep(150);
             }
         }
         if (IsRetirableBinary(target))
@@ -110,7 +110,7 @@ public sealed class WindowsBackend(string hostRoot, bool allowDesktopSettings = 
     }
     private void RetireMappedBinary(string path)
     {
-        // Windows can rename a mapped PE image (DLL, WHL, EXE, MSSTYLES) even while its
+        // Windows can rename a mapped PE image (DLL, WHL, EXE, MSSTYLES, SKIN) even while its
         // image section prevents deletion. Move it out of the active path now; delete the
         // unchanged retired copy once the loader releases it.
         string retired = SafePath.Under(HostRoot, "Data/Engine/Retired/" + Hashing.File(path) + "." + Guid.NewGuid().ToString("N") + ".dll");
@@ -120,7 +120,7 @@ public sealed class WindowsBackend(string hostRoot, bool allowDesktopSettings = 
     }
     private static bool IsRetirableBinary(string target) => System.Text.RegularExpressions.Regex.IsMatch(
         target.Replace('\\', '/'),
-        @"^(?:Data/Engine/Mods/(?:32|64)/[^/]+\.(?:dll|whl)|Data/Engine/ModsWritable/[^/]+/[^/]+\.dll|Engine/[^/]+/(?:32|64)/[^/]+\.dll|(?:windhawk|windhawk-x64-helper)\.exe|XP/(?:Resources/|.+/)?[^/]+\.(?:dll|msstyles|mui))$",
+        @"^(?:Data/Engine/Mods/(?:32|64)/[^/]+\.(?:dll|whl)|Data/Engine/ModsWritable/[^/]+/[^/]+\.dll|Engine/[^/]+/(?:32|64)/[^/]+\.dll|(?:windhawk|windhawk-x64-helper)\.exe|Runtime/RetroBar/[^/]+\.(?:exe|dll)|XP/(?:Resources/|.+/)?[^/]+\.(?:dll|msstyles|mui|skin)|(?:[^/]+/)*[^/]+\.(?:msstyles|mui|skin)|Shell/(?:[^/]+/)*[^/]+\.dll)$",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase);
     public void CleanupRetiredModules()
     {

@@ -92,23 +92,49 @@ public static class XpThemesCatalog
         return "";
     }
 
-    public static bool IsStyleFromPack(XpThemePack pack, string stylePath)
+    public static bool IsStyleFromPack(XpThemePack pack, string stylePath) =>
+        IsManagedXpVisualStyle(stylePath, pack, requireExists: true);
+
+    /// <summary>
+    /// Returns true when <paramref name="stylePath"/> points to a WinMim-managed Windows XP visual style
+    /// (inside the active pack, %SystemRoot%\Resources\Themes\WinMimXP, %ProgramData%\WinMim\Packs\WindowsXP,
+    /// %LOCALAPPDATA%\WinMim\Packs\WindowsXP, or staged Classic95\XP). Works during recovery even when
+    /// content/pack metadata is unavailable or mirrored files were already cleaned up.
+    /// </summary>
+    public static bool IsManagedXpVisualStyle(string? stylePath, XpThemePack? pack = null, bool requireExists = true)
     {
         if (string.IsNullOrWhiteSpace(stylePath)) return false;
         string full = Path.GetFullPath(Environment.ExpandEnvironmentVariables(stylePath));
-        if (!full.EndsWith(".msstyles", StringComparison.OrdinalIgnoreCase) || !File.Exists(full))
+        if (!full.EndsWith(".msstyles", StringComparison.OrdinalIgnoreCase))
             return false;
-        string packRoot = Path.GetFullPath(pack.DirectoryPath).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        if (full.StartsWith(packRoot, StringComparison.OrdinalIgnoreCase))
+        if (requireExists && !File.Exists(full))
+            return false;
+
+        static bool UnderRoot(string candidate, string root)
+        {
+            string normalized = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            return candidate.StartsWith(normalized, StringComparison.OrdinalIgnoreCase);
+        }
+
+        if (pack is not null && UnderRoot(full, pack.DirectoryPath))
             return true;
-        string mirrorRoot = Path.GetFullPath(SystemThemesMirrorDirectory).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        return full.StartsWith(mirrorRoot, StringComparison.OrdinalIgnoreCase);
+        if (UnderRoot(full, SystemThemesMirrorDirectory))
+            return true;
+        if (pack is null)
+        {
+            string localPacks = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WinMim", "Packs", "WindowsXP");
+            string stagedXp = Path.Combine(Classic95Setup.Data, "Classic95", "XP");
+            if (UnderRoot(full, XpThemePack.UserAssets) || UnderRoot(full, localPacks) || UnderRoot(full, stagedXp))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
-    /// Returns true for desktop settings that Windows themecpl.dll legitimately rewrites
-    /// when a user switches between Windows XP .theme files in Control Panel Personalization.
-    /// Accepting these during XP Restore prevents false third-party Conflict errors.
+    /// Returns true for desktop settings that Windows themecpl.dll, Explorer, or Open-Shell
+    /// legitimately rewrite while XP mode is active (switching Blue/Olive/Silver, toggling view modes,
+    /// opening Explorer toolbars, or resizing desktop icons). Accepting these during XP Restore prevents
+    /// false third-party Conflict errors.
     /// </summary>
     public static bool IsThemeSwitchManagedChange(Change change)
     {
@@ -129,7 +155,30 @@ public static class XpThemesCatalog
                 && target.EndsWith(@"\DefaultIcon", StringComparison.OrdinalIgnoreCase)))
             return true;
         if (target.Equals(DesktopRegistryPolicy.Shell, StringComparison.OrdinalIgnoreCase)
-            && change.ValueName.Equals("SkinVariationC2", StringComparison.OrdinalIgnoreCase))
+            && change.ValueName is "SkinVariationC2" or "SkinC2" or "SkinOptionsC2" or "MenuStyle")
+            return true;
+        if (target.Equals(@"HKCU\Software\OpenShell\ClassicExplorer", StringComparison.OrdinalIgnoreCase)
+            && change.ValueName.Equals("ShowedToolbar", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (target.Equals(@"HKCU\Software\OpenShell\StartMenu", StringComparison.OrdinalIgnoreCase)
+            && change.ValueName.Equals("ShowedStyle2", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (target.Equals(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Modules\GlobalSettings\Sizer", StringComparison.OrdinalIgnoreCase)
+            && change.ValueName.Equals("PageSpaceControlSizer", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (target.Equals(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel", StringComparison.OrdinalIgnoreCase)
+            && change.ValueName is "AllItemsIconView" or "StartupPage")
+            return true;
+        if (target.Equals(@"HKCU\Software\Microsoft\Windows\Shell\Bags\1\Desktop", StringComparison.OrdinalIgnoreCase)
+            && change.ValueName.Equals("IconSize", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (target.Equals(DesktopRegistryPolicy.Advanced, StringComparison.OrdinalIgnoreCase)
+            && change.ValueName is "ShowStatusBar" or "AlwaysShowMenus" or "NavPaneExpandToCurrentFolder"
+                or "AutoCheckSelect" or "TaskbarSmallIcons" or "TaskbarGlomLevel" or "MMTaskbarGlomLevel"
+                or "ListviewShadow" or "ShowTaskViewButton" or "TaskbarSizeMove" or "DisablePreviewDesktop")
+            return true;
+        if (target.Equals(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", StringComparison.OrdinalIgnoreCase)
+            && change.ValueName is "EnableTransparency" or "AppsUseLightTheme" or "SystemUsesLightTheme")
             return true;
         return false;
     }
@@ -262,6 +311,7 @@ public static class XpSystemThemesMirror
         if (!HasRecoveryWorkIn(state, dest)) return;
         var manager = new TransactionManager(new WindowsBackend(dest), state);
         manager.RollbackOwned();
+        new WindowsBackend(dest).CleanupRetiredModules();
         TryDeleteEmptyTree(dest);
     }
 

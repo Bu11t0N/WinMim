@@ -154,8 +154,7 @@ public sealed class NativeMainForm : F.Form
             string recovery = "";
             try
             {
-                var mode = RecoveryMode();
-                restoreTheme.Enabled = mode != AppearanceMode.Unavailable;
+                restoreTheme.Enabled = HasAnyRecoveryWork();
                 if (restoreTheme.Enabled)
                     recovery = UiText.Get("NativeMainForm.ThePreviousAppearanceCanBeRestored") + Environment.NewLine;
             }
@@ -249,7 +248,13 @@ public sealed class NativeMainForm : F.Form
                     {
                         case AppearanceMode.Classic: await Classic95Setup.ForRecovery(MainWindow.FindContent()).RestoreAsync(progress); break;
                         case AppearanceMode.Seven: await seven.RestoreAsync(progress); break;
-                        default: throw new InvalidOperationException(UiText.Get("NativeMainForm.ThereIsNoActiveAppearanceToRestore"));
+                        default:
+                            var machine = new MachineSeven();
+                            if (XpSystemThemesMirror.HasRecoveryWork || machine.HasRecoveryWork)
+                                await machine.RestoreElevatedAsync();
+                            else
+                                throw new InvalidOperationException(UiText.Get("NativeMainForm.ThereIsNoActiveAppearanceToRestore"));
+                            break;
                     }
                 });
                 status.Text = UiText.Get("NativeMainForm.ThePreviousAppearanceWasRestored");
@@ -265,6 +270,11 @@ public sealed class NativeMainForm : F.Form
         if (Classic95Setup.HasRecoveryWork) return AppearanceMode.Classic;
         return seven.HasRecoveryWork ? AppearanceMode.Seven : AppearanceMode.Unavailable;
     }
+
+    private bool HasAnyRecoveryWork() =>
+        RecoveryMode() != AppearanceMode.Unavailable
+        || XpSystemThemesMirror.HasRecoveryWork
+        || new MachineSeven().HasRecoveryWork;
 
     private async Task CheckAndInstallUpdateAsync()
     {
@@ -299,8 +309,11 @@ public sealed class NativeMainForm : F.Form
             string content = MainWindow.FindContent();
             bool hasClassic = Classic95Setup.HasRecoveryWork;
             bool hasSeven = new SevenSetup(content).HasRecoveryWork;
-            if (hasClassic || hasSeven)
+            bool hasMachine = XpSystemThemesMirror.HasRecoveryWork || new MachineSeven().HasRecoveryWork;
+            if (hasClassic || hasSeven || hasMachine)
             {
+                cancel.Enabled = false;
+                cancel.Visible = false;
                 progress.Report(UiText.Get("Updater.RestoringBeforeUpdate"));
                 await Task.Run(async () =>
                 {
@@ -308,7 +321,9 @@ public sealed class NativeMainForm : F.Form
                         await Classic95Setup.ForRecovery(content).RestoreAsync(progress);
                     if (hasSeven)
                         await new SevenSetup(content).RestoreAsync(progress);
-                }, token);
+                    if (XpSystemThemesMirror.HasRecoveryWork || new MachineSeven().HasRecoveryWork)
+                        await new MachineSeven().RestoreElevatedAsync();
+                });
             }
 
             progress.Report(UiText.Format("Updater.LaunchingInstaller", result.LatestVersion.ToString(3)));
@@ -418,14 +433,17 @@ public sealed class NativeMainForm : F.Form
             using var picker = new F.OpenFileDialog { Filter = "XP pack (*.zip; manifest.json)|*.zip;manifest.json;*.json",
                 Title = UiText.Get("Xp.SelectPack"), CheckFileExists = true };
             if (picker.ShowDialog(this) != F.DialogResult.OK) return;
-            await Run(async (token, _) => await Task.Run(() =>
+            await Run(async (token, _) =>
             {
-                if (picker.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-                    XpThemePack.ImportZip(picker.FileName);
-                else
-                    XpThemePack.SelectLocalManifest(picker.FileName);
-            }, token));
-            status.Text = UiText.Get("ThemePreparation.XpPackReady");
+                await Task.Run(() =>
+                {
+                    if (picker.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                        XpThemePack.ImportZip(picker.FileName);
+                    else
+                        XpThemePack.SelectLocalManifest(picker.FileName);
+                }, token);
+                status.Text = UiText.Get("ThemePreparation.XpPackReady");
+            });
         };
         customXp.Controls.Add(selectCustomXp);
         stack.Controls.Add(customXp);
@@ -512,7 +530,28 @@ public sealed class NativeMainForm : F.Form
         finally{busy=false;operation=null;tabs.Enabled=true;cancel.Enabled=false;cancel.Visible=false;RefreshHistory();}
     }
     private void Try(Action action){try{action();}catch(Exception error){Error(error);}}
-    private void Error(Exception error){status.Text=error.Message;F.MessageBox.Show(this,error.Message,"WinMim",F.MessageBoxButtons.OK,F.MessageBoxIcon.Error);}
+    private void Error(Exception error)
+    {
+        if (error is AggregateException aggregate)
+        {
+            var items = aggregate.Flatten().InnerExceptions
+                .Select(ex => ex.Message)
+                .Where(msg => !string.IsNullOrWhiteSpace(msg))
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            if (items.Length > 0)
+            {
+                status.Text = items[0];
+                var shown = items.Take(8).ToList();
+                if (items.Length > 8)
+                    shown.Add($"(+{items.Length - 8})");
+                F.MessageBox.Show(this, string.Join(Environment.NewLine + Environment.NewLine, shown), "WinMim", F.MessageBoxButtons.OK, F.MessageBoxIcon.Error);
+                return;
+            }
+        }
+        status.Text = error.Message;
+        F.MessageBox.Show(this, error.Message, "WinMim", F.MessageBoxButtons.OK, F.MessageBoxIcon.Error);
+    }
     public void Render(string file,int page=0)
     {
         SelectPage(page);Show();F.Application.DoEvents();
