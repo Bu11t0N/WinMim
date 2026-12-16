@@ -18,10 +18,11 @@ public sealed class ThemePreparation(string content)
     private const string OpenShellSettings = @"Software\OpenShell\StartMenu\Settings";
     internal static string OpenShellExecutable => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Open-Shell", "StartMenu.exe");
     internal static string OpenShellClassicExplorer => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Open-Shell", "ClassicExplorer64.dll");
+    internal static string OpenGlassExecutable => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "OpenGlass", "OpenGlassHost.exe");
 
     public static string[] Components(AppearanceTarget theme) => theme.Mode switch
     {
-        AppearanceMode.Seven => ["Open-Shell 4.4.198", "SecureUxTheme 4.0.0", UiText.Get("ThemePreparation.OpenGlassAndSevenResourcesAnApprovedPreparation")],
+        AppearanceMode.Seven => ["Open-Shell 4.4.198", "SecureUxTheme 4.0.0", "OpenGlass 3.0.2.3749", UiText.Get("ThemePreparation.SevenResourcePackAuto")],
         AppearanceMode.Classic when theme.Id == "windows-xp" => ["Open-Shell 4.4.198", "SecureUxTheme 4.0.0", UiText.Get("ThemePreparation.XpResourcePackAuto")],
         AppearanceMode.Classic when theme.Id == "windows-95" => ["Open-Shell 4.4.198"],
         AppearanceMode.Classic => ["Open-Shell 4.4.198", UiText.Get("ThemePreparation.RetroBarIncludedWithWinMim")],
@@ -54,8 +55,51 @@ public sealed class ThemePreparation(string content)
         await PrepareDependencyAsync("open-shell", OpenShellReady, progress, cancellationToken);
         if (theme.Id == "windows-xp")
             await PrepareXpPackAsync(content, Cache, progress, cancellationToken);
+        if (theme.Mode == AppearanceMode.Seven)
+            await PrepareSevenPackAsync(content, Cache, progress, cancellationToken);
         if (theme.Mode == AppearanceMode.Seven || theme.Id == "windows-xp")
             await PrepareDependencyAsync("secureuxtheme", () => SecureUxReady(content), progress, cancellationToken);
+        if (theme.Mode == AppearanceMode.Seven)
+            await PrepareOpenGlassAsync(progress, cancellationToken);
+    }
+
+    internal static async Task<bool> PrepareSevenPackAsync(string contentRoot, string cacheDirectory,
+        IProgress<string>? progress = null, CancellationToken token = default,
+        HttpMessageHandler? transport = null, string? destinationRoot = null, string? selectionPath = null)
+    {
+        bool upToDate = destinationRoot is null
+            ? SevenThemePack.TryReadDefault(contentRoot) is not null && !SevenThemePack.NeedsOfficialPackUpdate(contentRoot)
+            : selectionPath is not null && File.Exists(selectionPath) && !SevenThemePack.NeedsOfficialPackUpdate(contentRoot, selectionPath, destinationRoot);
+        if (upToDate)
+        {
+            progress?.Report(UiText.Get("ThemePreparation.SevenPackAlreadyReady"));
+            return false;
+        }
+        string sourcePath = SafePath.Under(contentRoot, "seven/pack-source.json");
+        if (!File.Exists(sourcePath)) return false;
+        var descriptor = JsonFile.Read<Dependency>(sourcePath);
+        if (string.IsNullOrWhiteSpace(descriptor.DownloadUrl) || string.IsNullOrWhiteSpace(descriptor.Sha256))
+            return false;
+        progress?.Report(UiText.Format("ThemePreparation.Downloading0", descriptor.Name));
+        string archive;
+        try
+        {
+            archive = await new PackageCache(cacheDirectory, transport).DownloadAsync(descriptor, progress, token);
+        }
+        catch (HttpRequestException error)
+        {
+            throw new IOException(UiText.Format("ThemePreparation.0TheOfficialSourceIsUnavailableRetry", descriptor.Name), error);
+        }
+        catch (TaskCanceledException error) when (!token.IsCancellationRequested)
+        {
+            throw new IOException(UiText.Format("ThemePreparation.0TheDownloadTimedOutYouCan", descriptor.Name), error);
+        }
+        token.ThrowIfCancellationRequested();
+        progress?.Report(UiText.Get("ThemePreparation.ImportingSevenPack"));
+        _ = SevenThemePack.ImportZip(archive, destinationRoot: destinationRoot, selectionPath: selectionPath);
+        SevenThemePack.RecordOfficialPackSourceHash(descriptor.Sha256, selectionPath);
+        progress?.Report(UiText.Get("ThemePreparation.SevenPackReady"));
+        return true;
     }
 
     internal static async Task<bool> PrepareXpPackAsync(string contentRoot, string cacheDirectory,
@@ -120,6 +164,78 @@ public sealed class ThemePreparation(string content)
         RequireRestartCompleted("secureuxtheme");
         try { XpRuntime.VerifyInstalled(content); return true; }
         catch (InvalidOperationException) { return false; }
+    }
+
+    internal static bool OpenGlassInstalled() => File.Exists(OpenGlassExecutable);
+
+    internal static bool OpenGlassProcessRunning()
+    {
+        foreach (var process in Process.GetProcessesByName("OpenGlassHost"))
+        {
+            using (process) return true;
+        }
+        return false;
+    }
+
+    internal static bool OpenGlassReady() => OpenGlassInstalled() && OpenGlassProcessRunning();
+
+    private async Task PrepareOpenGlassAsync(IProgress<string>? progress, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        progress?.Report(UiText.Format("ThemePreparation.Checking0", "OpenGlass"));
+        if (OpenGlassProcessRunning())
+        {
+            progress?.Report(UiText.Format("ThemePreparation.0ACompatibleVersionIsAlreadyInstalled", "OpenGlass"));
+            return;
+        }
+        if (OpenGlassInstalled())
+        {
+            progress?.Report(UiText.Get("ThemePreparation.StartingOpenGlass"));
+            var scStart = new ProcessStartInfo(Path.Combine(SystemDirectory, "sc.exe"))
+            { Verb = "runas", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden };
+            scStart.ArgumentList.Add("start");
+            scStart.ArgumentList.Add("OpenGlassHost");
+            Process scProc;
+            try { scProc = Process.Start(scStart) ?? throw new IOException(UiText.Get("ThemePreparation.WindowsInstallerDidNotStart")); }
+            catch (Win32Exception error) when (error.NativeErrorCode == 1223)
+            { throw new OperationCanceledException(UiText.Get("ThemePreparation.UACApprovalWasCanceledTheVerifiedPackage"), error); }
+            using (scProc) { await scProc.WaitForExitAsync(); }
+            for (int i = 0; i < 40 && !OpenGlassProcessRunning(); i++)
+                await Task.Delay(250, token);
+            if (!OpenGlassProcessRunning())
+                throw new IOException(UiText.Format("ThemePreparation.0TheExpectedComponentWasNotFound", "OpenGlass"));
+            progress?.Report(UiText.Format("ThemePreparation.0InstalledVersionVerified", "OpenGlass"));
+            return;
+        }
+
+        var package = ReadApprovedDependency("openglass");
+        string downloaded;
+        try { downloaded = await new PackageCache(Cache).DownloadAsync(package, progress, token); }
+        catch (HttpRequestException error) { throw new IOException(UiText.Format("ThemePreparation.0TheOfficialSourceIsUnavailableRetry", package.Name), error); }
+        catch (TaskCanceledException error) when (!token.IsCancellationRequested) { throw new IOException(UiText.Format("ThemePreparation.0TheDownloadTimedOutYouCan", package.Name), error); }
+        token.ThrowIfCancellationRequested();
+
+        using var verified = PackageCache.OpenVerified(downloaded, package.Sha256);
+        progress?.Report(UiText.Format("ThemePreparation.0WindowsMayAskForAdministratorApproval", package.Name));
+        var install = new ProcessStartInfo(downloaded)
+        { Verb = "runas", UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(downloaded)! };
+        foreach (string arg in new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" })
+            install.ArgumentList.Add(arg);
+        Process setup;
+        try { setup = Process.Start(install) ?? throw new IOException(UiText.Get("ThemePreparation.WindowsInstallerDidNotStart")); }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1223)
+        { throw new OperationCanceledException(UiText.Get("ThemePreparation.UACApprovalWasCanceledTheVerifiedPackage"), error); }
+        using (setup)
+        {
+            await setup.WaitForExitAsync();
+            if (setup.ExitCode != 0)
+                throw new IOException(UiText.Format("ThemePreparation.0WindowsInstallerExitedWithCode1", package.Name, setup.ExitCode));
+        }
+        for (int i = 0; i < 40 && !OpenGlassProcessRunning(); i++)
+            await Task.Delay(250, token);
+        if (!OpenGlassProcessRunning())
+            throw new IOException(UiText.Format("ThemePreparation.0TheExpectedComponentWasNotFound", package.Name));
+        progress?.Report(UiText.Format("ThemePreparation.0InstalledVersionVerified", package.Name));
     }
 
     private async Task PrepareDependencyAsync(string id, Func<bool> isReady, IProgress<string>? progress, CancellationToken token)
@@ -219,11 +335,13 @@ public sealed class ThemePreparation(string content)
         var pinned = JsonFile.Read<DependencyLock>(SafePath.Under(root, "third-party.lock.json")).OptionalDependencies
             .SingleOrDefault(item => item.Id == id) ?? throw new InvalidDataException(UiText.Get("ThemePreparation.TheVendorIsNotApprovedInThe"));
         var catalog = new ContentStore(content).Load().Dependencies.Single(item => item.Id == id);
-        string repo = id == "open-shell" ? "Open-Shell/Open-Shell-Menu" : "namazso/SecureUxTheme";
-        string version = id == "open-shell" ? "4.4.198" : "4.0.0";
-        string name = id == "open-shell" ? "OpenShellSetup_4_4_198.exe" : "SecureUxTheme_x64.msi";
-        string hash = id == "open-shell" ? "a4d2d4459de55b5e962ba2a14f7bb794170511649138173dfa72949837b48c3f"
-            : "af6ab67e0a283a0138b827b6731d5bb1f4ffc59e6d905f1c41567eb3305a9537";
+        var (repo, version, name, hash) = id switch
+        {
+            "open-shell" => ("Open-Shell/Open-Shell-Menu", "4.4.198", "OpenShellSetup_4_4_198.exe", "a4d2d4459de55b5e962ba2a14f7bb794170511649138173dfa72949837b48c3f"),
+            "secureuxtheme" => ("namazso/SecureUxTheme", "4.0.0", "SecureUxTheme_x64.msi", "af6ab67e0a283a0138b827b6731d5bb1f4ffc59e6d905f1c41567eb3305a9537"),
+            "openglass" => ("ALTaleX531/OpenGlass", "3.0.2.3749", "OpenGlassSetup.Signed.exe", "191553cf594af2459631a8d00a48ffe0375868210f5e84c60ff75a668529405f"),
+            _ => throw new InvalidDataException(UiText.Get("ThemePreparation.TheVendorIsNotApprovedInThe"))
+        };
         if (pinned.SourceUrl != $"https://github.com/{repo}" || pinned.Version != version || pinned.FileName != name ||
             pinned.DownloadUrl != $"{pinned.SourceUrl}/releases/download/v{version}/{name}" || catalog.Version != version ||
             catalog.DownloadUrl != pinned.DownloadUrl || catalog.Sha256 != pinned.Sha256 || pinned.Sha256 != hash || catalog.FileName != name)

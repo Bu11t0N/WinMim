@@ -56,12 +56,12 @@ public sealed class DesktopController
         var receipt=transactions.Apply(plan,allowProfileUpdate:true);
         DesktopBackend.NotifySettingsChanged();return receipt;
     }
-    public Receipt Apply(string style,string wallpaper,string? button,IProgress<string>? progress=null,CancellationToken cancellationToken=default,string? privateIconPack=null)
+    public Receipt Apply(string style,string wallpaper,string? button,IProgress<string>? progress=null,CancellationToken cancellationToken=default,string? privateIconPack=null,SevenThemePack? sevenPack=null)
     {
         EnsureLab();
         string shell=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Open-Shell","StartMenu.exe");
         if(!File.Exists(shell))throw new FileNotFoundException(UiText.Get("DesktopController.InstallOpenShellFirst"),shell);
-        var plan=DesktopProfile.BuildSeven(Root,style,wallpaper,button,taskbarPreferences:TaskbarSettings(),privateIconPack:privateIconPack);
+        var plan=DesktopProfile.BuildSeven(Root,style,wallpaper,button,taskbarPreferences:TaskbarSettings(),privateIconPack:privateIconPack,sevenPack:sevenPack);
         var receipt=transactions.Apply(plan,progress,cancellationToken,allowProfileUpdate:true);
         RefreshShell(shell,progress);
         return receipt;
@@ -70,18 +70,58 @@ public sealed class DesktopController
     {
         EnsureLab(allowElevated);
         var latest=History(false).FirstOrDefault(r=>r.Status!="RolledBack") ?? throw new InvalidOperationException(UiText.Get("DesktopController.ThereIsNoActiveAppearanceToRestore"));
-        var receipt=transactions.Rollback(latest.FilePath,progress,TaskbarPreferences.UserSettingIdentities);
+        var receipt=transactions.Rollback(latest.FilePath,progress,TaskbarPreferences.UserSettingIdentities,IsSevenRuntimeMutableChange);
         while(receipt.Status=="RolledBack" && History(false).FirstOrDefault(r=>r.Status!="RolledBack") is {} previous)
-            receipt=transactions.Rollback(previous.FilePath,progress,TaskbarPreferences.UserSettingIdentities);
+            receipt=transactions.Rollback(previous.FilePath,progress,TaskbarPreferences.UserSettingIdentities,IsSevenRuntimeMutableChange);
         RefreshShell(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Open-Shell","StartMenu.exe"),progress);
         return receipt;
     }
     internal Receipt RollbackUpdate(string receiptPath,IProgress<string>? progress)
     {
         EnsureLab();
-        var receipt=transactions.Rollback(receiptPath,progress,TaskbarPreferences.UserSettingIdentities);
+        var receipt=transactions.Rollback(receiptPath,progress,TaskbarPreferences.UserSettingIdentities,IsSevenRuntimeMutableChange);
         RefreshShell(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"Open-Shell","StartMenu.exe"),progress);
         return receipt;
+    }
+    internal static bool IsSevenRuntimeMutableChange(JournalEntry entry, ValueState state)
+    {
+        var change = entry.Change;
+        if (change.Kind is ChangeKind.Wallpaper or ChangeKind.ClassicAppearance or ChangeKind.XpAppearance)
+            return true;
+        if (change.Kind == ChangeKind.VisualStyle)
+        {
+            if (!state.Exists || string.IsNullOrWhiteSpace(state.Value)) return true;
+            try
+            {
+                string stylePath = Path.GetFullPath(Environment.ExpandEnvironmentVariables(VisualStyleState.Decode(state.Value).Path));
+                string sevenPacks = Path.GetFullPath(SevenThemePack.UserAssets).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                string aero10 = Path.GetFullPath(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Resources", "Themes", "Aero10"))
+                    .TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                return stylePath.StartsWith(sevenPacks, StringComparison.OrdinalIgnoreCase)
+                    || stylePath.StartsWith(aero10, StringComparison.OrdinalIgnoreCase);
+            }
+            catch { return false; }
+        }
+        if (change.Kind != ChangeKind.Registry) return false;
+        string target = change.Target;
+        if (target.Equals(DesktopRegistryPolicy.Dwm, StringComparison.OrdinalIgnoreCase)
+            || target.Equals(@"HKCU\Control Panel\Cursors", StringComparison.OrdinalIgnoreCase)
+            || target.StartsWith(@"HKCU\AppEvents\Schemes\", StringComparison.OrdinalIgnoreCase)
+            || (target.StartsWith(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID\", StringComparison.OrdinalIgnoreCase)
+                && target.EndsWith(@"\DefaultIcon", StringComparison.OrdinalIgnoreCase))
+            || (target.StartsWith(@"HKCU\Software\Classes\CLSID\", StringComparison.OrdinalIgnoreCase)
+                && target.EndsWith(@"\DefaultIcon", StringComparison.OrdinalIgnoreCase)))
+            return true;
+        if (target.Equals(@"HKCU\Software\OpenShell\StartMenu", StringComparison.OrdinalIgnoreCase)
+            && change.ValueName.Equals("ShowedStyle2", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (target.Equals(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", StringComparison.OrdinalIgnoreCase)
+            && change.ValueName is "EnableTransparency" or "AppsUseLightTheme" or "SystemUsesLightTheme")
+            return true;
+        if (target.Equals(DesktopRegistryPolicy.Advanced, StringComparison.OrdinalIgnoreCase)
+            && change.ValueName is "ShowStatusBar" or "ShowTaskViewButton" or "TaskbarSmallIcons" or "TaskbarGlomLevel" or "MMTaskbarGlomLevel" or "TaskbarSizeMove" or "DisablePreviewDesktop")
+            return true;
+        return false;
     }
     public static async Task RestartExplorerAsync()
     {
@@ -142,6 +182,7 @@ public sealed class DesktopController
         {
             DesktopBackend.NotifySettingsChanged();
             DesktopIconOverrides.Refresh();
+            try { XpDesktopResources.RefreshCursors(); } catch { }
             if(File.Exists(shell))Process.Start(new ProcessStartInfo(shell,"-reloadsettings"){UseShellExecute=false,CreateNoWindow=true})?.Dispose();
         }
         catch(Exception error){progress?.Report(UiText.Get("DesktopController.SettingsWereSavedShellRefresh")+error.Message);}

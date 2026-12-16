@@ -193,6 +193,10 @@ public sealed class NativeMainForm : F.Form
             {
                 targetDetail.AppendText(Environment.NewLine + UiText.Get("Xp.ControlPanelHint"));
             }
+            else if (target.Mode == AppearanceMode.Seven)
+            {
+                targetDetail.AppendText(Environment.NewLine + UiText.Get("Seven.ControlPanelHint"));
+            }
             else if (ready && target.Mode == AppearanceMode.Classic)
                 targetDetail.AppendText(Environment.NewLine + UiText.Get("NativeMainForm.ClassicApplyApproval"));
             applyTheme.Enabled = ready;
@@ -209,6 +213,8 @@ public sealed class NativeMainForm : F.Form
                 "Open-Shell (MIT) — github.com/Open-Shell/Open-Shell-Menu";
             if (target.Mode == AppearanceMode.Seven || target.Id == "windows-xp")
                 licenses += Environment.NewLine + "SecureUxTheme (LGPL-2.1) — github.com/namazso/SecureUxTheme";
+            if (target.Mode == AppearanceMode.Seven)
+                licenses += Environment.NewLine + "OpenGlass (GPL-3.0) — github.com/ALTaleX531/OpenGlass";
             if (F.MessageBox.Show(this, items + Environment.NewLine + Environment.NewLine +
                 licenses + Environment.NewLine + Environment.NewLine +
                 UiText.Get("NativeMainForm.ClickOKToPrepareTheComponentsWindows"),
@@ -447,6 +453,29 @@ public sealed class NativeMainForm : F.Form
         };
         customXp.Controls.Add(selectCustomXp);
         stack.Controls.Add(customXp);
+
+        var customSeven = Flow();
+        customSeven.Controls.Add(Label(UiText.Get("Seven.CustomPackOptional")));
+        var selectCustomSeven = Button(UiText.Get("Seven.SelectPack"));
+        selectCustomSeven.Click += async (_, _) =>
+        {
+            using var picker = new F.OpenFileDialog { Filter = "Windows 7 pack (*.zip; manifest.json)|*.zip;manifest.json;*.json",
+                Title = UiText.Get("Seven.SelectPack"), CheckFileExists = true };
+            if (picker.ShowDialog(this) != F.DialogResult.OK) return;
+            await Run(async (token, _) =>
+            {
+                await Task.Run(() =>
+                {
+                    if (picker.FileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                        SevenThemePack.ImportZip(picker.FileName);
+                    else
+                        SevenThemePack.SelectLocalManifest(picker.FileName);
+                }, token);
+                status.Text = UiText.Get("ThemePreparation.SevenPackReady");
+            });
+        };
+        customSeven.Controls.Add(selectCustomSeven);
+        stack.Controls.Add(customSeven);
         foreach(var dependency in catalog.Dependencies)
         {
             var group=new F.GroupBox{Text=dependency.Name+" "+dependency.Version,AutoSize=true,AutoSizeMode=F.AutoSizeMode.GrowAndShrink,Width=820,Padding=new F.Padding(10)};

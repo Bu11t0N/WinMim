@@ -92,26 +92,34 @@ public static class AppUpdater
         string dl = downloadsDir ?? PreparationDownloadsDirectory;
         if (Directory.Exists(dl))
         {
-            var xpPacks = Directory.EnumerateFiles(dl, "WinMim-XP-Pack-*.zip")
-                .Select(p => new FileInfo(p))
-                .OrderByDescending(f => f.LastWriteTimeUtc)
-                .ToList();
-            foreach (var oldPack in xpPacks.Skip(1))
+            foreach (string pattern in new[] { "WinMim-XP-Pack-*.zip", "WinMim-Seven-Pack-*.zip" })
             {
-                try { oldPack.Delete(); removed++; } catch { }
+                var packs = Directory.EnumerateFiles(dl, pattern)
+                    .Select(p => new FileInfo(p))
+                    .OrderByDescending(f => f.LastWriteTimeUtc)
+                    .ToList();
+                foreach (var oldPack in packs.Skip(1))
+                {
+                    try { oldPack.Delete(); removed++; } catch { }
+                }
             }
         }
 
-        bool recoveryActive = hasActiveRecovery ?? (OperatingSystem.IsWindows() && Classic95Setup.HasRecoveryWork);
+        bool recoveryActive = hasActiveRecovery ?? (OperatingSystem.IsWindows() && (Classic95Setup.HasRecoveryWork || new DesktopController().HasRecoveryWork));
         if (!recoveryActive)
         {
-            string imported = importedPacksDir ?? Path.Combine(XpThemePack.UserAssets, "Imported");
-            if (Directory.Exists(imported))
+            var cleanupPairs = importedPacksDir is not null
+                ? new[] { (Dir: importedPacksDir, Active: activePackDir) }
+                : new[]
+                {
+                    (Dir: Path.Combine(XpThemePack.UserAssets, "Imported"), Active: activePackDir ?? XpThemePack.TryGetSelectedPackDirectory()),
+                    (Dir: Path.Combine(SevenThemePack.UserAssets, "Imported"), Active: SevenThemePack.TryGetSelectedPackDirectory())
+                };
+            foreach (var pair in cleanupPairs)
             {
-                string? activeFull = string.IsNullOrWhiteSpace(activePackDir)
-                    ? XpThemePack.TryGetSelectedPackDirectory()
-                    : Path.GetFullPath(activePackDir);
-                foreach (string dir in Directory.EnumerateDirectories(imported, "pack-*"))
+                if (!Directory.Exists(pair.Dir)) continue;
+                string? activeFull = string.IsNullOrWhiteSpace(pair.Active) ? null : Path.GetFullPath(pair.Active);
+                foreach (string dir in Directory.EnumerateDirectories(pair.Dir, "pack-*"))
                 {
                     string dirFull = Path.GetFullPath(dir);
                     if (activeFull is not null && string.Equals(dirFull, activeFull, StringComparison.OrdinalIgnoreCase))

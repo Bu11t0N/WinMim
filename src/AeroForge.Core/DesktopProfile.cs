@@ -55,8 +55,9 @@ public sealed record VisualStyleState(string Path, string Color = "NormalColor",
 
 public static class DesktopProfile
 {
-    public static Plan BuildSeven(string root, string stylePath, string wallpaperPath, string? buttonPath = null, string? hostExecutable = null,TaskbarPreferences? taskbarPreferences=null,string? privateIconPack=null)
+    public static Plan BuildSeven(string root, string stylePath, string wallpaperPath, string? buttonPath = null, string? hostExecutable = null,TaskbarPreferences? taskbarPreferences=null,string? privateIconPack=null,SevenThemePack? sevenPack=null)
     {
+        bool russian = !UiText.Language.Equals("en", StringComparison.OrdinalIgnoreCase);
         var plan = new Plan { ProfileId = "desktop-seven", ProfileName = "Оформление Seven", Exclusive = true };
         plan.Changes.Add(new(){Kind=ChangeKind.RegistryKey,Target=DesktopRegistryPolicy.FavoritesNamespace,ValueKind="RegistryKey",Value="present",Description="Регистрация настоящего Избранного Windows"});
         plan.Changes.Add(new(){Kind=ChangeKind.Registry,Target=DesktopRegistryPolicy.FavoritesNamespace,ValueName="",ValueKind="String",Value="Favorites",Description="Пространство имён Избранного"});
@@ -104,11 +105,14 @@ public static class DesktopProfile
         Number(DesktopRegistryPolicy.Shell,"GlassOpacity",25);
         Number(DesktopRegistryPolicy.Shell,"StartScreenShortcut",0);
         Number(DesktopRegistryPolicy.Shell,"RecentMetroApps",0);
-        Setting(DesktopRegistryPolicy.Shell,"MenuItems7",System.Text.Json.JsonSerializer.Serialize(SevenMenuItems()),"MultiString");
+        Setting(DesktopRegistryPolicy.Shell,"MenuItems7",System.Text.Json.JsonSerializer.Serialize(SevenMenuItems(russian)),"MultiString");
         if(OperatingSystem.IsWindows())
         {
             string system=Environment.GetFolderPath(Environment.SpecialFolder.System);
-            foreach(var (label,file) in new[]{("Блокнот","notepad.exe"),("Paint","mspaint.exe"),("Ножницы","SnippingTool.exe"),("Таблица символов","charmap.exe"),("Экранная лупа","Magnify.exe")})
+            (string, string)[] pinnedApps = russian
+                ? [("Блокнот","notepad.exe"),("Paint","mspaint.exe"),("Ножницы","SnippingTool.exe"),("Таблица символов","charmap.exe"),("Экранная лупа","Magnify.exe")]
+                : [("Notepad","notepad.exe"),("Paint","mspaint.exe"),("Snipping Tool","SnippingTool.exe"),("Character Map","charmap.exe"),("Magnifier","Magnify.exe")];
+            foreach(var (label,file) in pinnedApps)
             {
                 string executable=Path.Combine(system,file);
                 if(File.Exists(executable))FileAsset("Pinned/"+label+".lnk",DesktopShortcuts.Create(executable));
@@ -125,7 +129,14 @@ public static class DesktopProfile
         Number(DesktopRegistryPolicy.Favorites,"System.IsPinnedToNameSpaceTree",1);
         Number(DesktopRegistryPolicy.Favorites,"SortOrderIndex",4);
         Number(DesktopRegistryPolicy.QuickAccess,"System.IsPinnedToNameSpaceTree",0);
-        Setting(DesktopRegistryPolicy.Computer,"LocalizedString","Компьютер","String");
+        Setting(DesktopRegistryPolicy.Computer,"LocalizedString",russian?"Компьютер":"Computer","String");
+        if (sevenPack is not null)
+        {
+            foreach (var pair in sevenPack.Manifest.Cursors)
+                Setting(XpDesktopResources.CursorKey, pair.Key, SafePath.Under(sevenPack.DirectoryPath, pair.Value), "String");
+            foreach (var pair in sevenPack.Manifest.Sounds)
+                Setting(@"HKCU\AppEvents\Schemes\Apps\" + pair.Key.Replace('/', '\\') + @"\.Current", "", SafePath.Under(sevenPack.DirectoryPath, pair.Value), "String");
+        }
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Search", "SearchboxTaskbarMode", 0);
         Number(DesktopRegistryPolicy.Advanced + @"\People", "PeopleBand", 0);
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", 1);
@@ -171,13 +182,18 @@ public static class DesktopProfile
         Chunk("IDAT",compressed.ToArray());Chunk("IEND",[]);return png.ToArray();
     }
 
-    private static string[] SevenMenuItems()
+    private static string[] SevenMenuItems(bool russian)
     {
         var entries=new List<string>();
-        var commands=new[]{("user_files",""),("lib_documents",""),("lib_pictures",""),("lib_music",""),
-            ("separator",""),("games","Игры"),("computer","Компьютер"),("separator",""),
-            ("control_panel","Панель управления"),("devices","Устройства и принтеры"),
-            ("defaults","Программы по умолчанию"),("help","Справка и поддержка")};
+        var commands=russian
+            ? new[]{("user_files",""),("lib_documents",""),("lib_pictures",""),("lib_music",""),
+                ("separator",""),("games","Игры"),("computer","Компьютер"),("separator",""),
+                ("control_panel","Панель управления"),("devices","Устройства и принтеры"),
+                ("defaults","Программы по умолчанию"),("help","Справка и поддержка")}
+            : new[]{("user_files",""),("lib_documents",""),("lib_pictures",""),("lib_music",""),
+                ("separator",""),("games","Games"),("computer","Computer"),("separator",""),
+                ("control_panel","Control Panel"),("devices","Devices and Printers"),
+                ("defaults","Default Programs"),("help","Help and Support")};
         for(int i=0;i<commands.Length;i++)
         {
             string item="Item"+(i+1).ToString(CultureInfo.InvariantCulture);

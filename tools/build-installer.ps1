@@ -51,14 +51,17 @@ try {
         Copy-PayloadFile (Join-Path $cli $file) "cli/$file"
     }
     foreach ($file in @('README.md', 'LICENSE', 'THIRD-PARTY-NOTICES.md', 'sbom.cdx.json', 'third-party.lock.json',
-                        'tools/Set-SevenDesktop.ps1', 'docs/XP-IMPLEMENTATION.md')) {
+                        'tools/Set-SevenDesktop.ps1', 'docs/XP-IMPLEMENTATION.md', 'docs/SEVEN-IMPLEMENTATION.md')) {
         Copy-PayloadFile $file $file
     }
 
-    $tracked = @(git -c safe.directory=* ls-files -- content/catalog.json content/classic95 content/licenses content/xp)
+    $tracked = @(git -c safe.directory=* ls-files -- content/catalog.json content/classic95 content/licenses content/xp content/seven)
     if ($LASTEXITCODE -ne 0) { throw 'Cannot enumerate tracked content' }
     if ((Test-Path -LiteralPath 'content/xp/pack-source.json') -and ($tracked -notcontains 'content/xp/pack-source.json')) {
         $tracked += 'content/xp/pack-source.json'
+    }
+    if ((Test-Path -LiteralPath 'content/seven/pack-source.json') -and ($tracked -notcontains 'content/seven/pack-source.json')) {
+        $tracked += 'content/seven/pack-source.json'
     }
     foreach ($file in $tracked) { Copy-PayloadFile $file $file }
 

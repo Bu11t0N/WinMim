@@ -46,6 +46,21 @@ try
         Console.WriteLine(JsonSerializer.Serialize(new { directory = pack.DirectoryPath, summary = pack.Summary, retroBarTheme = pack.RetroBarTheme, manifest = pack.Manifest }, JsonFile.Options));
         return 0;
     }
+    if (command == "seven-import")
+    {
+        string zip = Get("--zip");
+        if (string.IsNullOrWhiteSpace(zip))
+            throw new ArgumentException("Specify the Windows 7 pack archive with --zip FILE.");
+        var imported = SevenThemePack.ImportZip(zip);
+        Console.WriteLine(JsonSerializer.Serialize(new { directory = imported.DirectoryPath, summary = imported.Summary, manifest = imported.Manifest }, JsonFile.Options));
+        return 0;
+    }
+    if (command == "seven-pack-info")
+    {
+        var pack = SevenThemePack.ReadDefault(content);
+        Console.WriteLine(JsonSerializer.Serialize(new { directory = pack.DirectoryPath, summary = pack.Summary, manifest = pack.Manifest }, JsonFile.Options));
+        return 0;
+    }
     if (command == "prepare-theme")
     {
         if (!args.Contains("--accept-experimental"))
@@ -156,6 +171,7 @@ try
             "desktop-refresh closes Explorer folder windows. XP mode supports Windows 10 x64 (19041-19045); Win95/Seven profiles are experimental.");
         Console.WriteLine("Sound lab: sounds-apply / sounds-restore --accept-experimental; sounds-history");
         Console.WriteLine("XP packs: xp-import --zip FILE [--color NormalColor|Homestead|Metallic]; xp-pack-info");
+        Console.WriteLine("Windows 7 packs: seven-import --zip FILE; seven-pack-info");
         Console.WriteLine("Preparation: prepare-theme --target ID --accept-experimental");
         Console.WriteLine("Authorized resource ZIPs: prepare-resource --package FILE [--archive FILE]; clear-resource-cache --package FILE");
         Console.WriteLine("Descriptor fields: id, version, source (local:LABEL or the approved GitHub release ZIP URL), sha256, approved.");

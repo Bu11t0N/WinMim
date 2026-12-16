@@ -2,6 +2,15 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.3.1 Preview
+
+- **Full Out-of-the-Box Windows 7 Aero Mode (`WinMim-Seven-Pack-0.3.1.zip`, `SevenThemePack.cs`, `ThemePreparation.cs`, `SevenSetup.cs`):**
+  - Created `tools/pack_seven_theme.py` + `content/seven/pack-source.json` and assembled the verified 99-file **`WinMim-Seven-Pack-0.3.1.zip`** resource pack modeled on Revert8Plus's proven Windows 7 asset stack without modifying system DLLs: `W7Aero-Redstone` (`style.msstyles`, `shellstyle.dll`, `.mui`), `Harmony.jpg`, 3-state Windows 7 Start Orb (`6805.png`), **56 resource-only PE icon DLLs** (`EP == 0`, matching `PrivateIconPack`), **13 Windows Aero cursors** (`.cur` and animated `.ani`), and **24 Windows 7 WAV sounds** covering all **25** system sound events.
+  - Added `SevenThemePack` with DWM-readable `%ProgramData%\WinMim\Packs\Windows7` storage, atomic immutable ZIP import (`seven-import`), local manifest mirroring out of `%USERPROFILE%`, SHA-256 & PE/RIFF validation, automatic upgrade detection (`NeedsOfficialPackUpdate`), and cleanup of superseded Windows 7 packs in `AppUpdater.CleanupOldArtifacts`.
+  - Upgraded **Prepare Theme** (`ThemePreparation.PrepareAsync("windows-7")`) to download/install **Open-Shell 4.4.198**, automatically download & verify **`WinMim-Seven-Pack-0.3.1.zip`**, install **SecureUxTheme 4.0.0**, and silently install + start signed **OpenGlass 3.0.2.3749** (`OpenGlassHost` service) for genuine translucent Aero Glass titlebars and window borders.
+  - Removed the `win7-display-control-panel-restorer` blocker in `ProfilePlanner.Build("seven")` when no external `display.dll` is configured, enabled `allResourceRedirect=1` with `.mun` redirection for Windows 7 (`pnidui.dll`, `SndVolSSO.dll`, `batmeter.dll`, `stobject.dll`, `imageres.dll`, `shell32.dll`, etc.), localized `DesktopProfile.BuildSeven` Start Menu & pinned shortcuts to RU/EN, and wired Windows 7 cursors & sounds into `DesktopProfile` + `SevenSetup`.
+  - Hardened **Windows 7 Restore** (`DesktopController.IsSevenRuntimeMutableChange`, Explorer icon cache reset, cursor refresh, retired binary cleanup), added UI custom Windows 7 pack import & CLI `seven-import` / `seven-pack-info`, and added bilingual [Windows 7 implementation docs](docs/SEVEN-IMPLEMENTATION.md).
+
 ## 0.3.0 Preview
 
 - **Rollback & Recovery Reliability Fixes (`XpThemesCatalog.cs`, `Classic95Setup.cs`, `WindowsBackend.cs`, `DesktopBackend.cs`, `Transactions.cs`, `ShellHost.cs`):**

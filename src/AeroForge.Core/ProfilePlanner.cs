@@ -10,6 +10,8 @@ public sealed class ProfilePlanner(ContentStore store, Catalog catalog)
     {
         var profile = catalog.Profiles.Single(p => p.Id == profileId);
         var ids = (selected ?? profile.Modules).ToHashSet(StringComparer.Ordinal);
+        if (selected is null && profile.Id == "seven" && privateDisplayProvider is null)
+            ids.Remove("win7-display-control-panel-restorer");
         byte[]? displayProvider=ids.Contains("win7-display-control-panel-restorer")&&privateDisplayProvider!=null?ExternalDisplayProvider.Read(privateDisplayProvider):null;
         Dictionary<string,string>? iconSettings=null;
         if(ids.Contains("winmim-shell-behavior"))
@@ -27,7 +29,7 @@ public sealed class ProfilePlanner(ContentStore store, Catalog catalog)
         }
         if(privateIconPack!=null)
         {
-            iconSettings=PrivateIconPack.Settings(privateIconPack,allResourceRedirect:profile.Id=="windowsxp");
+            iconSettings=PrivateIconPack.Settings(privateIconPack,allResourceRedirect:profile.Id is "windowsxp" or "seven");
             ids.Add("icon-resource-redirect");
             profile=new Profile{Id=profile.Id,Name=profile.Name,Description=profile.Description,Accent=profile.Accent,
                 Modules=profile.Modules,Settings=profile.Settings.ToDictionary(p=>p.Key,p=>new Dictionary<string,string>(p.Value))};

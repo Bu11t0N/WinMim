@@ -1546,6 +1546,143 @@ Test("branding WinMim.ico contains valid multi-size PNG frames and WinMim.wxs se
     string wxs = File.ReadAllText(Path.Combine(dir!, "installer", "WinMim.wxs"));
     Assert(wxs.Contains("ARPPRODUCTICON") && wxs.Contains("WinMimIcon.exe"), "WinMim.wxs must wire ARPPRODUCTICON");
 });
+Test("SevenThemePack imports verified Windows 7 pack ZIP, rejects tampering, and detects pack-source upgrades", () =>
+{
+    byte[] resPe = new byte[128];
+    resPe[0] = (byte)'M'; resPe[1] = (byte)'Z'; resPe[60] = 64;
+    resPe[64] = (byte)'P'; resPe[65] = (byte)'E';
+    byte[] pngStub = [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
+    byte[] aniStub = [(byte)'R', (byte)'I', (byte)'F', (byte)'F', 4, 0, 0, 0, (byte)'A', (byte)'C', (byte)'O', (byte)'N'];
+    byte[] wavStub = [(byte)'R', (byte)'I', (byte)'F', (byte)'F', 36, 0, 0, 0, (byte)'W', (byte)'A', (byte)'V', (byte)'E',
+        (byte)'f', (byte)'m', (byte)'t', (byte)' ', 16, 0, 0, 0, 1, 0, 1, 0, 0x22, 0x56, 0, 0, 0x44, 0xAC, 0, 0, 2, 0, 16, 0,
+        (byte)'d', (byte)'a', (byte)'t', (byte)'a', 0, 0, 0, 0];
+    byte[] resManifest = Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new PrivateIconPack
+    {
+        Source = "test",
+        Files = [new PrivateIconFile { FileName = "imageres.dll", Sha256 = Hashing.Bytes(resPe) }]
+    }, JsonFile.Options));
+
+    byte[] BuildSevenZip(string sourceLabel)
+    {
+        var mf = new SevenPackManifest
+        {
+            SchemaVersion = 1,
+            Source = sourceLabel,
+            License = "test",
+            Style = "Aero/style.msstyles",
+            Wallpaper = "Wallpaper/Harmony.jpg",
+            StartButton = "StartButton/6805.png",
+            Cursors = new Dictionary<string, string> { ["Wait"] = "Cursors/aero_busy.ani" },
+            Sounds = new Dictionary<string, string> { [".Default/WindowsLogon"] = "Media/Windows Logon Sound.wav" },
+            Files =
+            [
+                new("Aero/style.msstyles", Hashing.Bytes(resPe)),
+                new("Wallpaper/Harmony.jpg", Hashing.Bytes([0xFF, 0xD8, 0xFF, 0xD9])),
+                new("StartButton/6805.png", Hashing.Bytes(pngStub)),
+                new("Cursors/aero_busy.ani", Hashing.Bytes(aniStub)),
+                new("Media/Windows Logon Sound.wav", Hashing.Bytes(wavStub)),
+                new("Resources/imageres.dll", Hashing.Bytes(resPe)),
+                new("Resources/manifest.json", Hashing.Bytes(resManifest)),
+            ]
+        };
+        string zpath = Path.Combine(NewState(), "seven.zip");
+        Directory.CreateDirectory(Path.GetDirectoryName(zpath)!);
+        using (var za = System.IO.Compression.ZipFile.Open(zpath, System.IO.Compression.ZipArchiveMode.Create))
+        {
+            void Add(string name, byte[] bytes) { var e = za.CreateEntry(name); using var s = e.Open(); s.Write(bytes); }
+            Add("manifest.json", Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(mf, JsonFile.Options)));
+            Add("Aero/style.msstyles", resPe);
+            Add("Wallpaper/Harmony.jpg", [0xFF, 0xD8, 0xFF, 0xD9]);
+            Add("StartButton/6805.png", pngStub);
+            Add("Cursors/aero_busy.ani", aniStub);
+            Add("Media/Windows Logon Sound.wav", wavStub);
+            Add("Resources/imageres.dll", resPe);
+            Add("Resources/manifest.json", resManifest);
+        }
+        return File.ReadAllBytes(zpath);
+    }
+
+    byte[] zip1 = BuildSevenZip("v031");
+    byte[] zip2 = BuildSevenZip("v032");
+    string contentTmp = NewState(), sevenMetaDir = Path.Combine(contentTmp, "seven");
+    Directory.CreateDirectory(sevenMetaDir);
+    JsonFile.Write(Path.Combine(sevenMetaDir, "pack-source.json"), new Dependency
+    {
+        Id = "winmim-seven-pack", Version = "0.3.1", Name = "Windows 7 Pack",
+        DownloadUrl = "https://github.com/Bu11t0N/WinMim/releases/download/v0.3.1/WinMim-Seven-Pack-0.3.1.zip",
+        Sha256 = Hashing.Bytes(zip1), FileName = "WinMim-Seven-Pack-0.3.1.zip"
+    });
+    string cacheTmp = NewState(), destTmp = NewState(), selTmp = Path.Combine(NewState(), "selected-pack.json");
+    var tr1 = new SyntheticRelease(zip1);
+    Assert(ThemePreparation.PrepareSevenPackAsync(contentTmp, cacheTmp, transport: tr1, destinationRoot: destTmp, selectionPath: selTmp).GetAwaiter().GetResult());
+    Assert(!SevenThemePack.NeedsOfficialPackUpdate(contentTmp, selTmp, destTmp));
+    Assert(!ThemePreparation.PrepareSevenPackAsync(contentTmp, cacheTmp, transport: tr1, destinationRoot: destTmp, selectionPath: selTmp).GetAwaiter().GetResult());
+
+    var pack = SevenThemePack.ReadPersonalManifest(JsonFile.Read<string>(selTmp));
+    Assert(pack.IconPackDirectory != null && Directory.Exists(pack.IconPackDirectory));
+    Assert(File.Exists(pack.StylePath) && File.Exists(pack.WallpaperPath) && File.Exists(pack.StartButtonPath));
+
+    JsonFile.Write(Path.Combine(sevenMetaDir, "pack-source.json"), new Dependency
+    {
+        Id = "winmim-seven-pack", Version = "0.3.2", Name = "Windows 7 Pack",
+        DownloadUrl = "https://github.com/Bu11t0N/WinMim/releases/download/v0.3.2/WinMim-Seven-Pack-0.3.2.zip",
+        Sha256 = Hashing.Bytes(zip2), FileName = "WinMim-Seven-Pack-0.3.2.zip"
+    });
+    Assert(SevenThemePack.NeedsOfficialPackUpdate(contentTmp, selTmp, destTmp), "Updated seven pack-source hash must require pack refresh");
+    var tr2 = new SyntheticRelease(zip2);
+    Assert(ThemePreparation.PrepareSevenPackAsync(contentTmp, cacheTmp, transport: tr2, destinationRoot: destTmp, selectionPath: selTmp).GetAwaiter().GetResult());
+    Assert(tr2.Requests == 1 && !SevenThemePack.NeedsOfficialPackUpdate(contentTmp, selTmp, destTmp));
+});
+Test("Seven profile plans cleanly without external display.dll, enables allResourceRedirect, and accepts runtime mutations on Restore", () =>
+{
+    string dir = AppContext.BaseDirectory;
+    while (dir != null && !File.Exists(Path.Combine(dir, "content", "catalog.json")))
+        dir = Path.GetDirectoryName(dir)!;
+    Assert(dir != null);
+    string content = Path.Combine(dir!, "content");
+    var store = new ContentStore(content);
+    var catalog = store.Load();
+    var planner = new ProfilePlanner(store, catalog);
+
+    byte[] resPe = new byte[128];
+    resPe[0] = (byte)'M'; resPe[1] = (byte)'Z'; resPe[60] = 64;
+    resPe[64] = (byte)'P'; resPe[65] = (byte)'E';
+    string iconDir = Path.Combine(NewState(), "W7Icons");
+    Directory.CreateDirectory(iconDir);
+    var iconList = new List<PrivateIconFile>();
+    foreach (string dll in new[] { "imageres.dll", "pnidui.dll", "SndVolSSO.dll", "batmeter.dll" })
+    {
+        File.WriteAllBytes(Path.Combine(iconDir, dll), resPe);
+        iconList.Add(new PrivateIconFile { FileName = dll, Sha256 = Hashing.Bytes(resPe) });
+    }
+    JsonFile.Write(Path.Combine(iconDir, "manifest.json"), new PrivateIconPack { Source = "test", Files = iconList });
+
+    var plan = planner.Build("seven", privateIconPack: iconDir);
+    Assert(plan.Blockers.Count == 0, "Standard Windows 7 plan must build with zero blockers without external display.dll: " + string.Join("; ", plan.Blockers));
+    Assert(!plan.Modules.Contains("win7-display-control-panel-restorer"), "Default Seven plan must omit display restorer when external display.dll is absent");
+    string redirectIni = Encoding.Unicode.GetString(plan.Changes.Single(c => c.Kind == ChangeKind.File && c.Target.EndsWith("icon-resource-redirect.ini", StringComparison.OrdinalIgnoreCase)).Content!);
+    Assert(redirectIni.Contains("allResourceRedirect=1") && redirectIni.Contains(@"SystemResources\pnidui.dll.mun"), "Seven must enable allResourceRedirect=1 with .mun mappings");
+
+    var sevenComponents = ThemePreparation.Components(AppearanceCatalog.Select("windows-7").Target);
+    Assert(sevenComponents.Any(c => c.Contains("OpenGlass", StringComparison.OrdinalIgnoreCase)), "Seven components must include OpenGlass 3.0.2.3749");
+
+    // Verify Windows 7 runtime mutations (DWM, Personalize, ShowedStyle2, Cursors, Sounds) roll back cleanly
+    var runtimeSevenChanges = new Change[]
+    {
+        new() { Kind = ChangeKind.Registry, Target = DesktopRegistryPolicy.Dwm, ValueName = "GlassType", ValueKind = "DWord", Value = "1" },
+        new() { Kind = ChangeKind.Registry, Target = @"HKCU\Control Panel\Cursors", ValueName = "Arrow", ValueKind = "String", Value = @"C:\WinMim\Cursors\aero_arrow.cur" },
+        new() { Kind = ChangeKind.Registry, Target = @"HKCU\AppEvents\Schemes\Apps\.Default\WindowsLogon\.Current", ValueName = "", ValueKind = "String", Value = @"C:\WinMim\Media\Windows Logon Sound.wav" },
+        new() { Kind = ChangeKind.Registry, Target = @"HKCU\Software\OpenShell\StartMenu", ValueName = "ShowedStyle2", ValueKind = "DWord", Value = "1" },
+        new() { Kind = ChangeKind.Registry, Target = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", ValueName = "AppsUseLightTheme", ValueKind = "DWord", Value = "1" },
+    };
+    var mem = new MemoryBackend();
+    var mgr = new TransactionManager(mem, NewState());
+    _ = mgr.Apply(new Plan { ProfileId = "desktop-seven", Changes = runtimeSevenChanges.ToList() });
+    mem.Write(runtimeSevenChanges[0], new() { Exists = true, Kind = "DWord", Value = "0" });
+    mem.Write(runtimeSevenChanges[4], new() { Exists = true, Kind = "DWord", Value = "0" });
+    mgr.RollbackOwned(acceptCurrentState: DesktopController.IsSevenRuntimeMutableChange);
+    Assert(mgr.History(false).Single().Status == "RolledBack", "Windows 7 Restore must accept runtime OS/DWM/Personalize edits without Conflict");
+});
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;
 

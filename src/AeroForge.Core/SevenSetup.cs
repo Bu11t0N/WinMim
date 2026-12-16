@@ -15,6 +15,7 @@ public sealed class SevenSetup
     private readonly TransactionManager transactions;
     private readonly ShellHost host;
     private readonly string hostRoot;
+    public SevenThemePack? SevenPack { get; }
     public string Style { get; }
     public string Wallpaper { get; }
     public string? Button { get; }
@@ -30,14 +31,20 @@ public sealed class SevenSetup
         transactions=new(new WindowsBackend(this.hostRoot),state??Path.Combine(appData,"State"));
         host=new(this.hostRoot,catalog); desktop=new();
         bool defaultAssets=assets==null;
+        SevenPack = defaultAssets ? SevenThemePack.TryReadDefault(content) : null;
         assets??=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"Resources","Themes","Aero10");
         string privateStyle=@"C:\AeroForgeLab\PrivateAssets\SevenTheme\W7Aero-Redstone\style.msstyles";
-        Style=defaultAssets&&File.Exists(privateStyle)?privateStyle:Path.Combine(assets,"Seven","aero10_seven.msstyles");
-        Wallpaper=Path.Combine(assets,"Wallpapers","img0.png");
-        string candidate=button??@"C:\AeroForgeLab\Aero10Source\Extras\Start buttons\7 mid (big top-bottom taskbar)\6805.png";
-        Button=File.Exists(candidate)?candidate:null;
+        Style = defaultAssets && SevenPack is not null ? SevenPack.StylePath
+            : defaultAssets && File.Exists(privateStyle) ? privateStyle
+            : Path.Combine(assets, "Seven", "aero10_seven.msstyles");
+        Wallpaper = defaultAssets && SevenPack?.WallpaperPath is not null ? SevenPack.WallpaperPath
+            : Path.Combine(assets, "Wallpapers", "img0.png");
+        string? packButton = defaultAssets ? SevenPack?.StartButtonPath : null;
+        string candidate = button ?? packButton ?? @"C:\AeroForgeLab\Aero10Source\Extras\Start buttons\7 mid (big top-bottom taskbar)\6805.png";
+        Button = File.Exists(candidate) ? candidate : null;
         string icons=Directory.Exists(@"C:\AeroForgeLab\PrivateAssets\SevenIconsFull")?@"C:\AeroForgeLab\PrivateAssets\SevenIconsFull":@"C:\AeroForgeLab\PrivateAssets\SevenIcons";
-        IconPack=File.Exists(Path.Combine(icons,"manifest.json"))?icons:null;
+        IconPack = defaultAssets && SevenPack?.IconPackDirectory is not null ? SevenPack.IconPackDirectory
+            : File.Exists(Path.Combine(icons,"manifest.json")) ? icons : null;
         string provider=@"C:\AeroForgeLab\PrivateAssets\DisplayProvider\display.dll";
         displayProvider=File.Exists(provider)?provider:null;
     }
@@ -66,6 +73,23 @@ public sealed class SevenSetup
         }, allowElevated: allowElevated);
         if (desktop.HasRecoveryWork && desktop.Restore(progress, allowElevated).Status != "RolledBack")
             throw new IOException(UiText.Get("SevenSetup.Windows7RecoveryNeedsAJournalReview"));
+        ClearExplorerIconCache();
+        try { new WindowsBackend(hostRoot).CleanupRetiredModules(); } catch { }
+        try { new WindowsBackend(desktop.Root).CleanupRetiredModules(); } catch { }
+    }
+
+    private static void ClearExplorerIconCache()
+    {
+        try
+        {
+            string explorerCache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Windows", "Explorer");
+            if (!Directory.Exists(explorerCache)) return;
+            foreach (string file in Directory.EnumerateFiles(explorerCache, "iconcache_*.db"))
+            {
+                try { File.Delete(file); } catch { }
+            }
+        }
+        catch { }
     }
 
     public SetupCheck[] Check()
@@ -85,11 +109,13 @@ public sealed class SevenSetup
         }
         CheckDependency("Open-Shell", ThemePreparation.OpenShellReady);
         CheckDependency("SecureUxTheme", () => ThemePreparation.SecureUxReady(store.Root));
-        bool glass=false;
-        foreach(var process in Process.GetProcessesByName("OpenGlassHost")){using(process)glass=true;}
-        result.Add(new("OpenGlass",glass,glass?UiText.Get("SevenSetup.TheComponentIsRunning"):UiText.Get("SevenSetup.TheComponentIsStoppedSilentInstallationOf")));
-        result.Add(new(UiText.Get("SevenSetup.Windows7Theme"), File.Exists(Style) && File.Exists(Wallpaper) && Button != null,
-            UiText.Get("SevenSetup.ACompatibleStyleWallpaperAndStartButton")));
+        bool glass=ThemePreparation.OpenGlassProcessRunning();
+        result.Add(new("OpenGlass",glass,glass?UiText.Get("SevenSetup.TheComponentIsRunning"):UiText.Get("SevenSetup.UsePrepareTheme")));
+        if (!HasRecoveryWork && SevenThemePack.NeedsOfficialPackUpdate(store.Root))
+            result.Add(new(UiText.Get("SevenSetup.Windows7Theme"), false, UiText.Get("ThemePreparation.SevenPackUpdateAvailable")));
+        else
+            result.Add(new(UiText.Get("SevenSetup.Windows7Theme"), File.Exists(Style) && File.Exists(Wallpaper) && Button != null,
+                UiText.Get("SevenSetup.ACompatibleStyleWallpaperAndStartButton")));
         Plan plan;
         try{plan=new ProfilePlanner(store,catalog).Build("seven",privateIconPack:IconPack,privateDisplayProvider:displayProvider);}
         catch(Exception error){result.Add(new(UiText.Get("SevenSetup.IconPack"),false,error.Message));return result.ToArray();}
@@ -124,7 +150,8 @@ public sealed class SevenSetup
             progress?.Report(UiText.Get("SevenSetup.26PreparingSevenModules"));
             shellReceipt=transactions.Apply(new ProfilePlanner(store,catalog).Build("seven",autostart:true,hostExecutable:host.Executable,privateIconPack:IconPack,privateDisplayProvider:displayProvider,resumeLauncher:ProfilePlanner.FindController()),progress,cancellationToken);
             progress?.Report(UiText.Get("SevenSetup.36ApplyingTheThemeStartMenu"));
-            desktopReceipt=desktop.Apply(Style,Wallpaper,Button,progress,cancellationToken,privateIconPack:IconPack);
+            desktopReceipt=desktop.Apply(Style,Wallpaper,Button,progress,cancellationToken,privateIconPack:IconPack,sevenPack:SevenPack);
+            ClearExplorerIconCache();
             cancellationToken.ThrowIfCancellationRequested();
             // Resource hooks must already be active when Explorer builds its image lists.
             progress?.Report(UiText.Get("SevenSetup.46StartingModules")); host.Start();

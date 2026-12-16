@@ -2,6 +2,15 @@
 
 [English](CHANGELOG.md)
 
+## 0.3.1 Preview
+
+- **Полноценный режим Windows 7 Aero «из коробки» (`WinMim-Seven-Pack-0.3.1.zip`, `SevenThemePack.cs`, `ThemePreparation.cs`, `SevenSetup.cs`):**
+  - Создан генератор `tools/pack_seven_theme.py` и дескриптор `content/seven/pack-source.json`, собран проверенный пакет ресурсов **`WinMim-Seven-Pack-0.3.1.zip`** из 99 файлов на базе проверенного стека ресурсов Revert8Plus без модификации системных DLL: `W7Aero-Redstone` (`style.msstyles`, `shellstyle.dll`, `.mui`), обои `Harmony.jpg`, 3-состоянная сфера «Пуск» (`6805.png`), **56 библиотек иконок Windows 7 (`EP == 0`)**, **13 курсоров Aero** (`.cur` и `.ani`) и **24 оригинальных WAV-звука** на все 25 событий Windows.
+  - Добавлен `SevenThemePack`: хранение в доступном для DWM каталоге `%ProgramData%\WinMim\Packs\Windows7`, безопасный импорт ZIP (`seven-import`), перенос локальных пакетов из `%USERPROFILE%`, проверка SHA-256 и PE/RIFF, автообновление через `pack-source.json` и очистка устаревших пакетов Windows 7 в `AppUpdater.CleanupOldArtifacts`.
+  - Расширена кнопка **Подготовить тему** для `Windows 7`: автоматическая установка **Open-Shell 4.4.198**, автоскачивание и импорт **`WinMim-Seven-Pack-0.3.1.zip`**, установка **SecureUxTheme 4.0.0** и тихая установка + запуск службы подписанного **OpenGlass 3.0.2.3749** (`OpenGlassHost`) для настоящего прозрачного стекла Aero.
+  - В `ProfilePlanner.Build("seven")` снят лабораторный блокер `win7-display-control-panel-restorer` при отсутствии отдельного `display.dll`, включён `allResourceRedirect=1` с перенаправлением `.mun` для иконок трея и проводника, добавлена полная локализация RU/EN для меню «Пуск» и закреплённых программ Windows 7 и подключены курсоры/звуки пакета.
+  - Усилен **возврат (Restore)** для Windows 7 (`DesktopController.IsSevenRuntimeMutableChange`, сброс кэша иконок, обновление курсоров, очистка карантина), добавлен импорт своего пакета Windows 7 в UI/CLI (`seven-import` / `seven-pack-info`) и написана двуязычная документация [SEVEN-IMPLEMENTATION.ru.md](docs/SEVEN-IMPLEMENTATION.ru.md).
+
 ## 0.3.0 Preview
 
 - **Исправления возврата (Restore / Rollback) и надёжности ядра (`XpThemesCatalog.cs`, `Classic95Setup.cs`, `WindowsBackend.cs`, `DesktopBackend.cs`, `Transactions.cs`, `ShellHost.cs`):**

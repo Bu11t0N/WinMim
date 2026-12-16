@@ -175,7 +175,8 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
         }
     }
 
-    public Receipt Rollback(string receiptPath, IProgress<string>? progress = null,IReadOnlySet<string>? preserveUserChanges=null)
+    public Receipt Rollback(string receiptPath, IProgress<string>? progress = null, IReadOnlySet<string>? preserveUserChanges = null,
+        Func<JournalEntry, ValueState, bool>? acceptCurrentState = null)
     {
         using var transactionLock = Lock();
         string safe = SafePath.Under(JournalRoot, Path.GetFileName(receiptPath));
@@ -186,7 +187,7 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
         if (receipt.Status == "RolledBack") return receipt;
         var latest = history.FirstOrDefault(r => r.Status != "RolledBack");
         if (latest?.Id != receipt.Id) throw new InvalidOperationException(UiText.Get("Transactions.RollBackTheNewerOperationFirst"));
-        return RestoreReceipt(receipt, progress, preserveUserChanges);
+        return RestoreReceipt(receipt, progress, preserveUserChanges, acceptCurrentState);
     }
 
     private Receipt RestoreReceipt(Receipt receipt, IProgress<string>? progress, IReadOnlySet<string>? preserveUserChanges,
