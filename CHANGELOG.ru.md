@@ -2,6 +2,15 @@
 
 [English](CHANGELOG.md)
 
+## 0.3.3 Preview
+
+- **Исправления по отчёту тестирования Windows 7 Aero в живой ВМ (`winmim-seven-taskbar.wh.cpp`, `ProfilePlanner.cs`, `DesktopProfile.cs`, `MachineSeven.cs`, `App.xaml.cs`, `NativeMainForm.cs`):**
+  - **Устранён критический блокер P0 на Windows 10 (`tools/own_modules.py`, `content/catalog.json`, `ProfilePlanner.cs`):** модуль `control-panel-revival` (требует Windows 11 23H2+ `build >= 22631` и завершается с `FALSE` в `Wh_ModInit` на Windows 10 `19045`, блокируя `WaitForExplorerAsync`) удалён из профиля `seven`, а в `ProfilePlanner.Build` добавлена защитная проверка номера сборки Windows.
+  - **Исправлена растянутая красная полоса с `×` на миниатюрах панели задач и добавлены стеклянные рамки (`winmim-seven-taskbar.wh.cpp` `0.2.0`):** перехвачены `OpenThemeData*` / `CloseThemeData` / `DrawThemeBackground*` для подавления `TaskbandExtendedUI` `part 12` (в `W7Aero-Redstone\style.msstyles` там находится спрайт красной кнопки закрытия вместо тени Win10), а окнам `TaskListThumbnailWnd` и `NotifyIconOverflowWindow` добавлены `WS_THICKFRAME` + `DWMNCRP_ENABLED` с `HTBORDER`.
+  - **Убрано всплывающее окно `Mod tasks in progress - Windhawk` (`ProfilePlanner.cs`):** добавлен `Data/settings.ini` (`HideTrayIcon=1`, `DisableUpdateCheck=1`, `DontAutoShowToolkit=1`, `DisableToolkitHotkey=1`, `ModTasksDialogDelay=2147483647`), чтобы первый запуск `SndVol.exe` или `OpenWith.exe` не показывал техническое окно Windhawk.
+  - **Ускорен вход в систему (`--resume-shell`, `App.xaml.cs`, `DesktopProfile.cs`):** включён обратимый `Open-Shell AutoStart=1`, обнулена задержка `Explorer\Serialize\StartupDelayInMSec=0`, а `--resume-shell` запускает `StartMenu.exe` мгновенно до ожидания движка Windhawk.
+  - **Чистый Проводник Windows 7, область скрытых значков, Meet Now, курсоры и подсказка UI (`DesktopProfile.cs`, `MachineSeven.cs`, `XpDesktopResources.cs`, `DesktopController.cs`, `NativeMainForm.cs`):** задан `LaunchTo=1` («Компьютер» вместо «Быстрый доступ»), отключены лишняя панель и вторая строка состояния `ClassicExplorer` (`NoInitialToolbar=1`, `ShowedToolbar=1`, `ShowStatusBar=0`, `ReplaceFileUI=0`), явно зафиксированы настройки `aerexplorer` (`noribbon=1`), для `aero-tray` заданы `composition=aero` и локализация RU/EN, скрыта иконка «Провести собрание» (`HideSCAMeetNow=1`), имя схемы курсоров обновлено на `"Windows Aero"`, а в UI WinMim после готовности компонентов выводится актуальная подсказка «Нажмите «Применить»». Пакет ресурсов **`WinMim-Seven-Pack-0.3.1.zip`** используется без изменений.
+
 ## 0.3.2 Preview
 
 - **Исправления панели задач Windows 7, стекла OpenGlass Aero и запуска оболочки (`winmim-seven-taskbar.wh.cpp`, `DesktopController.cs`, `SevenSetup.cs`, `MachineSeven.cs`, `DesktopProfile.cs`, `App.xaml.cs`):**

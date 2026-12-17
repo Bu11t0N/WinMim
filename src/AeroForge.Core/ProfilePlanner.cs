@@ -12,12 +12,18 @@ public sealed class ProfilePlanner(ContentStore store, Catalog catalog)
         var ids = (selected ?? profile.Modules).ToHashSet(StringComparer.Ordinal);
         if (selected is null && profile.Id == "seven" && privateDisplayProvider is null)
             ids.Remove("win7-display-control-panel-restorer");
+        if (selected is null && profile.Id == "seven" && (!OperatingSystem.IsWindows() || Environment.OSVersion.Version.Build < 22631))
+            ids.Remove("control-panel-revival");
         byte[]? displayProvider=ids.Contains("win7-display-control-panel-restorer")&&privateDisplayProvider!=null?ExternalDisplayProvider.Read(privateDisplayProvider):null;
         Dictionary<string,string>? iconSettings=null;
+        void EnsureClonedProfile() => profile = new Profile
+        {
+            Id = profile.Id, Name = profile.Name, Description = profile.Description, Accent = profile.Accent,
+            Modules = profile.Modules, Settings = profile.Settings.ToDictionary(p => p.Key, p => new Dictionary<string, string>(p.Value))
+        };
         if(ids.Contains("winmim-shell-behavior"))
         {
-            profile=new Profile{Id=profile.Id,Name=profile.Name,Description=profile.Description,Accent=profile.Accent,
-                Modules=profile.Modules,Settings=profile.Settings.ToDictionary(p=>p.Key,p=>new Dictionary<string,string>(p.Value))};
+            EnsureClonedProfile();
             string controller=FindController()??"";
             profile.Settings["winmim-shell-behavior"]=new(){
                 {"controller",controller},
@@ -27,12 +33,22 @@ public sealed class ProfilePlanner(ContentStore store, Catalog catalog)
                 {"uiLanguage",UiText.Language}
             };
         }
+        if (profile.Id == "seven" && ids.Contains("aero-tray"))
+        {
+            EnsureClonedProfile();
+            bool russian = !UiText.Language.Equals("en", StringComparison.OrdinalIgnoreCase);
+            profile.Settings["aero-tray"] = new()
+            {
+                {"composition", "aero"},
+                {"customizetext", russian ? "Настроить..." : "Customize..."},
+                {"customizetooltip", russian ? "Выберите значки, отображаемые на панели задач." : "Click here to select what icons appear on the taskbar."}
+            };
+        }
         if(privateIconPack!=null)
         {
             iconSettings=PrivateIconPack.Settings(privateIconPack,allResourceRedirect:profile.Id is "windowsxp" or "seven");
             ids.Add("icon-resource-redirect");
-            profile=new Profile{Id=profile.Id,Name=profile.Name,Description=profile.Description,Accent=profile.Accent,
-                Modules=profile.Modules,Settings=profile.Settings.ToDictionary(p=>p.Key,p=>new Dictionary<string,string>(p.Value))};
+            EnsureClonedProfile();
             profile.Settings["icon-resource-redirect"]=iconSettings;
         }
         var plan = new Plan { ProfileId = profile.Id, ProfileName = profile.Name, Modules = ids.Order().ToArray() };
@@ -66,6 +82,9 @@ public sealed class ProfilePlanner(ContentStore store, Catalog catalog)
             "[Storage]\r\nPortable=1\r\nEnginePath=Engine\\1.7.3\r\nCompilerPath=Compiler\r\nUIPath=UI\r\nAppDataPath=Data\r\n")).ToArray(), "Изолированная конфигурация Windhawk");
         AddFile(plan, "Engine/1.7.3/engine.ini", Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(
             "[Storage]\r\nPortable=1\r\nAppDataPath=../../Data/Engine\r\n")).ToArray(), "Конфигурация движка");
+        AddFile(plan, "Data/settings.ini", Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(
+            "[Settings]\r\nHideTrayIcon=1\r\nDisableUpdateCheck=1\r\nDontAutoShowToolkit=1\r\nDisableToolkitHotkey=1\r\nModTasksDialogDelay=2147483647\r\n")).ToArray(),
+            "Тихий автономный режим движка Windhawk");
         AddFile(plan, "active-profile.json", Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(new
         { profile = profile.Id, modules = plan.Modules, version = catalog.Version,
             displayProvider = displayProvider!=null?Path.GetFullPath(privateDisplayProvider!):null }, JsonFile.Options)), "Активный профиль");

@@ -15,6 +15,7 @@ public sealed class MachineSeven
     public const string Explorer=@"HKLM\SOFTWARE\Policies\Microsoft\Windows\Explorer";
     public const string Volume=@"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\MTCUVC";
     public const string ShellExplorer=@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer";
+    public const string PoliciesExplorer=@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer";
     public const string Dwm=@"HKLM\SOFTWARE\Microsoft\Windows\DWM";
 
     private static readonly (string Name, int Value, string Description)[] OpenGlassMachineValues =
@@ -68,6 +69,7 @@ public sealed class MachineSeven
         };
         if (id == DefaultProfileId)
         {
+            changes.Add(new() { Kind = ChangeKind.Registry, Target = PoliciesExplorer, ValueName = "HideSCAMeetNow", ValueKind = "DWord", Value = "1", Description = "Hide Windows 10 Meet Now taskbar button" });
             foreach (var (name, value, description) in OpenGlassMachineValues)
                 changes.Add(new() { Kind = ChangeKind.Registry, Target = Dwm, ValueName = name, ValueKind = "DWord", Value = value.ToString(CultureInfo.InvariantCulture), Description = description });
         }
@@ -207,6 +209,7 @@ public sealed class MachineSeven
             bool allowed=c.Kind==ChangeKind.Registry && (c.Target.Equals(Explorer,StringComparison.OrdinalIgnoreCase)&&c.ValueName=="DisableNotificationCenter"
                 || c.Target.Equals(Volume,StringComparison.OrdinalIgnoreCase)&&c.ValueName=="EnableMtcUvc"
                 || c.Target.Equals(ShellExplorer,StringComparison.OrdinalIgnoreCase)&&c.ValueName=="HubMode"
+                || c.Target.Equals(PoliciesExplorer,StringComparison.OrdinalIgnoreCase)&&c.ValueName=="HideSCAMeetNow"
                 || c.Target.Equals(Dwm,StringComparison.OrdinalIgnoreCase)&&AllowedOpenGlassNames.Contains(c.ValueName));
             if(!allowed)throw new InvalidDataException(UiText.Get("MachineSeven.SystemSettingOutsideWinMimSAllowedList"));
         }

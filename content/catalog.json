@@ -1529,14 +1529,14 @@
     {
       "id": "winmim-seven-taskbar",
       "name": "WinMim: кнопки панели задач Windows 7 Aero",
-      "description": "Рисует глянцевые кнопки панели задач Windows 7 через активный визуальный стиль TaskBand2Composited.",
+      "description": "Рисует глянцевые кнопки панели задач Windows 7 через TaskBand2Composited, исправляет оверлей закрытия миниатюр и включает рамки Aero Glass для всплывающих окон панели задач.",
       "category": "Оформление",
       "author": "WinMim contributors",
-      "version": "0.1.0",
+      "version": "0.2.0",
       "license": "GPL-3.0",
       "sourceUrl": "src/WinMim.Native/winmim-seven-taskbar.wh.cpp",
       "sourcePath": "src/WinMim.Native/winmim-seven-taskbar.wh.cpp",
-      "sourceSha256": "075df3e1c555f711ca183f5b73cd91af53205dd56c04829cafa9ede731310c47",
+      "sourceSha256": "2dc52e7ef53e77815da4271af4102be37a13d8d07aed2ad86499d035a379cde3",
       "includes": [
         "explorer.exe"
       ],
@@ -1551,12 +1551,12 @@
       "status": "built",
       "binaries": [
         {
-          "path": "modules/64/aeroforge-winmim-seven-taskbar_0.1.0-075df3e1c5.dll",
-          "target": "Data/Engine/Mods/64/aeroforge-winmim-seven-taskbar_0.1.0-075df3e1c5.dll",
-          "sha256": "a03b88fd1b0a7f65a251bee96b650b1432ffb62bd3bb80d1d1744071232b771f"
+          "path": "modules/64/aeroforge-winmim-seven-taskbar_0.2.0-2dc52e7ef5.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-seven-taskbar_0.2.0-2dc52e7ef5.dll",
+          "sha256": "0f10a23f4b2af2d72c4ae88db8c6d88fb29eb9de4bded2368c6b097cd874e0fb"
         }
       ],
-      "compilerOptions": "-luxtheme -lcomctl32 -lgdi32 -luser32"
+      "compilerOptions": "-luxtheme -ldwmapi -lcomctl32 -lgdi32 -luser32"
     },
     {
       "id": "winmim-classic-frames",
@@ -1662,7 +1662,6 @@
         "win7-legacy-applet-restorer",
         "win7-action-center-recreation",
         "win7-display-control-panel-restorer",
-        "control-panel-revival",
         "winmim-seven-taskbar"
       ],
       "settings": {
@@ -1682,6 +1681,24 @@
         },
         "win7-open-with-dialog": {
           "defaultAssociationBehavior": "disabled"
+        },
+        "aerexplorer": {
+          "noribbon": "1",
+          "hidetitle": "1",
+          "detailspane": "1",
+          "navbarglass": "1",
+          "aerotravel": "1",
+          "tbst": "seven",
+          "npst": "seven",
+          "oldsearch": "1",
+          "smalladdress": "1",
+          "nopins": "1",
+          "nopcfolders": "1",
+          "classicgrouping": "1",
+          "alwayscpl": "1"
+        },
+        "aero-tray": {
+          "composition": "aero"
         }
       }
     },

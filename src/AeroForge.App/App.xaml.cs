@@ -136,10 +136,12 @@ public partial class App : Application
                     if (!classicRecovery) DesktopController.EnsureLab();
                     string content = AeroForge.App.MainWindow.FindContent();
                     bool startEngine = !classicRecovery || await new Classic95Setup(content).ResumeAsync();
+                    bool sevenActive = !classicRecovery && new DesktopController().HasRecoveryWork;
+                    if (sevenActive) DesktopController.EnsureOpenShellStarted();
                     var catalog=new ContentStore(content).Load();
                     var runtime=new ShellHost(Path.Combine(root,"Host"),catalog);
                     if (startEngine && File.Exists(Path.Combine(root, "Host", "active-profile.json"))) runtime.Start();
-                    if (!classicRecovery && new DesktopController().HasRecoveryWork)
+                    if (sevenActive)
                     {
                         DesktopController.EnsureOpenShellStarted();
                         DesktopBackend.NotifySettingsChanged();

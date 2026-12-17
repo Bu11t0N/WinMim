@@ -19,12 +19,14 @@ public static class DesktopRegistryPolicy
     public const string HiddenDesktopIcons = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel";
     private static readonly Dictionary<string, HashSet<string>> Allowed = new(StringComparer.OrdinalIgnoreCase)
     {
-        [Shell] = Names("MenuStyle EnableStartButton MouseClick WinKey CustomTaskbar TaskbarLook TaskbarOpacity TaskbarColor TaskbarTextColor TaskbarTileH TaskbarTileV SkipMetro ShowNextToTaskbar SkinW7 TaskbarTexture TaskbarBordersV StartButtonType StartButtonPath StartButtonSize ProgramsWidth MinMainHeight GlassOverride EnableGlass GlassColor GlassOpacity StartScreenShortcut PinnedPrograms PinnedItemsPath MenuItems7 RecentMetroApps"),
+        [Shell] = Names("MenuStyle EnableStartButton MouseClick WinKey CustomTaskbar TaskbarLook TaskbarOpacity TaskbarColor TaskbarTextColor TaskbarTileH TaskbarTileV SkipMetro ShowNextToTaskbar SkinW7 TaskbarTexture TaskbarBordersV StartButtonType StartButtonPath StartButtonSize ProgramsWidth MinMainHeight GlassOverride EnableGlass GlassColor GlassOpacity StartScreenShortcut PinnedPrograms PinnedItemsPath MenuItems7 RecentMetroApps AutoStart"),
         [@"HKCU\Software\OpenShell\StartMenu"] = Names("ShowedStyle2"),
         [@"HKCU\Software\OpenShell\ClassicExplorer"] = Names("ShowedToolbar"),
-        [@"HKCU\Software\OpenShell\ClassicExplorer\Settings"] = Names("ToolbarItems BigButtons SameSizeButtons ToolbarListMode ShowCaption ShowIcon ShowStatusBar ReplaceFileUI TreeStyle NavigationPaneStyle ShowUpButton"),
+        [@"HKCU\Software\OpenShell\ClassicExplorer\Settings"] = Names("ToolbarItems BigButtons SameSizeButtons ToolbarListMode ShowCaption ShowIcon ShowStatusBar ReplaceFileUI TreeStyle NavigationPaneStyle ShowUpButton NoInitialToolbar"),
         [Explorer] = Names("AltTabSettings"),
-        [Advanced] = Names("TaskbarSmallIcons ShowTaskViewButton TaskbarGlomLevel MMTaskbarGlomLevel ShowStatusBar TaskbarSizeMove DisablePreviewDesktop NavPaneExpandToCurrentFolder"),
+        [Advanced] = Names("TaskbarSmallIcons ShowTaskViewButton TaskbarGlomLevel MMTaskbarGlomLevel ShowStatusBar TaskbarSizeMove DisablePreviewDesktop NavPaneExpandToCurrentFolder LaunchTo"),
+        [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize"] = Names("StartupDelayInMSec"),
+        [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"] = Names("HideSCAMeetNow"),
         [Libraries] = Names("System.IsPinnedToNameSpaceTree SortOrderIndex"),
         [FavoritesNamespace] = new(StringComparer.OrdinalIgnoreCase){""},
         [HiddenDesktopIcons] = Names("{323CA680-C24D-4099-B94D-446DD2D7249E} {20D04FE0-3AEA-1069-A2D8-08002B30309D} {59031A47-3F72-44A7-89C5-5595FE6B30EE} {F02C1A0D-BE21-4350-88B0-7367FC96EF3C}"),
@@ -105,6 +107,10 @@ public static class DesktopProfile
         Number(DesktopRegistryPolicy.Shell,"GlassOpacity",25);
         Number(DesktopRegistryPolicy.Shell,"StartScreenShortcut",0);
         Number(DesktopRegistryPolicy.Shell,"RecentMetroApps",0);
+        Number(DesktopRegistryPolicy.Shell,"AutoStart",1);
+        Number(@"HKCU\Software\OpenShell\ClassicExplorer","ShowedToolbar",1);
+        foreach (var (name, value) in new (string, int)[] { ("NoInitialToolbar",1),("ShowStatusBar",0),("ShowCaption",0),("ShowIcon",0),("ReplaceFileUI",0) })
+            Number(@"HKCU\Software\OpenShell\ClassicExplorer\Settings", name, value);
         Setting(DesktopRegistryPolicy.Shell,"MenuItems7",System.Text.Json.JsonSerializer.Serialize(SevenMenuItems(russian)),"MultiString");
         if(OperatingSystem.IsWindows())
         {
@@ -121,6 +127,7 @@ public static class DesktopProfile
             Setting(DesktopRegistryPolicy.Shell,"PinnedItemsPath",SafePath.Under(root,"Pinned"),"String");
         }
         Number(DesktopRegistryPolicy.Advanced,"ShowTaskViewButton",0);
+        Number(DesktopRegistryPolicy.Advanced,"LaunchTo",1);
         plan.Changes.AddRange((taskbarPreferences??TaskbarPreferences.LoadSaved(root)).Changes());
         Number(DesktopRegistryPolicy.Advanced,"ShowStatusBar",0);
         Number(DesktopRegistryPolicy.Libraries,"System.IsPinnedToNameSpaceTree",1);
@@ -132,6 +139,8 @@ public static class DesktopProfile
         Setting(DesktopRegistryPolicy.Computer,"LocalizedString",russian?"Компьютер":"Computer","String");
         if (sevenPack is not null)
         {
+            Setting(XpDesktopResources.CursorKey, "", "Windows Aero", "String");
+            Number(XpDesktopResources.CursorKey, "Scheme Source", 1);
             foreach (var pair in sevenPack.Manifest.Cursors)
                 Setting(XpDesktopResources.CursorKey, pair.Key, SafePath.Under(sevenPack.DirectoryPath, pair.Value), "String");
             foreach (var pair in sevenPack.Manifest.Sounds)
@@ -139,6 +148,8 @@ public static class DesktopProfile
         }
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Search", "SearchboxTaskbarMode", 0);
         Number(DesktopRegistryPolicy.Advanced + @"\People", "PeopleBand", 0);
+        Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer", "HideSCAMeetNow", 1);
+        Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec", 0);
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", 1);
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);
         foreach (var (name, value) in new (string, int)[] {

@@ -120,11 +120,17 @@ public sealed class DesktopController
         if (target.Equals(@"HKCU\Software\OpenShell\StartMenu", StringComparison.OrdinalIgnoreCase)
             && change.ValueName.Equals("ShowedStyle2", StringComparison.OrdinalIgnoreCase))
             return true;
+        if (target.Equals(@"HKCU\Software\OpenShell\ClassicExplorer", StringComparison.OrdinalIgnoreCase)
+            && change.ValueName.Equals("ShowedToolbar", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (target.Equals(DesktopRegistryPolicy.Shell, StringComparison.OrdinalIgnoreCase)
+            && change.ValueName.Equals("AutoStart", StringComparison.OrdinalIgnoreCase))
+            return true;
         if (target.Equals(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", StringComparison.OrdinalIgnoreCase)
             && change.ValueName is "EnableTransparency" or "AppsUseLightTheme" or "SystemUsesLightTheme")
             return true;
         if (target.Equals(DesktopRegistryPolicy.Advanced, StringComparison.OrdinalIgnoreCase)
-            && change.ValueName is "ShowStatusBar" or "ShowTaskViewButton" or "TaskbarSmallIcons" or "TaskbarGlomLevel" or "MMTaskbarGlomLevel" or "TaskbarSizeMove" or "DisablePreviewDesktop")
+            && change.ValueName is "ShowStatusBar" or "ShowTaskViewButton" or "TaskbarSmallIcons" or "TaskbarGlomLevel" or "MMTaskbarGlomLevel" or "TaskbarSizeMove" or "DisablePreviewDesktop" or "LaunchTo")
             return true;
         return false;
     }

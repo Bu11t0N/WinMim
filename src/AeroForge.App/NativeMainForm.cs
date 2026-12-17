@@ -191,11 +191,11 @@ public sealed class NativeMainForm : F.Form
                 + Environment.NewLine + components;
             if (target.Id == "windows-xp")
             {
-                targetDetail.AppendText(Environment.NewLine + UiText.Get("Xp.ControlPanelHint"));
+                targetDetail.AppendText(Environment.NewLine + UiText.Get(ready ? "Xp.ControlPanelReadyHint" : "Xp.ControlPanelHint"));
             }
             else if (target.Mode == AppearanceMode.Seven)
             {
-                targetDetail.AppendText(Environment.NewLine + UiText.Get("Seven.ControlPanelHint"));
+                targetDetail.AppendText(Environment.NewLine + UiText.Get(ready ? "Seven.ControlPanelReadyHint" : "Seven.ControlPanelHint"));
             }
             else if (ready && target.Mode == AppearanceMode.Classic)
                 targetDetail.AppendText(Environment.NewLine + UiText.Get("NativeMainForm.ClassicApplyApproval"));

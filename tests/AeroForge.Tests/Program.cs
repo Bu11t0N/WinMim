@@ -1690,7 +1690,7 @@ Test("WinMim 0.3.2 Windows 7 taskbar module, OpenGlass HKLM plan, and Aero profi
     var catalog = store.Load();
     var sevenProfile = catalog.Profiles.Single(p => p.Id == "seven");
     Assert(sevenProfile.Modules.Contains("winmim-seven-taskbar"), "Seven profile must include native winmim-seven-taskbar module");
-    Assert(sevenProfile.Modules.Contains("control-panel-revival"), "Seven profile must include control-panel-revival");
+    Assert(!sevenProfile.Modules.Contains("control-panel-revival"), "Seven profile must exclude Win11-only control-panel-revival on Windows 10");
     Assert(store.VerifyAll(catalog).Length == 0, "All catalog modules including winmim-seven-taskbar must verify cleanly");
 
     // MachineSeven DefaultProfileId must configure OpenGlass 3.0.2 Scope::Machine HKLM DWM values without touching XpProfileId.
@@ -1730,6 +1730,77 @@ Test("WinMim 0.3.2 Windows 7 taskbar module, OpenGlass HKLM plan, and Aero profi
     Assert(tex.Length > 33 && tex[0] == 137 && tex[1] == 80 && tex[2] == 78 && tex[3] == 71);
     Assert(System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(tex.AsSpan(16, 4)) == 16);
     Assert(System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(tex.AsSpan(20, 4)) == 40);
+});
+Test("WinMim 0.3.3 QA fixes: silent Windhawk config, clean Explorer, fast resume, Meet Now & cursors", () =>
+{
+    string content = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../content"));
+    var store = new ContentStore(content);
+    var catalog = store.Load();
+    var planner = new ProfilePlanner(store, catalog);
+    var plan = planner.Build("seven");
+    Assert(!plan.Modules.Contains("control-panel-revival"), "Seven build plan on Win10 must exclude control-panel-revival");
+
+    string whSettings = Encoding.Unicode.GetString(plan.Changes.Single(c => c.Kind == ChangeKind.File && c.Target == "Data/settings.ini").Content!);
+    Assert(whSettings.Contains("HideTrayIcon=1") && whSettings.Contains("ModTasksDialogDelay=2147483647"), "Windhawk must run silently without Mod tasks popup");
+
+    string aeroTrayIni = Encoding.Unicode.GetString(plan.Changes.Single(c => c.Kind == ChangeKind.File && c.Target == "Data/Engine/Mods/local@aeroforge-aero-tray.ini").Content!);
+    Assert(aeroTrayIni.Contains("composition=aero"), "aero-tray must force Aero composition on Seven");
+
+    string aerexplorerIni = Encoding.Unicode.GetString(plan.Changes.Single(c => c.Kind == ChangeKind.File && c.Target == "Data/Engine/Mods/local@aeroforge-aerexplorer.ini").Content!);
+    Assert(aerexplorerIni.Contains("noribbon=1") && aerexplorerIni.Contains("tbst=seven"), "aerexplorer must pin noribbon=1 and seven style");
+
+    // Verify Seven desktop plan fixes Quick Access default, ClassicExplorer toolbar/statusbar bloat, reboot delay, Meet Now & cursor scheme name.
+    string root = NewState();
+    string assets = Path.Combine(root, "assets");
+    Directory.CreateDirectory(assets);
+    byte[] resPe = new byte[128];
+    resPe[0] = (byte)'M'; resPe[1] = (byte)'Z'; resPe[60] = 64;
+    resPe[64] = (byte)'P'; resPe[65] = (byte)'E';
+    string style = Path.Combine(assets, "style.msstyles"); File.WriteAllBytes(style, resPe);
+    byte[] jpg = [0xFF, 0xD8, 0xFF, 0xD9];
+    string wallpaper = Path.Combine(assets, "Harmony.jpg"); File.WriteAllBytes(wallpaper, jpg);
+    Directory.CreateDirectory(Path.Combine(assets, "Cursors"));
+    byte[] cur = new byte[23];
+    cur[2] = 2; cur[4] = 1; cur[14] = 1; cur[18] = 22;
+    File.WriteAllBytes(Path.Combine(assets, "Cursors", "aero_arrow.cur"), cur);
+    var sevenManifest = new SevenPackManifest
+    {
+        SchemaVersion = 1,
+        Source = "test",
+        License = "Test",
+        Style = "style.msstyles",
+        Wallpaper = "Harmony.jpg",
+        Cursors = new() { ["Arrow"] = "Cursors/aero_arrow.cur" },
+        Files =
+        [
+            new("style.msstyles", Hashing.Bytes(resPe)),
+            new("Harmony.jpg", Hashing.Bytes(jpg)),
+            new("Cursors/aero_arrow.cur", Hashing.Bytes(cur))
+        ]
+    };
+    var sevenPack = SevenThemePack.Read(sevenManifest, assets);
+
+    var sevenDesktopPlan = DesktopProfile.BuildSeven(root, style, wallpaper, sevenPack: sevenPack);
+    string RegVal(string target, string name) => sevenDesktopPlan.Changes.Single(c => c.Kind == ChangeKind.Registry && c.Target.Equals(target, StringComparison.OrdinalIgnoreCase) && c.ValueName == name).Value!;
+    Assert(RegVal(DesktopRegistryPolicy.Advanced, "LaunchTo") == "1", "Seven Explorer must open This PC instead of Quick Access");
+    Assert(RegVal(DesktopRegistryPolicy.Shell, "AutoStart") == "1", "Open-Shell AutoStart must be enabled for instant logon");
+    Assert(RegVal(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec") == "0");
+    Assert(RegVal(@"HKCU\Software\OpenShell\ClassicExplorer", "ShowedToolbar") == "1");
+    Assert(RegVal(@"HKCU\Software\OpenShell\ClassicExplorer\Settings", "NoInitialToolbar") == "1");
+    Assert(RegVal(@"HKCU\Software\OpenShell\ClassicExplorer\Settings", "ShowStatusBar") == "0");
+    Assert(RegVal(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer", "HideSCAMeetNow") == "1");
+    Assert(RegVal(XpDesktopResources.CursorKey, "") == "Windows Aero" && RegVal(XpDesktopResources.CursorKey, "Scheme Source") == "1");
+
+    var sevenMachinePlan = MachineSeven.Plan(MachineSeven.DefaultProfileId);
+    Assert(sevenMachinePlan.Changes.Any(c => c.Target == MachineSeven.PoliciesExplorer && c.ValueName == "HideSCAMeetNow" && c.Value == "1"));
+    Assert(MachineSeven.Plan(MachineSeven.XpProfileId).Changes.Count == 3);
+
+    string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+    foreach (string langFile in new[] { "ru.json", "en.json" })
+    {
+        var loc = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(repoRoot, "src/AeroForge.Core/Localization", langFile)))!;
+        Assert(loc.ContainsKey("Seven.ControlPanelReadyHint") && loc.ContainsKey("Xp.ControlPanelReadyHint"), $"Missing ReadyHint in {langFile}");
+    }
 });
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;

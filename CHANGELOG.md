@@ -2,6 +2,15 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.3.3 Preview
+
+- **Live Windows 10 x64 VM QA Fixes for Windows 7 Mode (`winmim-seven-taskbar.wh.cpp`, `ProfilePlanner.cs`, `DesktopProfile.cs`, `MachineSeven.cs`, `App.xaml.cs`, `NativeMainForm.cs`):**
+  - **Fixed P0 Blocker on Windows 10 (`tools/own_modules.py`, `content/catalog.json`, `ProfilePlanner.cs`):** Removed `control-panel-revival` (which requires Windows 11 23H2+ `build >= 22631` and fails `Wh_ModInit` on Windows 10 `19045`, causing `WaitForExplorerAsync` to fail) from `seven` and added a build-number guard in `ProfilePlanner.Build`.
+  - **Fixed Stretched Red Close Bar on Taskbar Thumbnail Previews & Added Aero Popup Frames (`winmim-seven-taskbar.wh.cpp` `0.2.0`):** Suppresses `TaskbandExtendedUI` `part 12` (which maps to the red `CloseCaption` sprite in `W7Aero-Redstone\style.msstyles` instead of Windows 10's top shadow) via `DrawThemeBackground`/`DrawThemeBackgroundEx` hooks, and applies `WS_THICKFRAME` + `DWMNCRP_ENABLED` (with non-resizable `HTBORDER` hit-testing) to `TaskListThumbnailWnd` and `NotifyIconOverflowWindow`.
+  - **Silenced `Mod tasks in progress - Windhawk` Dialog (`ProfilePlanner.cs`):** Writes `Data/settings.ini` with `HideTrayIcon=1`, `DisableUpdateCheck=1`, `DontAutoShowToolkit=1`, `DisableToolkitHotkey=1`, and `ModTasksDialogDelay=2147483647` so first-click `SndVol.exe` / `OpenWith.exe` launches do not pop up Windhawk's background status dialog.
+  - **Faster `--resume-shell` & Instant Logon (`App.xaml.cs`, `DesktopProfile.cs`):** Enabled `Open-Shell` `AutoStart=1` (WAL-journaled) and `Explorer\Serialize\StartupDelayInMSec=0`, and wired `--resume-shell` to launch `StartMenu.exe` immediately before starting Windhawk.
+  - **Clean Windows 7 File Explorer, Tray Overflow, Meet Now, Cursors & Ready UI Hint (`DesktopProfile.cs`, `MachineSeven.cs`, `XpDesktopResources.cs`, `DesktopController.cs`, `NativeMainForm.cs`):** Set `LaunchTo=1` (opens Computer instead of Quick Access), suppressed `Open-Shell ClassicExplorer` XP toolbar/duplicate white status bar (`NoInitialToolbar=1`, `ShowedToolbar=1`, `ShowStatusBar=0`, `ReplaceFileUI=0`), pinned explicit Windows 7 `aerexplorer` settings (`noribbon=1`, `tbst=seven`, `npst=seven`), forced `aero-tray` `composition=aero` with RU/EN `Customize...` text, hid Windows 10 Meet Now (`HideSCAMeetNow=1`), updated cursor scheme name to `"Windows Aero"`, and fixed WinMim's UI hint text when components are already prepared. Reuses **`WinMim-Seven-Pack-0.3.1.zip`** unchanged.
+
 ## 0.3.2 Preview
 
 - **Real-World Windows 7 Taskbar, Aero Glass & Shell Lifecycle Fixes (`winmim-seven-taskbar.wh.cpp`, `DesktopController.cs`, `SevenSetup.cs`, `MachineSeven.cs`, `DesktopProfile.cs`, `App.xaml.cs`):**
