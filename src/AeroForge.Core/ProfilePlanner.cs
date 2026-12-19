@@ -33,6 +33,15 @@ public sealed class ProfilePlanner(ContentStore store, Catalog catalog)
                 {"uiLanguage",UiText.Language}
             };
         }
+        if (ids.Contains("winmim-seven-taskbar"))
+        {
+            EnsureClonedProfile();
+            var sevenTaskbar = profile.Settings.TryGetValue("winmim-seven-taskbar", out var existingTaskbar)
+                ? new Dictionary<string, string>(existingTaskbar)
+                : new Dictionary<string, string>();
+            sevenTaskbar["uiLanguage"] = UiText.Language;
+            profile.Settings["winmim-seven-taskbar"] = sevenTaskbar;
+        }
         if (profile.Id == "seven" && ids.Contains("aero-tray"))
         {
             EnsureClonedProfile();
@@ -43,6 +52,15 @@ public sealed class ProfilePlanner(ContentStore store, Catalog catalog)
                 {"customizetext", russian ? "Настроить..." : "Customize..."},
                 {"customizetooltip", russian ? "Выберите значки, отображаемые на панели задач." : "Click here to select what icons appear on the taskbar."}
             };
+        }
+        if (profile.Id == "seven" && ids.Contains("settings-to-control-panel"))
+        {
+            EnsureClonedProfile();
+            var s2cp = profile.Settings.TryGetValue("settings-to-control-panel", out var existing)
+                ? new Dictionary<string, string>(existing)
+                : new Dictionary<string, string>();
+            s2cp["RedirectDisplayPages"] = displayProvider != null ? "0" : "1";
+            profile.Settings["settings-to-control-panel"] = s2cp;
         }
         if(privateIconPack!=null)
         {

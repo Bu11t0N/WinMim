@@ -5,16 +5,27 @@
 #include <commctrl.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <shlwapi.h>
 #include <string>
 #include <vector>
 #include <cwctype>
+
+#ifndef OAIF_ALLOW_REGISTRATION
+#define OAIF_ALLOW_REGISTRATION 0x00000001
+#endif
+#ifndef OAIF_REGISTER_EXT
+#define OAIF_REGISTER_EXT       0x00000002
+#endif
+#ifndef OAIF_EXEC
+#define OAIF_EXEC               0x00000004
+#endif
 
 using ExecuteEx = BOOL(WINAPI*)(SHELLEXECUTEINFOW*);
 using Execute = HINSTANCE(WINAPI*)(HWND,LPCWSTR,LPCWSTR,LPCWSTR,LPCWSTR,INT);
 ExecuteEx originalEx=nullptr;
 Execute original=nullptr;
-using LoadMenuFn=HMENU(WINAPI*)(HINSTANCE,LPCWSTR);
-LoadMenuFn originalLoadMenu=nullptr;
+using TrackPopupMenuExFn=BOOL(WINAPI*)(HMENU,UINT,int,int,HWND,LPTPMPARAMS);
+TrackPopupMenuExFn originalTrackPopupMenuEx=nullptr;
 using CreateWindowExWFn=HWND(WINAPI*)(DWORD,LPCWSTR,LPCWSTR,DWORD,int,int,int,int,HWND,HMENU,HINSTANCE,LPVOID);
 CreateWindowExWFn originalCreateWindowExW=nullptr;
 
@@ -442,23 +453,43 @@ HWND WINAPI CreateWindowExWHook(DWORD dwExStyle,LPCWSTR lpClassName,LPCWSTR lpWi
     return hwnd;
 }
 
+std::wstring LowerUnicode(const wchar_t* s) {
+    if(!s || !*s)return L"";
+    std::wstring r(s);
+    CharLowerBuffW(r.data(),static_cast<DWORD>(r.size()));
+    return r;
+}
+
+bool IsTaskbarContextMenu(HMENU menu) {
+    return menu!=nullptr
+        && GetMenuState(menu,413,MF_BYCOMMAND)!=static_cast<UINT>(-1)
+        && (GetMenuState(menu,420,MF_BYCOMMAND)!=static_cast<UINT>(-1)
+            || GetMenuState(menu,424,MF_BYCOMMAND)!=static_cast<UINT>(-1));
+}
+
 void CleanTaskbarMenu(HMENU menu) {
+    const UINT modernIds[]={449,430,435,437,436,438,26128};
+    for(UINT id:modernIds)DeleteMenu(menu,id,MF_BYCOMMAND);
+
     for(int position=GetMenuItemCount(menu)-1;position>=0;--position) {
         wchar_t label[256]{};MENUITEMINFOW item{sizeof(item)};
-        item.fMask=MIIM_STRING|MIIM_SUBMENU;item.dwTypeData=label;item.cch=256;
+        item.fMask=MIIM_ID|MIIM_STRING|MIIM_SUBMENU;item.dwTypeData=label;item.cch=256;
         if(!GetMenuItemInfoW(menu,position,TRUE,&item))continue;
-        std::wstring text;
-        for(wchar_t c:std::wstring(label))if(c!=L'&')text+=std::towlower(c);
+        std::wstring stripped;
+        for(wchar_t c:std::wstring(label))if(c!=L'&')stripped+=c;
+        std::wstring text=LowerUnicode(stripped.c_str());
         bool modern=text==L"search" || text==L"поиск" || text.find(L"cortana")!=std::wstring::npos
             || text.find(L"кортана")!=std::wstring::npos || text.find(L"task view")!=std::wstring::npos
             || text.find(L"просмотра задач")!=std::wstring::npos || text.find(L"windows ink")!=std::wstring::npos
             || text.find(L"people")!=std::wstring::npos || text.find(L"люди")!=std::wstring::npos
-            || text.find(L"news and interests")!=std::wstring::npos || text.find(L"новости и интересы")!=std::wstring::npos;
+            || text.find(L"news and interests")!=std::wstring::npos || text.find(L"новости и интересы")!=std::wstring::npos
+            || text.find(L"copilot")!=std::wstring::npos;
         if(modern){DeleteMenu(menu,position,MF_BYPOSITION);continue;}
-        if(text.find(L"taskbar settings")!=std::wstring::npos || text.find(L"параметры панели задач")!=std::wstring::npos) {
+        if(item.wID==413) {
+            // Rename BY POSITION (fByPosition=TRUE): eradicate-immersive-menus swallows SetMenuItemInfoW when !fByPosition && item==413.
             wchar_t russian[]=L"Свойства",english[]=L"Properties";
             MENUITEMINFOW replacement{sizeof(replacement)};replacement.fMask=MIIM_STRING;
-            replacement.dwTypeData=text.find(L"taskbar settings")!=std::wstring::npos?english:russian;
+            replacement.dwTypeData=UseRussianLabels()?russian:english;
             SetMenuItemInfoW(menu,position,TRUE,&replacement);
         }
         if(item.hSubMenu)CleanTaskbarMenu(item.hSubMenu);
@@ -472,11 +503,62 @@ void CleanTaskbarMenu(HMENU menu) {
         previousSeparator=separator;++position;
     }
 }
-HMENU WINAPI LoadMenuHook(HINSTANCE instance,LPCWSTR name) {
-    HMENU menu=originalLoadMenu(instance,name);
-    if(menu && instance==GetModuleHandleW(L"explorer.exe") && IS_INTRESOURCE(name) && reinterpret_cast<ULONG_PTR>(name)==205)
+
+BOOL WINAPI TrackPopupMenuExHook(HMENU menu,UINT flags,int x,int y,HWND hwnd,LPTPMPARAMS params) {
+    if(menu && IsTaskbarContextMenu(menu))
         CleanTaskbarMenu(menu);
-    return menu;
+    return originalTrackPopupMenuEx(menu,flags,x,y,hwnd,params);
+}
+
+bool IsUnassociatedRegularFile(const std::wstring& rawPath) {
+    if(rawPath.empty())return false;
+    std::wstring path=rawPath;
+    while(!path.empty() && (path.front()==L' ' || path.front()==L'\t' || path.front()==L'"'))path.erase(path.begin());
+    while(!path.empty() && (path.back()==L' ' || path.back()==L'\t' || path.back()==L'"'))path.pop_back();
+    if(path.empty())return false;
+    DWORD attrs=GetFileAttributesW(path.c_str());
+    if(attrs==INVALID_FILE_ATTRIBUTES || (attrs&FILE_ATTRIBUTE_DIRECTORY))return false;
+    size_t slash=path.find_last_of(L"\\/");
+    size_t dot=path.find_last_of(L'.');
+    if(dot==std::wstring::npos || (slash!=std::wstring::npos && dot<slash) || dot+1>=path.size())return false;
+    std::wstring ext=LowerUnicode(path.c_str()+dot);
+    static const wchar_t* const skipExts[]={
+        L".exe",L".com",L".bat",L".cmd",L".lnk",L".url",L".msc",L".cpl",
+        L".msi",L".msp",L".vbs",L".vbe",L".js",L".jse",L".wsf",L".wsh",
+        L".ps1",L".scr",L".pif",L".reg",L".inf",L".hta",L".jar",
+        L".appref-ms",L".library-ms",L".search-ms",L".theme",L".themepack",
+        L".deskthemepack",L".msstyles"
+    };
+    for(const wchar_t* skip:skipExts)if(ext==skip)return false;
+
+    const ASSOCF flags=ASSOCF_INIT_IGNOREUNKNOWN|ASSOCF_NOFIXUPS;
+    const ASSOCSTR queries[]={ASSOCSTR_COMMAND,ASSOCSTR_APPID,ASSOCSTR_EXECUTABLE};
+    for(ASSOCSTR q:queries) {
+        DWORD cch=0;
+        HRESULT hr=AssocQueryStringW(flags,q,ext.c_str(),L"open",nullptr,&cch);
+        if(SUCCEEDED(hr) && cch>0)return false;
+    }
+    return true;
+}
+
+int TryInvokeInProcessOpenWith(HWND hwnd,const std::wstring& path) {
+    static thread_local bool tl_inOpenWith=false;
+    if(tl_inOpenWith || !IsExplorerProcess())return 0;
+    HMODULE shell=GetModuleHandleW(L"shell32.dll");
+    if(!shell)return 0;
+    using SHOpenWithDialogFn=HRESULT(WINAPI*)(HWND,const OPENASINFO*);
+    auto fn=reinterpret_cast<SHOpenWithDialogFn>(GetProcAddress(shell,"SHOpenWithDialog"));
+    if(!fn)return 0;
+    OPENASINFO oai{};
+    oai.pcszFile=path.c_str();
+    oai.pcszClass=nullptr;
+    oai.oaifInFlags=OAIF_ALLOW_REGISTRATION|OAIF_REGISTER_EXT|OAIF_EXEC;
+    tl_inOpenWith=true;
+    HRESULT hr=fn(hwnd,&oai);
+    tl_inOpenWith=false;
+    if(hr==S_OK)return 1;
+    if(hr==HRESULT_FROM_WIN32(ERROR_CANCELLED))return -1;
+    return 0;
 }
 
 struct Destination { LPCWSTR file=nullptr; LPCWSTR arguments=nullptr; };
@@ -524,7 +606,7 @@ Destination Route(LPCWSTR file,LPCWSTR arguments=nullptr) {
     return {};
 }
 BOOL WINAPI ExecuteExHook(SHELLEXECUTEINFOW* info) {
-    if(info && (!info->lpVerb || !_wcsicmp(info->lpVerb,L"open"))) {
+    if(info && (!info->lpVerb || !*info->lpVerb || !_wcsicmp(info->lpVerb,L"open"))) {
         Destination route = info->lpFile ? Route(info->lpFile,info->lpParameters) : Destination{};
         if(route.file) {
             auto copy=*info;
@@ -534,15 +616,34 @@ BOOL WINAPI ExecuteExHook(SHELLEXECUTEINFOW* info) {
             copy.lpIDList=nullptr;
             BOOL result=originalEx(&copy);
             if(result){info->hInstApp=copy.hInstApp;info->hProcess=copy.hProcess;return TRUE;}
+        } else if(IsExplorerProcess() && !(info->fMask&(SEE_MASK_CLASSNAME|SEE_MASK_CLASSKEY)) && (!info->lpParameters || !*info->lpParameters)) {
+            std::wstring candidate;
+            if(info->lpFile && *info->lpFile) {
+                candidate=info->lpFile;
+            } else if((info->fMask&(SEE_MASK_IDLIST|SEE_MASK_INVOKEIDLIST)) && info->lpIDList) {
+                wchar_t buf[MAX_PATH]{};
+                if(SHGetPathFromIDListW(reinterpret_cast<LPCITEMIDLIST>(info->lpIDList),buf))
+                    candidate=buf;
+            }
+            if(!candidate.empty() && IsUnassociatedRegularFile(candidate)) {
+                int outcome=TryInvokeInProcessOpenWith(info->hwnd,candidate);
+                if(outcome==1){info->hInstApp=reinterpret_cast<HINSTANCE>(33);info->hProcess=nullptr;return TRUE;}
+                if(outcome==-1){info->hInstApp=reinterpret_cast<HINSTANCE>(SE_ERR_NOASSOC);info->hProcess=nullptr;SetLastError(ERROR_CANCELLED);return FALSE;}
+            }
         }
     }
     return originalEx(info);
 }
 HINSTANCE WINAPI ExecuteHook(HWND window,LPCWSTR verb,LPCWSTR file,LPCWSTR arguments,LPCWSTR directory,INT show) {
-    auto route=(!verb || !_wcsicmp(verb,L"open"))?Route(file,arguments):Destination{};
+    bool isOpen=(!verb || !*verb || !_wcsicmp(verb,L"open"));
+    auto route=isOpen?Route(file,arguments):Destination{};
     if(route.file) {
         HINSTANCE result=original(window,verb,route.file,route.arguments,directory,show);
         if(reinterpret_cast<INT_PTR>(result)>32)return result;
+    } else if(isOpen && IsExplorerProcess() && file && *file && (!arguments || !*arguments) && IsUnassociatedRegularFile(file)) {
+        int outcome=TryInvokeInProcessOpenWith(window,file);
+        if(outcome==1)return reinterpret_cast<HINSTANCE>(33);
+        if(outcome==-1){SetLastError(ERROR_CANCELLED);return reinterpret_cast<HINSTANCE>(SE_ERR_NOASSOC);}
     }
     return original(window,verb,file,arguments,directory,show);
 }
@@ -557,8 +658,14 @@ BOOL Wh_ModInit() {
     if(!shell)shell=LoadLibraryW(L"shell32.dll");
     if(!shell)return FALSE;
     bool ok = Wh_SetFunctionHook(reinterpret_cast<void*>(GetProcAddress(shell,"ShellExecuteExW")),reinterpret_cast<void*>(ExecuteExHook),reinterpret_cast<void**>(&originalEx))
-        && Wh_SetFunctionHook(reinterpret_cast<void*>(GetProcAddress(shell,"ShellExecuteW")),reinterpret_cast<void*>(ExecuteHook),reinterpret_cast<void**>(&original))
-        && Wh_SetFunctionHook(reinterpret_cast<void*>(LoadMenuW),reinterpret_cast<void*>(LoadMenuHook),reinterpret_cast<void**>(&originalLoadMenu));
+        && Wh_SetFunctionHook(reinterpret_cast<void*>(GetProcAddress(shell,"ShellExecuteW")),reinterpret_cast<void*>(ExecuteHook),reinterpret_cast<void**>(&original));
+    if(ok && IsExplorerProcess()) {
+        auto user32=GetModuleHandleW(L"user32.dll");
+        if(!user32)user32=LoadLibraryW(L"user32.dll");
+        auto pTrackPopupMenuEx=user32?GetProcAddress(user32,"TrackPopupMenuEx"):nullptr;
+        if(pTrackPopupMenuEx)
+            ok = Wh_SetFunctionHook(reinterpret_cast<void*>(pTrackPopupMenuEx),reinterpret_cast<void*>(TrackPopupMenuExHook),reinterpret_cast<void**>(&originalTrackPopupMenuEx));
+    }
     if(ok && enableXpStartFooter && IsStartMenuHostProcess()) {
         InitializeCriticalSection(&footerLock);
         footerLockInitialized=true;

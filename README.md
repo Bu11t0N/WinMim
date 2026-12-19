@@ -4,15 +4,22 @@
 
 WinMim brings back the authentic look and desktop behavior of classic Windows versions — featuring full **Windows XP Luna** and **Windows 7 Aero** modes — on modern Windows 10 x64, with transactional rollback and clean one-click recovery.
 
-## Preview 0.3.3
+## Preview 0.3.4
 
-[Download Preview 0.3.3 (`Setup.exe`)](https://github.com/Bu11t0N/WinMim/releases/tag/v0.3.3) · [Changelog](CHANGELOG.md) · [Windows 7 Mode](docs/SEVEN-IMPLEMENTATION.md) · [Windows XP Mode](docs/XP-IMPLEMENTATION.md) · [Build & Development](docs/DEVELOPMENT.md)
+[Download Preview 0.3.4 (`Setup.exe`)](https://github.com/Bu11t0N/WinMim/releases/tag/v0.3.4) · [Changelog](CHANGELOG.md) · [Windows 7 Mode](docs/SEVEN-IMPLEMENTATION.md) · [Windows XP Mode](docs/XP-IMPLEMENTATION.md) · [Build & Development](docs/DEVELOPMENT.md)
 
-The x64 **`.exe` installer** (`WinMim-Preview-0.3.3-x64-Setup.exe`) automatically downloads and installs **.NET 10 Desktop Runtime (x64)** if it is missing, cleanly upgrades and replaces any previous WinMim version in-place, **automatically restores default Windows appearance when uninstalling WinMim**, displays the new **4-era Windows logo application icon**, and includes a built-in **Check for updates** updater directly inside the app. Installing WinMim does not modify your desktop until you click **Apply**.
+The x64 **`.exe` installer** (`WinMim-Preview-0.3.4-x64-Setup.exe`) automatically downloads and installs **.NET 10 Desktop Runtime (x64)** if it is missing, cleanly upgrades and replaces any previous WinMim version in-place, **automatically restores default Windows appearance when uninstalling WinMim**, displays the new **4-era Windows logo application icon**, and includes a built-in **Check for updates** updater directly inside the app. Installing WinMim does not modify your desktop until you click **Apply**.
 
-> **Safety note:** Windows XP mode works on Windows 10 x64 (19041–19045) without lab-VM locks, and every change is tracked in a WAL transaction journal. Version **0.3.0** significantly hardens **Restore / Rollback** reliability (preventing Explorer/Control Panel/Open-Shell runtime edits, locked `.skin`/`.exe`/mirror files, or missing original wallpapers from blocking recovery). Because this is still a preview, testing in a VM or creating a restore point first is strongly recommended. Windows 11 is not yet a supported host.
+> **Safety note:** Both Windows 7 Aero and Windows XP Luna modes work on Windows 10 x64 (19041–19045) without lab-VM locks, and every change is tracked in a WAL transaction journal. Because this is still a preview, testing in a VM or creating a restore point first is strongly recommended. Windows 11 is not yet a supported host.
 
 ## Screenshots
+
+### Windows 7 Aero Desktop, Start Menu & Explorer (`0.3.4`)
+![Windows 7 Aero Desktop](docs/images/win7-desktop.png)
+
+| Windows 7 Start Menu | Windows 7 File Explorer (Computer) |
+| --- | --- |
+| ![Windows 7 Start Menu](docs/images/win7-start-menu.png) | ![Windows 7 Explorer](docs/images/win7-explorer.png) |
 
 ### Windows XP Luna Desktop & Taskbar
 ![Windows XP Luna Desktop](docs/images/xp-desktop.png)
@@ -39,17 +46,16 @@ Every change follows this strict priority order:
 
 ## Supported Profiles
 
-| Profile | Status in 0.3.3 Preview |
+| Profile | Status in 0.3.4 Preview |
 | --- | --- |
-| **Windows 7** | **Authentic Aero Glass mode** on Windows 10 x64 (19041–19045) using WinMim's native-first architecture with full WAL reversibility and zero system DLL replacement. **0.3.3** fixes the Windows 10 P0 blocker (`control-panel-revival` is now Windows 11 23H2+-gated and excluded from Windows 10), upgrades **`winmim-seven-taskbar`** (`0.2.0`) to eliminate the stretched red `×` overlay across taskbar thumbnail previews and apply Aero Glass borders to `TaskListThumbnailWnd` & `NotifyIconOverflowWindow`, silences Windhawk's `Mod tasks in progress` dialog, speeds up `--resume-shell` logon via `Open-Shell` `AutoStart=1` + zero `StartupDelayInMSec`, opens Explorer at **Computer** without duplicate `ClassicExplorer` toolbars/status bars, hides **Meet Now**, and updates cursor scheme naming. Uses **`WinMim-Seven-Pack-0.3.1.zip`** (`99` verified files). See [Windows 7 Mode](docs/SEVEN-IMPLEMENTATION.md). |
-| **Windows XP** | Full Luna mode (Blue, Olive Green, Silver) on Windows 10 x64 (19041–19045), powered by the **Windows XP SP3 Resource Pack (`WinMim-XP-Pack-0.2.9.zip`)**. Uses the **native Windows Control Panel** (`control.exe` / `shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}`) with XP SP3 layout parity (`10 XP categories`, `75×75` Classic View grid in `UIFILE 24`), XP **Standard Buttons** toolbar & single-pane Explorer (`UIFILE 3`/`6`/`19`/`20`), and the glossy `42px` Start Menu footer bar (`winmim-shell-behavior` `0.8.0`), with hardened `0.3.0+` Restore reliability. |
+| **Windows 7** | **One-click Aero Glass mode** on Windows 10 x64 (19041–19045) using WinMim's native-first architecture with full WAL reversibility and zero system DLL replacement. **0.3.4** resolves the `0.3.3` non-elevated `HKCU\...\Policies\Explorer` Apply deadlock, introduces the streamlined **"Select Theme → Apply"** UI (auto-prepare & auto-switch), upgrades **`winmim-shell-behavior`** (`0.9.0`) to restore empty-taskbar right-click and classic Taskbar Properties launch, upgrades **`winmim-seven-taskbar`** (`0.4.0`) to remove the stretched red `×` overlay & edge sliver on single/stacked thumbnails and add a clickable localized `Customize...` / `Настроить...` footer link on the Aero Glass tray overflow popup, and reversibly hides the Open-Shell `ClassicExplorer` XP toolbar via `Ext\Settings`. Uses **`WinMim-Seven-Pack-0.3.1.zip`** (`99` verified files). See [Windows 7 Mode](docs/SEVEN-IMPLEMENTATION.md). |
+| **Windows XP** | Full Luna mode (Blue, Olive Green, Silver) on Windows 10 x64 (19041–19045), powered by the **Windows XP SP3 Resource Pack (`WinMim-XP-Pack-0.2.9.zip`)**. Uses the **native Windows Control Panel** (`control.exe` / `shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}`) with XP SP3 layout parity (`10 XP categories`, `75×75` Classic View grid in `UIFILE 24`), XP **Standard Buttons** toolbar & single-pane Explorer (`UIFILE 3`/`6`/`19`/`20`), and the glossy `42px` Start Menu footer bar (`winmim-shell-behavior` `0.9.0`), with hardened `0.3.0+` Restore reliability. |
 | **Windows 95 / Classic** | Experimental classic profiles with Open-Shell and RetroBar. |
 
 ## Quick Start
 
-1. Run **`WinMim-Preview-0.3.3-x64-Setup.exe`** (it automatically installs `.NET 10 Desktop Runtime (x64)` if needed).
-2. Open **WinMim Preview** from Start, select **Windows 7** or **Windows XP**, and click **Prepare Theme** — WinMim automatically installs Open-Shell, SecureUxTheme, OpenGlass (for Windows 7), and downloads the verified resource pack (no manual ZIP hunting).
-3. Click **Apply** and approve the UAC prompt. Explorer restarts cleanly into Windows 7 Aero or Windows XP Luna.
+1. Run **`WinMim-Preview-0.3.4-x64-Setup.exe`** (it automatically installs `.NET 10 Desktop Runtime (x64)` if needed).
+2. Open **WinMim Preview** from Start, select **Windows 7** or **Windows XP**, and click **Apply** — WinMim automatically installs Open-Shell, SecureUxTheme, OpenGlass (for Windows 7), downloads the verified resource pack, switches away from any previous WinMim theme, and applies the appearance in one flow (no separate setup steps or manual ZIP hunting). Approve the UAC prompt when asked.
 4. Switch between **Windows XP (Blue)**, **Windows XP (Olive Green)**, and **Windows XP (Silver)** directly in classic Personalization or **Display Properties** — window frames, RetroBar taskbar, and Open-Shell Start Menu stay in sync automatically.
 5. Click **Check for updates** inside WinMim at any time to download and install newer versions automatically (WinMim restores default Windows appearance before upgrading and replaces the old version cleanly).
 6. To revert cleanly at any time, click **Restore** in WinMim, uninstall WinMim (the uninstaller automatically restores default Windows appearance before removing files), use **WinMim Restore Desktop** from Start, or run:

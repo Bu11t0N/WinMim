@@ -478,5 +478,11 @@
   "SevenThemePack.Sha256Mismatch": "SHA-256 ресурса Windows 7 не совпадает: ",
   "SevenThemePack.IncompleteVisualStyle": "Неполный визуальный стиль Windows 7.",
   "SevenThemePack.InvalidCursor": "Неверный файл курсора Windows 7.",
-  "SevenThemePack.InvalidWav": "Неверный звуковой WAV-файл Windows 7."
+  "SevenThemePack.InvalidWav": "Неверный звуковой WAV-файл Windows 7.",
+  "NativeMainForm.OneClickReady": "Готово к применению. Нажмите «Применить», чтобы включить оформление.",
+  "NativeMainForm.OneClickAlreadyActive": "Это оформление сейчас активно. Нажмите «Применить», чтобы обновить его, или «Вернуть прежнее оформление», чтобы откатиться.",
+  "NativeMainForm.OneClickAutoPrepare": "Нажмите «Применить» — WinMim автоматически скачает и настроит нужные компоненты, а затем включит оформление.",
+  "NativeMainForm.OneClickAutoSwitch": "Сейчас активно другое оформление WinMim. При нажатии «Применить» WinMim сначала вернёт прежнее оформление, затем включит выбранное.",
+  "NativeMainForm.OneClickPrepareConfirm": "Для первого запуска «{0}» WinMim автоматически установит необходимые компоненты и сразу применит оформление.\n\nКомпоненты:\n{1}\n\n{2}\n\nWindows может запросить подтверждение прав администратора (UAC). Продолжить?",
+  "NativeMainForm.OneClickRebootNeeded": "Компоненты подготовлены, но для завершения включения требуется дополнительный шаг:\n\n{0}"
 }

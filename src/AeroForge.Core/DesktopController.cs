@@ -123,6 +123,10 @@ public sealed class DesktopController
         if (target.Equals(@"HKCU\Software\OpenShell\ClassicExplorer", StringComparison.OrdinalIgnoreCase)
             && change.ValueName.Equals("ShowedToolbar", StringComparison.OrdinalIgnoreCase))
             return true;
+        if ((target.Equals(DesktopRegistryPolicy.ClassicExplorerToolbarExt, StringComparison.OrdinalIgnoreCase)
+                || target.Equals(DesktopRegistryPolicy.ClassicExplorerBhoExt, StringComparison.OrdinalIgnoreCase))
+            && change.ValueName.Equals("Flags", StringComparison.OrdinalIgnoreCase))
+            return true;
         if (target.Equals(DesktopRegistryPolicy.Shell, StringComparison.OrdinalIgnoreCase)
             && change.ValueName.Equals("AutoStart", StringComparison.OrdinalIgnoreCase))
             return true;

@@ -1788,7 +1788,8 @@ Test("WinMim 0.3.3 QA fixes: silent Windhawk config, clean Explorer, fast resume
     Assert(RegVal(@"HKCU\Software\OpenShell\ClassicExplorer", "ShowedToolbar") == "1");
     Assert(RegVal(@"HKCU\Software\OpenShell\ClassicExplorer\Settings", "NoInitialToolbar") == "1");
     Assert(RegVal(@"HKCU\Software\OpenShell\ClassicExplorer\Settings", "ShowStatusBar") == "0");
-    Assert(RegVal(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer", "HideSCAMeetNow") == "1");
+    Assert(!sevenDesktopPlan.Changes.Any(c => c.Kind == ChangeKind.Registry && c.Target.Equals(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer", StringComparison.OrdinalIgnoreCase)),
+        "Seven desktop plan must not write ACL-protected HKCU Policies\\Explorer in non-elevated context");
     Assert(RegVal(XpDesktopResources.CursorKey, "") == "Windows Aero" && RegVal(XpDesktopResources.CursorKey, "Scheme Source") == "1");
 
     var sevenMachinePlan = MachineSeven.Plan(MachineSeven.DefaultProfileId);
@@ -1800,6 +1801,69 @@ Test("WinMim 0.3.3 QA fixes: silent Windhawk config, clean Explorer, fast resume
     {
         var loc = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(repoRoot, "src/AeroForge.Core/Localization", langFile)))!;
         Assert(loc.ContainsKey("Seven.ControlPanelReadyHint") && loc.ContainsKey("Xp.ControlPanelReadyHint"), $"Missing ReadyHint in {langFile}");
+    }
+});
+Test("WinMim 0.3.4 Catch-22 deadlock fix, error surfacing, Win7 Control Panel redirects, and one-click UX keys", () =>
+{
+    string content = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../content"));
+    var store = new ContentStore(content);
+    var catalog = store.Load();
+    var planner = new ProfilePlanner(store, catalog);
+    var plan = planner.Build("seven");
+
+    var w7Mod = catalog.Modules.Single(m => m.Id == "winmim-seven-taskbar");
+    Assert(w7Mod.Version == "0.4.0", "winmim-seven-taskbar must be upgraded to 0.4.0");
+    var sbMod = catalog.Modules.Single(m => m.Id == "winmim-shell-behavior");
+    Assert(sbMod.Version == "0.9.0", "winmim-shell-behavior must be upgraded to 0.9.0");
+    Assert(store.VerifyAll(catalog).Length == 0, "All catalog modules must verify cleanly");
+
+    string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+    string sbCpp = File.ReadAllText(Path.Combine(repoRoot, "src/WinMim.Native/winmim-shell-behavior.wh.cpp"));
+    Assert(!sbCpp.Contains("LoadMenuHook") && !sbCpp.Contains("LoadMenuW"), "winmim-shell-behavior must not hook LoadMenuW");
+    Assert(sbCpp.Contains("TrackPopupMenuExHook") && sbCpp.Contains("SHOpenWithDialog"), "winmim-shell-behavior 0.9.0 must clean taskbar menu in TrackPopupMenuExHook and invoke SHOpenWithDialog");
+
+    string w7Cpp = File.ReadAllText(Path.Combine(repoRoot, "src/WinMim.Native/winmim-seven-taskbar.wh.cpp"));
+    Assert(!w7Cpp.Contains("L\"TaskListThumbnailWnd\""), "winmim-seven-taskbar 0.4.0 must not add WS_THICKFRAME to layered TaskListThumbnailWnd");
+    Assert(w7Cpp.Contains("L\"NotifyIconOverflowWindow\"") && w7Cpp.Contains("Customize..."), "winmim-seven-taskbar 0.4.0 must draw fallback Customize... link on NotifyIconOverflowWindow");
+
+    string extCheckRoot = NewState(); Directory.CreateDirectory(extCheckRoot);
+    string extStyle = Path.Combine(extCheckRoot, "style.msstyles"), extWall = Path.Combine(extCheckRoot, "wall.png");
+    File.WriteAllBytes(extStyle, [0]); File.WriteAllBytes(extWall, [0]);
+    var sevenPlan = DesktopProfile.BuildSeven(extCheckRoot, extStyle, extWall);
+    Assert(sevenPlan.Changes.Any(c => c.Kind == ChangeKind.Registry && c.Target.Equals(DesktopRegistryPolicy.ClassicExplorerToolbarExt, StringComparison.OrdinalIgnoreCase) && c.ValueName == "Flags" && c.Value == "1"),
+        "Seven desktop plan must disable ClassicExplorer toolbar band via Ext\\Settings");
+    Assert(sevenPlan.Changes.Any(c => c.Kind == ChangeKind.Registry && c.Target.Equals(DesktopRegistryPolicy.ClassicExplorerBhoExt, StringComparison.OrdinalIgnoreCase) && c.ValueName == "Flags" && c.Value == "1"),
+        "Seven desktop plan must disable ClassicExplorer BHO via Ext\\Settings");
+    Assert(DesktopController.IsSevenRuntimeMutableChange(new JournalEntry { Change = new() { Kind = ChangeKind.Registry, Target = DesktopRegistryPolicy.ClassicExplorerToolbarExt, ValueName = "Flags" } }, new ValueState()),
+        "ClassicExplorerToolbarExt Flags must be accepted as runtime-mutable during Seven Restore");
+    Assert(DesktopController.IsSevenRuntimeMutableChange(new JournalEntry { Change = new() { Kind = ChangeKind.Registry, Target = DesktopRegistryPolicy.ClassicExplorerBhoExt, ValueName = "Flags" } }, new ValueState()),
+        "ClassicExplorerBhoExt Flags must be accepted as runtime-mutable during Seven Restore");
+
+    string s2cpIni = Encoding.Unicode.GetString(plan.Changes.Single(c => c.Kind == ChangeKind.File && c.Target == "Data/Engine/Mods/local@aeroforge-settings-to-control-panel.ini").Content!);
+    Assert(s2cpIni.Contains("RedirectDisplayPages=1"), "settings-to-control-panel must redirect Display pages when no external display provider is configured");
+
+    string appletIni = Encoding.Unicode.GetString(plan.Changes.Single(c => c.Kind == ChangeKind.File && c.Target == "Data/Engine/Mods/local@aeroforge-win7-legacy-applet-restorer.ini").Content!);
+    Assert(appletIni.Contains("inlinePersonalizationNavigation=1"), "win7-legacy-applet-restorer must keep Personalization navigation in-place");
+
+    string openWithIni = Encoding.Unicode.GetString(plan.Changes.Single(c => c.Kind == ChangeKind.File && c.Target == "Data/Engine/Mods/local@aeroforge-win7-open-with-dialog.ini").Content!);
+    Assert(openWithIni.Contains("darkMode=light"), "win7-open-with-dialog must default to light Win7 style");
+
+    // Verify ApplyException surfaces inner exception message instead of hiding it behind generic RolledBack text.
+    var backend = new MemoryBackend();
+    var manager = new TransactionManager(backend, NewState());
+    var failing = new Change { Kind = ChangeKind.File, Target = "blocked.txt", Content = [1, 2, 3], Description = "blocked" };
+    backend.FailAfterWrite = "blocked.txt";
+    ApplyException? caught = null;
+    try { manager.Apply(PlanOf(failing)); }
+    catch (ApplyException ex) { caught = ex; }
+    Assert(caught != null && caught.InnerException != null && caught.Message.Contains(caught.InnerException.Message),
+        "ApplyException message must include inner exception details");
+
+    foreach (string langFile in new[] { "ru.json", "en.json" })
+    {
+        var loc = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(repoRoot, "src/AeroForge.Core/Localization", langFile)))!;
+        foreach (string key in new[] { "NativeMainForm.OneClickReady", "NativeMainForm.OneClickAlreadyActive", "NativeMainForm.OneClickAutoPrepare", "NativeMainForm.OneClickAutoSwitch", "NativeMainForm.OneClickPrepareConfirm", "NativeMainForm.OneClickRebootNeeded" })
+            Assert(loc.ContainsKey(key), $"Missing {key} in {langFile}");
     }
 });
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");

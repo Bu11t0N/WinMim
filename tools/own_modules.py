@@ -5,12 +5,12 @@ def register(catalog):
     source=ROOT/'src/WinMim.Native/winmim-shell-behavior.wh.cpp'
     module={'id':'winmim-shell-behavior','name':'WinMim: классические переходы оболочки',
       'description':'Свойства панели задач и классические переходы из Параметров в штатную Панель управления.',
-      'category':'Поведение','author':'WinMim contributors','version':'0.8.0','license':'GPL-3.0',
+      'category':'Поведение','author':'WinMim contributors','version':'0.9.0','license':'GPL-3.0',
       'sourceUrl':'src/WinMim.Native/winmim-shell-behavior.wh.cpp',
       'sourcePath':'src/WinMim.Native/winmim-shell-behavior.wh.cpp','sourceSha256':sha(source),
       'includes':['explorer.exe','StartMenu.exe','control.exe','WinMim.ShellProbe.exe'],'excludes':[], 'architecture':['x86-64'],
       'defaultSettings':{'controller':'','useOwnTaskbarDialog':'1','useXpControlPanel':'0','enableXpStartFooter':'0','uiLanguage':''},'criticalProcess':False,'requiresResources':False,
-      'conflicts':[],'status':'source','binaries':[], 'compilerOptions':'-lshell32 -lole32 -lgdi32 -lcomctl32'}
+      'conflicts':[],'status':'source','binaries':[], 'compilerOptions':'-lshell32 -lole32 -lgdi32 -lcomctl32 -lshlwapi'}
     previous=next((m for m in catalog['modules'] if m['id']==module['id']),None)
     if previous and previous['sourceSha256']==module['sourceSha256']:
         module['status']=previous['status'];module['binaries']=previous['binaries']
@@ -28,21 +28,22 @@ def register(catalog):
             defaults={
                 'aerexplorer':{'noribbon':'1','hidetitle':'1','detailspane':'1','navbarglass':'1','aerotravel':'1','tbst':'seven','npst':'seven','oldsearch':'1','smalladdress':'1','nopins':'1','nopcfolders':'1','classicgrouping':'1','alwayscpl':'1'},
                 'aero-tray':{'composition':'aero'},
-                'settings-to-control-panel':{'RedirectSystemTray':'1','RedirectDisplayPages':'0','FallbackMode':'2'},
+                'settings-to-control-panel':{'RedirectSystemTray':'1','RedirectDisplayPages':'1','FallbackMode':'2'},
+                'win7-legacy-applet-restorer':{'inlinePersonalizationNavigation':'1'},
                 'win7-action-center-recreation':{'enableNotificationSimulation':'0','enableHotkey':'0','theme':'light'},
                 'win7-network-flyout-recreation':{'enableHotkey':'0','theme':'light'},
-                'win7-open-with-dialog':{'defaultAssociationBehavior':'disabled'}}
+                'win7-open-with-dialog':{'defaultAssociationBehavior':'disabled','darkMode':'light'}}
             for name,settings in defaults.items():
                 if name in available:
                     target=profile.setdefault('settings',{}).setdefault(name,{})
-                    for key,value in settings.items():target.setdefault(key,value)
+                    for key,value in settings.items():target[key]=value
 
     seven_tb_source=ROOT/'src/WinMim.Native/winmim-seven-taskbar.wh.cpp'
-    seven_tb={'id':'winmim-seven-taskbar','name':'WinMim: кнопки панели задач Windows 7 Aero','description':'Рисует глянцевые кнопки панели задач Windows 7 через TaskBand2Composited, исправляет оверлей закрытия миниатюр и включает рамки Aero Glass для всплывающих окон панели задач.',
-      'category':'Оформление','author':'WinMim contributors','version':'0.2.0','license':'GPL-3.0',
+    seven_tb={'id':'winmim-seven-taskbar','name':'WinMim: кнопки панели задач Windows 7 Aero','description':'Рисует глянцевые кнопки панели задач Windows 7 через TaskBand2Composited, исправляет оверлей закрытия миниатюр и добавляет рамку Aero Glass и ссылку «Настроить...» для окна скрытых значков трея.',
+      'category':'Оформление','author':'WinMim contributors','version':'0.4.0','license':'GPL-3.0',
       'sourceUrl':'src/WinMim.Native/winmim-seven-taskbar.wh.cpp','sourcePath':'src/WinMim.Native/winmim-seven-taskbar.wh.cpp','sourceSha256':sha(seven_tb_source),
-      'includes':['explorer.exe'],'excludes':[],'architecture':['x86-64'],'defaultSettings':{},'criticalProcess':False,'requiresResources':False,
-      'conflicts':[],'status':'source','binaries':[],'compilerOptions':'-luxtheme -ldwmapi -lcomctl32 -lgdi32 -luser32'}
+      'includes':['explorer.exe'],'excludes':[],'architecture':['x86-64'],'defaultSettings':{'uiLanguage':''},'criticalProcess':False,'requiresResources':False,
+      'conflicts':[],'status':'source','binaries':[],'compilerOptions':'-luxtheme -ldwmapi -lcomctl32 -lgdi32 -luser32 -lshell32'}
     previous_seven_tb=next((m for m in catalog['modules'] if m['id']==seven_tb['id']),None)
     if previous_seven_tb and previous_seven_tb['sourceSha256']==seven_tb['sourceSha256']:
         seven_tb.update(status=previous_seven_tb['status'],binaries=previous_seven_tb['binaries'])

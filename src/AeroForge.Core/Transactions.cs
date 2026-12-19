@@ -150,7 +150,8 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
         {
             receipt.Error = ex.Message;
             RollbackInternal(receipt, progress, rollbackFailedPending: true);
-            throw new ApplyException(UiText.Get("Transactions.ApplyWasInterruptedRollbackStatus") + receipt.Status, receipt, ex);
+            string detail = string.IsNullOrWhiteSpace(ex.Message) ? "" : Environment.NewLine + ex.Message;
+            throw new ApplyException(UiText.Get("Transactions.ApplyWasInterruptedRollbackStatus") + receipt.Status + detail, receipt, ex);
         }
     }
     // Stop at another owner's latest layer. Older entries can depend on it.

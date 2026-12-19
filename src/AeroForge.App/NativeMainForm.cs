@@ -28,8 +28,15 @@ public sealed class NativeMainForm : F.Form
     };
     private readonly F.Button applyTheme = Button(UiText.Get("NativeMainForm.Apply"));
     private readonly F.Button restoreTheme = Button(UiText.Get("NativeMainForm.RestorePreviousAppearance"));
+    private readonly F.Button check = Button(UiText.Get("NativeMainForm.CheckRequirements"));
+    private readonly F.Button prepare = Button(UiText.Get("NativeMainForm.PrepareTheme"));
+    private readonly F.FlowLayoutPanel options = Flow();
+    private readonly F.Button sevenTools = Button(UiText.Get("NativeMainForm.Windows7Tools"));
+    private readonly F.Button sevenComponents = Button(UiText.Get("NativeMainForm.Windows7COmponents"));
+    private readonly F.Button retroFiles = Button(UiText.Get("NativeMainForm.WinMimFiles"));
     private readonly List<F.TabPage> extraPages = [];
     private F.Button advanced = null!;
+    private bool showAdvanced;
     private readonly F.ListView modules=List(UiText.Get("NativeMainForm.Module"),280,UiText.Get("NativeMainForm.Category"),150,UiText.Get("NativeMainForm.Version"),90,UiText.Get("NativeMainForm.Status2"),200);
     private readonly F.ListView planItems=List(UiText.Get("NativeMainForm.Action"),380,UiText.Get("NativeMainForm.Target"),430);
     private readonly F.ListView history=List(UiText.Get("NativeMainForm.Time"),175,UiText.Get("NativeMainForm.Profile"),250,UiText.Get("NativeMainForm.Status"),190,UiText.Get("NativeMainForm.Journal"),230);
@@ -78,13 +85,23 @@ public sealed class NativeMainForm : F.Form
 
     private void SetAdvanced(bool show)
     {
+        showAdvanced = show;
         if (show && tabs.TabCount == 1) tabs.TabPages.AddRange(extraPages.ToArray());
         if (!show)
         {
             tabs.SelectedIndex = 0;
             foreach (var page in extraPages) tabs.TabPages.Remove(page);
         }
+        prepare.Visible = show;
+        check.Visible = show;
+        UpdateTargetOptionsVisibility(targets.SelectedItems.Count == 0 ? null : (AppearanceTarget)targets.SelectedItems[0].Tag!);
         advanced.Text = show ? UiText.Get("NativeMainForm.HideAdvancedTabs") : UiText.Get("NativeMainForm.AdVanced");
+    }
+    private void UpdateTargetOptionsVisibility(AppearanceTarget? target)
+    {
+        options.Visible = showAdvanced && (target?.Mode == AppearanceMode.Seven || target?.Id == "windows-xp");
+        restart.Visible = sevenTools.Visible = sevenComponents.Visible = target?.Mode == AppearanceMode.Seven;
+        retroFiles.Visible = target?.Id == "windows-xp";
     }
     private F.TabPage Page(string caption)
     {var page=new F.TabPage(caption){Padding=new F.Padding(12),UseVisualStyleBackColor=true};tabs.TabPages.Add(page);return page;}
@@ -110,8 +127,6 @@ public sealed class NativeMainForm : F.Form
         layout.Controls.Add(targets, 0, 0);
         layout.Controls.Add(targetDetail, 0, 1);
         var actions = Flow();
-        var check = Button(UiText.Get("NativeMainForm.CheckRequirements"));
-        var prepare = Button(UiText.Get("NativeMainForm.PrepareTheme"));
         prepare.Enabled = false;
         advanced = Button(UiText.Get("NativeMainForm.AdVanced"));
         advanced.Click += (_, _) => SetAdvanced(tabs.TabCount == 1);
@@ -119,15 +134,11 @@ public sealed class NativeMainForm : F.Form
         settings.Click += (_, _) => SelectPage(7);
         var checkUpdates = Button(UiText.Get("Updater.Button"));
         checkUpdates.Click += async (_, _) => await CheckAndInstallUpdateAsync();
-        actions.Controls.AddRange([prepare, applyTheme, restoreTheme, check, checkUpdates, settings, advanced]);
+        actions.Controls.AddRange([applyTheme, restoreTheme, prepare, check, checkUpdates, settings, advanced]);
         layout.Controls.Add(actions, 0, 2);
 
-        var options = Flow();
-        var sevenTools = Button(UiText.Get("NativeMainForm.Windows7Tools"));
         sevenTools.Click += (_, _) => SelectPage(5);
-        var sevenComponents = Button(UiText.Get("NativeMainForm.Windows7COmponents"));
         sevenComponents.Click += (_, _) => SelectPage(4);
-        var retroFiles = Button(UiText.Get("NativeMainForm.WinMimFiles"));
         retroFiles.Click += (_, _) =>
         {
             using var browser = new RetroFileBrowser(null);
@@ -140,6 +151,16 @@ public sealed class NativeMainForm : F.Form
             Row(targets, target, target.Name, target.Family, new AppearanceSelection(target).Status);
         AppearanceTarget? SelectedTarget() => targets.SelectedItems.Count == 0 ? null : (AppearanceTarget)targets.SelectedItems[0].Tag!;
         int checkVersion = 0;
+        string VendorLicensesText(AppearanceTarget target)
+        {
+            string licenses = UiText.Get("NativeMainForm.VendorLicensesAndTerms") + Environment.NewLine +
+                "Open-Shell (MIT) — github.com/Open-Shell/Open-Shell-Menu";
+            if (target.Mode == AppearanceMode.Seven || target.Id == "windows-xp")
+                licenses += Environment.NewLine + "SecureUxTheme (LGPL-2.1) — github.com/namazso/SecureUxTheme";
+            if (target.Mode == AppearanceMode.Seven)
+                licenses += Environment.NewLine + "OpenGlass (GPL-3.0) — github.com/ALTaleX531/OpenGlass";
+            return licenses;
+        }
         async Task RefreshTargetAsync()
         {
             int version = ++checkVersion;
@@ -147,9 +168,7 @@ public sealed class NativeMainForm : F.Form
             applyTheme.Enabled = false;
             prepare.Enabled = false;
             check.Enabled = target?.Available == true;
-            options.Visible = target?.Mode == AppearanceMode.Seven || target?.Id == "windows-xp";
-            restart.Visible = sevenTools.Visible = sevenComponents.Visible = target?.Mode == AppearanceMode.Seven;
-            retroFiles.Visible = target?.Id == "windows-xp";
+            UpdateTargetOptionsVisibility(target);
             targetDetail.Text = target == null ? NoSelection : UiText.Format("NativeMainForm.0CheckingRequirements", target.Name);
             string recovery = "";
             try
@@ -175,32 +194,48 @@ public sealed class NativeMainForm : F.Form
                 return;
             }
 
-            string requirements;
-            bool ready = false;
+            TargetAnalysis analysis;
             try
             {
-                requirements = await Task.Run(() => CheckTarget(target));
-                ready = requirements.Length == 0;
+                analysis = await Task.Run(() => AnalyzeTarget(target));
             }
-            catch (Exception error) { requirements = error.Message; }
+            catch (Exception error)
+            {
+                if (IsDisposed || version != checkVersion) return;
+                targetDetail.Text = recovery + target.Name + Environment.NewLine + error.Message;
+                return;
+            }
             if (IsDisposed || version != checkVersion) return;
-            string preparation = ThemePreparation.DisabledReason(target.Id);
             string components = UiText.Get("NativeMainForm.Components") + string.Join(", ", ThemePreparation.Components(target)) + ".";
-            targetDetail.Text = recovery + target.Name + Environment.NewLine
-                + (ready ? UiText.Get("NativeMainForm.RequirementsMetTheAppearanceIsReadyTo") : requirements)
-                + Environment.NewLine + components;
-            if (target.Id == "windows-xp")
+            if (analysis.HardBlockers.Length > 0)
             {
-                targetDetail.AppendText(Environment.NewLine + UiText.Get(ready ? "Xp.ControlPanelReadyHint" : "Xp.ControlPanelHint"));
+                targetDetail.Text = recovery + target.Name + Environment.NewLine
+                    + string.Join(Environment.NewLine, analysis.HardBlockers.Select(c => c.Name + " — " + c.Detail));
             }
-            else if (target.Mode == AppearanceMode.Seven)
+            else if (analysis.Ready)
             {
-                targetDetail.AppendText(Environment.NewLine + UiText.Get(ready ? "Seven.ControlPanelReadyHint" : "Seven.ControlPanelHint"));
+                string readyText = UiText.Get(IsTargetCurrentlyActive(target)
+                    ? "NativeMainForm.OneClickAlreadyActive"
+                    : "NativeMainForm.OneClickReady");
+                targetDetail.Text = recovery + target.Name + Environment.NewLine
+                    + readyText
+                    + Environment.NewLine + components;
+                if (target.Id == "windows-xp")
+                    targetDetail.AppendText(Environment.NewLine + UiText.Get("Xp.ControlPanelReadyHint"));
+                else if (target.Mode == AppearanceMode.Classic)
+                    targetDetail.AppendText(Environment.NewLine + UiText.Get("NativeMainForm.ClassicApplyApproval"));
             }
-            else if (ready && target.Mode == AppearanceMode.Classic)
-                targetDetail.AppendText(Environment.NewLine + UiText.Get("NativeMainForm.ClassicApplyApproval"));
-            applyTheme.Enabled = ready;
-            prepare.Enabled = !ready && preparation.Length == 0;
+            else
+            {
+                string guidance = "";
+                if (analysis.Switching)
+                    guidance += UiText.Get("NativeMainForm.OneClickAutoSwitch") + Environment.NewLine;
+                if (analysis.NeedsPrepare)
+                    guidance += UiText.Get("NativeMainForm.OneClickAutoPrepare") + Environment.NewLine;
+                targetDetail.Text = recovery + target.Name + Environment.NewLine + guidance + components;
+            }
+            applyTheme.Enabled = target.Available && analysis.HardBlockers.Length == 0;
+            prepare.Enabled = !analysis.Ready && !analysis.Switching && analysis.HardBlockers.Length == 0 && analysis.PreparationAllowed;
         }
 
         targets.SelectedIndexChanged += async (_, _) => await RefreshTargetAsync();
@@ -209,12 +244,7 @@ public sealed class NativeMainForm : F.Form
         {
             if (SelectedTarget() is not { Available: true } target) return;
             string items = string.Join(Environment.NewLine, ThemePreparation.Components(target));
-            string licenses = UiText.Get("NativeMainForm.VendorLicensesAndTerms") + Environment.NewLine +
-                "Open-Shell (MIT) — github.com/Open-Shell/Open-Shell-Menu";
-            if (target.Mode == AppearanceMode.Seven || target.Id == "windows-xp")
-                licenses += Environment.NewLine + "SecureUxTheme (LGPL-2.1) — github.com/namazso/SecureUxTheme";
-            if (target.Mode == AppearanceMode.Seven)
-                licenses += Environment.NewLine + "OpenGlass (GPL-3.0) — github.com/ALTaleX531/OpenGlass";
+            string licenses = VendorLicensesText(target);
             if (F.MessageBox.Show(this, items + Environment.NewLine + Environment.NewLine +
                 licenses + Environment.NewLine + Environment.NewLine +
                 UiText.Get("NativeMainForm.ClickOKToPrepareTheComponentsWindows"),
@@ -229,19 +259,59 @@ public sealed class NativeMainForm : F.Form
         };
         applyTheme.Click += async (_, _) =>
         {
-            if (SelectedTarget() is not { } target) return;
+            if (SelectedTarget() is not { Available: true } target) return;
             bool refreshExplorer = restart.Checked;
+            string content = MainWindow.FindContent();
+            var analysis = await Task.Run(() => AnalyzeTarget(target));
+            if (analysis.HardBlockers.Length > 0)
+            {
+                F.MessageBox.Show(this,
+                    string.Join(Environment.NewLine, analysis.HardBlockers.Select(c => c.Name + " — " + c.Detail)),
+                    "WinMim", F.MessageBoxButtons.OK, F.MessageBoxIcon.Warning);
+                return;
+            }
+            if (analysis.NeedsPrepare && analysis.NeedsExternalDependencies)
+            {
+                string items = string.Join(Environment.NewLine, ThemePreparation.Components(target));
+                string prompt = UiText.Format("NativeMainForm.OneClickPrepareConfirm", target.Name, items, VendorLicensesText(target));
+                if (F.MessageBox.Show(this, prompt, target.Name, F.MessageBoxButtons.OKCancel, F.MessageBoxIcon.Information) != F.DialogResult.OK)
+                    return;
+            }
+            string? postPrepareMessage = null;
             await Run(async (token, progress) =>
             {
                 await Task.Run(async () =>
                 {
+                    if (analysis.Switching)
+                    {
+                        if (target.Mode == AppearanceMode.Seven)
+                            await Classic95Setup.ForRecovery(content).RestoreAsync(progress);
+                        else
+                            await new SevenSetup(content).RestoreAsync(progress);
+                    }
+                    string remaining = CheckTarget(target);
+                    if (remaining.Length > 0 && ThemePreparation.DisabledReason(target.Id).Length == 0)
+                    {
+                        await new ThemePreparation(content).PrepareAsync(target.Id, progress, token);
+                        remaining = CheckTarget(target);
+                        if (remaining.Length > 0)
+                        {
+                            postPrepareMessage = UiText.Format("NativeMainForm.OneClickRebootNeeded", remaining);
+                            return;
+                        }
+                    }
                     if (target.Mode == AppearanceMode.Seven)
-                        await new SevenSetup(MainWindow.FindContent()).ApplyAsync(refreshExplorer, progress, token);
+                        await new SevenSetup(content).ApplyAsync(refreshExplorer, progress, token);
                     else
-                        await new Classic95Setup(MainWindow.FindContent()).ApplyThemeAsync(target.Id, progress, token);
+                        await new Classic95Setup(content).ApplyThemeAsync(target.Id, progress, token);
                 });
-                status.Text = UiText.Get("NativeMainForm.Applied") + target.Name + UiText.Get("NativeMainForm.");
+                if (postPrepareMessage == null)
+                    status.Text = UiText.Get("NativeMainForm.Applied") + target.Name + UiText.Get("NativeMainForm.");
+                else
+                    status.Text = UiText.Get("NativeMainForm.AutomaticPreparationFinishedCheckRemainingRequirements");
             });
+            if (postPrepareMessage != null && !IsDisposed)
+                F.MessageBox.Show(this, postPrepareMessage, target.Name, F.MessageBoxButtons.OK, F.MessageBoxIcon.Information);
             await RefreshTargetAsync();
         };
         restoreTheme.Click += async (_, _) =>
@@ -270,6 +340,11 @@ public sealed class NativeMainForm : F.Form
         page.Enter += async (_, _) => await RefreshTargetAsync();
         _ = RefreshTargetAsync();
     }
+
+    private bool IsTargetCurrentlyActive(AppearanceTarget target) =>
+        target.Mode == AppearanceMode.Seven
+            ? seven.HasRecoveryWork
+            : Classic95Setup.HasRecoveryWork && string.Equals(Classic95Setup.ActiveTarget, target.Id, StringComparison.OrdinalIgnoreCase);
 
     private AppearanceMode RecoveryMode()
     {
@@ -342,6 +417,74 @@ public sealed class NativeMainForm : F.Form
             busy = false;
             Close();
         }
+    }
+
+    private sealed record TargetAnalysis(SetupCheck[] Checks, bool Ready, bool Switching, bool NeedsPrepare, bool NeedsExternalDependencies, bool PreparationAllowed, SetupCheck[] HardBlockers);
+
+    private TargetAnalysis AnalyzeTarget(AppearanceTarget target)
+    {
+        string content = MainWindow.FindContent();
+        var checks = target.Mode == AppearanceMode.Seven
+            ? new SevenSetup(content).Check()
+            : new Classic95Setup(content).Check(target.Id);
+        bool prepAllowed = ThemePreparation.DisabledReason(target.Id).Length == 0;
+        bool switching = (target.Mode == AppearanceMode.Seven && Classic95Setup.HasRecoveryWork)
+            || (target.Mode == AppearanceMode.Classic && new SevenSetup(content).HasRecoveryWork);
+        var failing = checks.Where(c => !c.Ready).ToArray();
+        if (failing.Length == 0)
+            return new(checks, true, false, false, false, prepAllowed, []);
+
+        bool IsSwitchBlocker(SetupCheck c) =>
+            c.Name == UiText.Get("SevenSetup.ClassicAppearance")
+            || c.Detail == UiText.Get("SevenSetup.RestoreThePreviousAppearanceFirst")
+            || c.Detail == UiText.Get("Classic95Setup.RestoreThePreviousAppearanceBeforeApplyingWindows");
+
+        bool IsHardDependencyMessage(string detail) =>
+            detail.Contains("Перезагрузите", StringComparison.OrdinalIgnoreCase)
+            || detail.Contains("restart", StringComparison.OrdinalIgnoreCase)
+            || detail.Contains(UiText.Get("ThemePreparation.ADifferentOpenShellVersionIsInstalled"), StringComparison.OrdinalIgnoreCase)
+            || detail.Contains(UiText.Get("ThemePreparation.AnExistingOrIncompleteOpenShellInstallation"), StringComparison.OrdinalIgnoreCase)
+            || detail.Contains(UiText.Get("ThemePreparation.AnotherSecureUxThemeVersionIsInstalledAutomaticMigration"), StringComparison.OrdinalIgnoreCase);
+
+        bool IsPreparable(SetupCheck c)
+        {
+            if (!prepAllowed || IsHardDependencyMessage(c.Detail)) return false;
+            if (target.Mode == AppearanceMode.Seven)
+            {
+                return c.Name is "Open-Shell" or "SecureUxTheme" or "OpenGlass"
+                    || c.Name == UiText.Get("SevenSetup.Windows7Theme");
+            }
+            if (c.Name is "Open-Shell" or "SecureUxTheme" || c.Name == UiText.Get("Classic95Setup.LunaBluePack"))
+                return true;
+            if (c.Name == UiText.Get("Classic95Setup.AppearanceRequirements"))
+            {
+                return c.Detail == UiText.Get("Classic95Setup.ClickPrepareThemeToInstallOpenShell")
+                    || c.Detail == UiText.Get("Classic95Setup.XpPackUpdateAvailable")
+                    || c.Detail == UiText.Get("XpThemePack.PackRequired")
+                    || c.Detail.Contains("Open-Shell", StringComparison.OrdinalIgnoreCase)
+                    || c.Detail.Contains("SecureUxTheme", StringComparison.OrdinalIgnoreCase);
+            }
+            return false;
+        }
+
+        var hardBlockers = failing.Where(c => !(switching && IsSwitchBlocker(c)) && !IsPreparable(c)).ToArray();
+        bool needsPrepare = hardBlockers.Length == 0 && failing.Any(c => !IsSwitchBlocker(c));
+        bool needsExternal = false;
+        if (needsPrepare)
+        {
+            try
+            {
+                needsExternal = !ThemePreparation.OpenShellReady()
+                    || ((target.Mode == AppearanceMode.Seven || target.Id == "windows-xp") && !ThemePreparation.SecureUxReady(content))
+                    || (target.Mode == AppearanceMode.Seven && !ThemePreparation.OpenGlassProcessRunning());
+            }
+            catch (Exception error)
+            {
+                hardBlockers = [.. hardBlockers, new SetupCheck("Open-Shell / SecureUxTheme", false, error.Message)];
+                needsPrepare = false;
+            }
+        }
+        return new(checks, false, switching, needsPrepare, needsExternal, prepAllowed, hardBlockers);
     }
 
     private string CheckTarget(AppearanceTarget target)
@@ -577,6 +720,16 @@ public sealed class NativeMainForm : F.Form
                 F.MessageBox.Show(this, string.Join(Environment.NewLine + Environment.NewLine, shown), "WinMim", F.MessageBoxButtons.OK, F.MessageBoxIcon.Error);
                 return;
             }
+        }
+        if (error is ApplyException applyEx
+            && applyEx.InnerException is { Message: var inner }
+            && !string.IsNullOrWhiteSpace(inner)
+            && !error.Message.Contains(inner, StringComparison.Ordinal))
+        {
+            string combined = error.Message + Environment.NewLine + Environment.NewLine + inner;
+            status.Text = inner;
+            F.MessageBox.Show(this, combined, "WinMim", F.MessageBoxButtons.OK, F.MessageBoxIcon.Error);
+            return;
         }
         status.Text = error.Message;
         F.MessageBox.Show(this, error.Message, "WinMim", F.MessageBoxButtons.OK, F.MessageBoxIcon.Error);

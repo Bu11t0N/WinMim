@@ -1491,11 +1491,11 @@
       "description": "Свойства панели задач и классические переходы из Параметров в штатную Панель управления.",
       "category": "Поведение",
       "author": "WinMim contributors",
-      "version": "0.8.0",
+      "version": "0.9.0",
       "license": "GPL-3.0",
       "sourceUrl": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
       "sourcePath": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
-      "sourceSha256": "188a724508f99aeb0971d425ada5d62b7807147dfa72e86d2ee7c4962a71803d",
+      "sourceSha256": "e58116f75e8efa4565ee968e367ecf861094b661237527143b6d5d12b5c26e39",
       "includes": [
         "explorer.exe",
         "StartMenu.exe",
@@ -1519,24 +1519,24 @@
       "status": "built",
       "binaries": [
         {
-          "path": "modules/64/aeroforge-winmim-shell-behavior_0.8.0-188a724508.dll",
-          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.8.0-188a724508.dll",
-          "sha256": "f56d02ba386b27a3e36f04a435f2083fe89307702eb5d1d94fd3018e10903e06"
+          "path": "modules/64/aeroforge-winmim-shell-behavior_0.9.0-e58116f75e.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.9.0-e58116f75e.dll",
+          "sha256": "17464ed4b9bdeb46813c2c157dae5072b3ca055b1fd7a0a6dfe7644938334569"
         }
       ],
-      "compilerOptions": "-lshell32 -lole32 -lgdi32 -lcomctl32"
+      "compilerOptions": "-lshell32 -lole32 -lgdi32 -lcomctl32 -lshlwapi"
     },
     {
       "id": "winmim-seven-taskbar",
       "name": "WinMim: кнопки панели задач Windows 7 Aero",
-      "description": "Рисует глянцевые кнопки панели задач Windows 7 через TaskBand2Composited, исправляет оверлей закрытия миниатюр и включает рамки Aero Glass для всплывающих окон панели задач.",
+      "description": "Рисует глянцевые кнопки панели задач Windows 7 через TaskBand2Composited, исправляет оверлей закрытия миниатюр и добавляет рамку Aero Glass и ссылку «Настроить...» для окна скрытых значков трея.",
       "category": "Оформление",
       "author": "WinMim contributors",
-      "version": "0.2.0",
+      "version": "0.4.0",
       "license": "GPL-3.0",
       "sourceUrl": "src/WinMim.Native/winmim-seven-taskbar.wh.cpp",
       "sourcePath": "src/WinMim.Native/winmim-seven-taskbar.wh.cpp",
-      "sourceSha256": "2dc52e7ef53e77815da4271af4102be37a13d8d07aed2ad86499d035a379cde3",
+      "sourceSha256": "e2dd3cb2e876968700e9f28b5856440c556857d80ac81c5fc1b497f7afc98afd",
       "includes": [
         "explorer.exe"
       ],
@@ -1544,19 +1544,21 @@
       "architecture": [
         "x86-64"
       ],
-      "defaultSettings": {},
+      "defaultSettings": {
+        "uiLanguage": ""
+      },
       "criticalProcess": false,
       "requiresResources": false,
       "conflicts": [],
       "status": "built",
       "binaries": [
         {
-          "path": "modules/64/aeroforge-winmim-seven-taskbar_0.2.0-2dc52e7ef5.dll",
-          "target": "Data/Engine/Mods/64/aeroforge-winmim-seven-taskbar_0.2.0-2dc52e7ef5.dll",
-          "sha256": "0f10a23f4b2af2d72c4ae88db8c6d88fb29eb9de4bded2368c6b097cd874e0fb"
+          "path": "modules/64/aeroforge-winmim-seven-taskbar_0.4.0-e2dd3cb2e8.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-seven-taskbar_0.4.0-e2dd3cb2e8.dll",
+          "sha256": "b6c0c8e5bccc80b1e455d64c676127a0e9b426f610d01698b89983b7b57d9dd7"
         }
       ],
-      "compilerOptions": "-luxtheme -ldwmapi -lcomctl32 -lgdi32 -luser32"
+      "compilerOptions": "-luxtheme -ldwmapi -lcomctl32 -lgdi32 -luser32 -lshell32"
     },
     {
       "id": "winmim-classic-frames",
@@ -1667,7 +1669,7 @@
       "settings": {
         "settings-to-control-panel": {
           "RedirectSystemTray": "1",
-          "RedirectDisplayPages": "0",
+          "RedirectDisplayPages": "1",
           "FallbackMode": "2"
         },
         "win7-action-center-recreation": {
@@ -1680,7 +1682,8 @@
           "theme": "light"
         },
         "win7-open-with-dialog": {
-          "defaultAssociationBehavior": "disabled"
+          "defaultAssociationBehavior": "disabled",
+          "darkMode": "light"
         },
         "aerexplorer": {
           "noribbon": "1",
@@ -1699,6 +1702,9 @@
         },
         "aero-tray": {
           "composition": "aero"
+        },
+        "win7-legacy-applet-restorer": {
+          "inlinePersonalizationNavigation": "1"
         }
       }
     },

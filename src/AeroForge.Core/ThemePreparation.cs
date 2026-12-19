@@ -149,7 +149,7 @@ public sealed class ThemePreparation(string content)
             && !File.Exists(OpenShellClassicExplorer);
     }
 
-    internal static bool OpenShellReady()
+    public static bool OpenShellReady()
     {
         RequireRestartCompleted("open-shell");
         if (!File.Exists(OpenShellExecutable)) return false;
@@ -159,7 +159,7 @@ public sealed class ThemePreparation(string content)
         return File.Exists(OpenShellClassicExplorer);
     }
 
-    internal static bool SecureUxReady(string content)
+    public static bool SecureUxReady(string content)
     {
         RequireRestartCompleted("secureuxtheme");
         try { XpRuntime.VerifyInstalled(content); return true; }
@@ -168,7 +168,7 @@ public sealed class ThemePreparation(string content)
 
     internal static bool OpenGlassInstalled() => File.Exists(OpenGlassExecutable);
 
-    internal static bool OpenGlassProcessRunning()
+    public static bool OpenGlassProcessRunning()
     {
         foreach (var process in Process.GetProcessesByName("OpenGlassHost"))
         {

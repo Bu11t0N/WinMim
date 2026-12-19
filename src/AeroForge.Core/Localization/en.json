@@ -478,5 +478,11 @@
   "SevenThemePack.Sha256Mismatch": "Windows 7 resource SHA-256 mismatch: ",
   "SevenThemePack.IncompleteVisualStyle": "Incomplete Windows 7 visual style.",
   "SevenThemePack.InvalidCursor": "Invalid Windows 7 cursor file.",
-  "SevenThemePack.InvalidWav": "Invalid Windows 7 WAV file."
+  "SevenThemePack.InvalidWav": "Invalid Windows 7 WAV file.",
+  "NativeMainForm.OneClickReady": "Ready to apply. Click Apply to enable this appearance.",
+  "NativeMainForm.OneClickAlreadyActive": "This appearance is currently active. Click Apply to reapply it, or Restore previous appearance to roll back.",
+  "NativeMainForm.OneClickAutoPrepare": "Click Apply — WinMim will automatically download and set up the required components, then enable this appearance.",
+  "NativeMainForm.OneClickAutoSwitch": "Another WinMim appearance is currently active. Clicking Apply will restore the previous appearance first, then enable the selected one.",
+  "NativeMainForm.OneClickPrepareConfirm": "For first-time setup of \"{0}\", WinMim will automatically install the required components and then apply the appearance.\n\nComponents:\n{1}\n\n{2}\n\nWindows may ask for administrator approval (UAC). Continue?",
+  "NativeMainForm.OneClickRebootNeeded": "Components were prepared, but an additional step is required before applying:\n\n{0}"
 }

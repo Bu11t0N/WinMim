@@ -17,15 +17,21 @@ public static class DesktopRegistryPolicy
     public const string QuickAccess = @"HKCU\Software\Classes\CLSID\{679f85cb-0220-4080-b29b-5540cc05aab6}";
     public const string FavoritesNamespace = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace\{323CA680-C24D-4099-B94D-446DD2D7249E}";
     public const string HiddenDesktopIcons = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel";
+    public const string ClassicExplorerToolbarExt = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Ext\Settings\{553891B7-A0D5-4526-BE18-D3CE461D6310}";
+    public const string ClassicExplorerBhoExt = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Ext\Settings\{449D0D6E-2412-4E61-B68F-1CB625CD9E52}";
     private static readonly Dictionary<string, HashSet<string>> Allowed = new(StringComparer.OrdinalIgnoreCase)
     {
         [Shell] = Names("MenuStyle EnableStartButton MouseClick WinKey CustomTaskbar TaskbarLook TaskbarOpacity TaskbarColor TaskbarTextColor TaskbarTileH TaskbarTileV SkipMetro ShowNextToTaskbar SkinW7 TaskbarTexture TaskbarBordersV StartButtonType StartButtonPath StartButtonSize ProgramsWidth MinMainHeight GlassOverride EnableGlass GlassColor GlassOpacity StartScreenShortcut PinnedPrograms PinnedItemsPath MenuItems7 RecentMetroApps AutoStart"),
         [@"HKCU\Software\OpenShell\StartMenu"] = Names("ShowedStyle2"),
         [@"HKCU\Software\OpenShell\ClassicExplorer"] = Names("ShowedToolbar"),
         [@"HKCU\Software\OpenShell\ClassicExplorer\Settings"] = Names("ToolbarItems BigButtons SameSizeButtons ToolbarListMode ShowCaption ShowIcon ShowStatusBar ReplaceFileUI TreeStyle NavigationPaneStyle ShowUpButton NoInitialToolbar"),
+        [ClassicExplorerToolbarExt] = Names("Flags"),
+        [ClassicExplorerBhoExt] = Names("Flags"),
         [Explorer] = Names("AltTabSettings"),
         [Advanced] = Names("TaskbarSmallIcons ShowTaskViewButton TaskbarGlomLevel MMTaskbarGlomLevel ShowStatusBar TaskbarSizeMove DisablePreviewDesktop NavPaneExpandToCurrentFolder LaunchTo"),
         [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize"] = Names("StartupDelayInMSec"),
+        // Kept only for rollback compatibility with 0.3.3 journals; HKCU\...\Policies\Explorer is ACL-protected for standard users,
+        // so HideSCAMeetNow is written exclusively via elevated MachineSeven (HKLM\...\Policies\Explorer).
         [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"] = Names("HideSCAMeetNow"),
         [Libraries] = Names("System.IsPinnedToNameSpaceTree SortOrderIndex"),
         [FavoritesNamespace] = new(StringComparer.OrdinalIgnoreCase){""},
@@ -111,6 +117,9 @@ public static class DesktopProfile
         Number(@"HKCU\Software\OpenShell\ClassicExplorer","ShowedToolbar",1);
         foreach (var (name, value) in new (string, int)[] { ("NoInitialToolbar",1),("ShowStatusBar",0),("ShowCaption",0),("ShowIcon",0),("ReplaceFileUI",0) })
             Number(@"HKCU\Software\OpenShell\ClassicExplorer\Settings", name, value);
+        // Reversibly hide Open-Shell ClassicExplorer band/BHO in Windows 7 mode without breaking XP mode.
+        Number(DesktopRegistryPolicy.ClassicExplorerToolbarExt, "Flags", 1);
+        Number(DesktopRegistryPolicy.ClassicExplorerBhoExt, "Flags", 1);
         Setting(DesktopRegistryPolicy.Shell,"MenuItems7",System.Text.Json.JsonSerializer.Serialize(SevenMenuItems(russian)),"MultiString");
         if(OperatingSystem.IsWindows())
         {
@@ -148,7 +157,6 @@ public static class DesktopProfile
         }
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Search", "SearchboxTaskbarMode", 0);
         Number(DesktopRegistryPolicy.Advanced + @"\People", "PeopleBand", 0);
-        Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer", "HideSCAMeetNow", 1);
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec", 0);
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", 1);
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);

@@ -1,23 +1,25 @@
 // ==WindhawkMod==
 // @id              winmim-seven-taskbar
 // @name            WinMim: Windows 7 Aero taskbar buttons
-// @description     Renders Windows 7 Aero glossy taskbar buttons using TaskBand2Composited, fixes thumbnail close-bar overlap, and applies Aero glass frames to taskbar popups.
-// @version         0.2.0
+// @description     Renders Windows 7 Aero glossy taskbar buttons using TaskBand2Composited, fixes thumbnail close-bar overlap, applies Aero glass frame and fallback Customize link to tray overflow.
+// @version         0.4.0
 // @author          WinMim contributors
 // @license         GPL-3.0
 // @include         explorer.exe
 // @architecture    x86-64
-// @compilerOptions -luxtheme -ldwmapi -lcomctl32 -lgdi32 -luser32
+// @compilerOptions -luxtheme -ldwmapi -lcomctl32 -lgdi32 -luser32 -lshell32
 // ==/WindhawkMod==
 
 #include <windows.h>
 #include <commctrl.h>
 #include <dwmapi.h>
+#include <shellapi.h>
 #include <uxtheme.h>
 #include <windhawk_utils.h>
 #include <atomic>
 #include <cwctype>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -32,22 +34,29 @@ using CTaskBtnGroup_GetGroupType_t = int(__cdecl*)(void* pThis);
 using CTaskBtnGroup_GetNumItems_t = int(__cdecl*)(void* pThis);
 using CreateWindowExW_t = HWND(WINAPI*)(DWORD, LPCWSTR, LPCWSTR, DWORD, int, int, int, int, HWND, HMENU, HINSTANCE, LPVOID);
 using OpenThemeData_t = HTHEME(WINAPI*)(HWND, LPCWSTR);
+using OpenThemeDataEx_t = HTHEME(WINAPI*)(HWND, LPCWSTR, DWORD);
 using OpenThemeDataForDpi_t = HTHEME(WINAPI*)(HWND, LPCWSTR, UINT);
 using CloseThemeData_t = HRESULT(WINAPI*)(HTHEME);
 using DrawThemeBackground_t = HRESULT(WINAPI*)(HTHEME, HDC, int, int, LPCRECT, LPCRECT);
 using DrawThemeBackgroundEx_t = HRESULT(WINAPI*)(HTHEME, HDC, int, int, LPCRECT, const DTBGOPTS*);
+using DrawThemeTextEx_t = HRESULT(WINAPI*)(HTHEME, HDC, int, int, LPCWSTR, int, DWORD, LPRECT, const DTTOPTS*);
 
 static CTaskBtnGroup__DrawBar_t CTaskBtnGroup__DrawBar_orig = nullptr;
 static CTaskBtnGroup_GetGroupType_t CTaskBtnGroup_GetGroupType_orig = nullptr;
 static CTaskBtnGroup_GetNumItems_t CTaskBtnGroup_GetNumItems_orig = nullptr;
 static CreateWindowExW_t CreateWindowExW_orig = nullptr;
 static OpenThemeData_t OpenThemeData_orig = nullptr;
+static OpenThemeDataEx_t OpenThemeDataEx_orig = nullptr;
 static OpenThemeDataForDpi_t OpenThemeDataForDpi_orig = nullptr;
 static CloseThemeData_t CloseThemeData_orig = nullptr;
 static DrawThemeBackground_t DrawThemeBackground_orig = nullptr;
 static DrawThemeBackgroundEx_t DrawThemeBackgroundEx_orig = nullptr;
+static DrawThemeTextEx_t DrawThemeTextEx_orig = nullptr;
 
 static std::atomic_bool g_unloading{false};
+static std::wstring g_uiLanguage;
+static bool g_overflowLinkHovered = false;
+static bool g_overflowLinkPressed = false;
 
 static std::mutex g_stateMutex;
 static std::unordered_set<HWND> g_subclassedTaskLists;
@@ -106,6 +115,14 @@ static HTHEME WINAPI OpenThemeData_hook(HWND hwnd, LPCWSTR pszClassList)
     return hTheme;
 }
 
+static HTHEME WINAPI OpenThemeDataEx_hook(HWND hwnd, LPCWSTR pszClassList, DWORD dwFlags)
+{
+    HTHEME hTheme = OpenThemeDataEx_orig(hwnd, pszClassList, dwFlags);
+    if (!g_unloading && hTheme)
+        TrackExtendedUiTheme(hTheme, pszClassList);
+    return hTheme;
+}
+
 static HTHEME WINAPI OpenThemeDataForDpi_hook(HWND hwnd, LPCWSTR pszClassList, UINT dpi)
 {
     HTHEME hTheme = OpenThemeDataForDpi_orig(hwnd, pszClassList, dpi);
@@ -142,6 +159,110 @@ static HRESULT WINAPI DrawThemeBackgroundEx_hook(
     return DrawThemeBackgroundEx_orig(hTheme, hdc, iPartId, iStateId, pRect, pOptions);
 }
 
+static HRESULT WINAPI DrawThemeTextEx_hook(
+    HTHEME hTheme, HDC hdc, int iPartId, int iStateId, LPCWSTR pszText, int cchText,
+    DWORD dwTextFlags, LPRECT pRect, const DTTOPTS* pOptions)
+{
+    // aero-tray passes DTT_COMPOSITED for FLYOUT_LINK (part 3) even onto non-DIB window DCs,
+    // which causes uxtheme to leave the "Customize..." / "Настроить..." link invisible.
+    if (!g_unloading && pOptions && (pOptions->dwFlags & DTT_COMPOSITED) &&
+        iPartId == 3 && hdc && GetObjectType(hdc) == OBJ_DC)
+    {
+        DTTOPTS fixed = *pOptions;
+        fixed.dwFlags &= ~DTT_COMPOSITED;
+        return DrawThemeTextEx_orig(hTheme, hdc, iPartId, iStateId, pszText, cchText, dwTextFlags, pRect, &fixed);
+    }
+    return DrawThemeTextEx_orig(hTheme, hdc, iPartId, iStateId, pszText, cchText, dwTextFlags, pRect, pOptions);
+}
+
+static bool UseRussianLabels()
+{
+    if (g_uiLanguage == L"ru")
+        return true;
+    if (g_uiLanguage == L"en")
+        return false;
+    return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;
+}
+
+static UINT GetWindowDpiSafe(HWND hWnd)
+{
+    using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
+    static auto fn = reinterpret_cast<GetDpiForWindowFn>(
+        GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
+    if (fn && hWnd)
+    {
+        UINT dpi = fn(hWnd);
+        if (dpi >= 72)
+            return dpi;
+    }
+    return 96;
+}
+
+static bool HasSysLinkChild(HWND hWnd)
+{
+    return hWnd && FindWindowExW(hWnd, nullptr, L"SysLink", nullptr) != nullptr;
+}
+
+static bool ComputeCustomizeLinkRect(HWND hWnd, RECT& outFooter, RECT& outLink, UINT& outDpi)
+{
+    RECT rc{};
+    if (!GetClientRect(hWnd, &rc))
+        return false;
+    outDpi = GetWindowDpiSafe(hWnd);
+    const int footerH = MulDiv(43, static_cast<int>(outDpi), 96);
+    if ((rc.bottom - rc.top) <= footerH + 16 || (rc.right - rc.left) <= 24)
+        return false;
+
+    outFooter = { 0, rc.bottom - footerH, rc.right, rc.bottom };
+    const wchar_t* label = UseRussianLabels() ? L"\u041D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C..." : L"Customize...";
+    SIZE sz{ 72, 16 };
+    if (HDC hdc = GetDC(hWnd))
+    {
+        HFONT font = CreateFontW(-MulDiv(9, static_cast<int>(outDpi), 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+        HGDIOBJ oldFont = font ? SelectObject(hdc, font) : nullptr;
+        GetTextExtentPoint32W(hdc, label, static_cast<int>(wcslen(label)), &sz);
+        if (oldFont)
+            SelectObject(hdc, oldFont);
+        if (font)
+            DeleteObject(font);
+        ReleaseDC(hWnd, hdc);
+    }
+
+    const int padX = MulDiv(4, static_cast<int>(outDpi), 96);
+    const int padY = MulDiv(4, static_cast<int>(outDpi), 96);
+    const int cx = (outFooter.left + outFooter.right) / 2;
+    const int cy = (outFooter.top + outFooter.bottom) / 2;
+    const int halfW = sz.cx / 2 + padX;
+    const int halfH = sz.cy / 2 + padY;
+    outLink = { cx - halfW, cy - halfH, cx + halfW, cy + halfH };
+    return true;
+}
+
+static void PaintOverflowCustomizeLink(HWND hWnd, HDC hdc)
+{
+    if (!hdc || HasSysLinkChild(hWnd))
+        return;
+    RECT rcFooter{}, rcLink{};
+    UINT dpi = 96;
+    if (!ComputeCustomizeLinkRect(hWnd, rcFooter, rcLink, dpi))
+        return;
+
+    const wchar_t* label = UseRussianLabels() ? L"\u041D\u0430\u0441\u0442\u0440\u043E\u0438\u0442\u044C..." : L"Customize...";
+    const int saved = SaveDC(hdc);
+    HFONT font = CreateFontW(-MulDiv(9, static_cast<int>(dpi), 72), 0, 0, 0, FW_NORMAL, FALSE,
+        g_overflowLinkHovered ? TRUE : FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Segoe UI");
+    if (font)
+        SelectObject(hdc, font);
+    SetBkMode(hdc, TRANSPARENT);
+    SetTextColor(hdc, g_overflowLinkHovered ? RGB(51, 153, 255) : RGB(0, 102, 204));
+    DrawTextW(hdc, label, -1, &rcFooter, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
+    if (font)
+        DeleteObject(font);
+    RestoreDC(hdc, saved);
+}
+
 static LRESULT CALLBACK AeroPopupSubclassProc(
     HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, DWORD_PTR)
 {
@@ -163,8 +284,121 @@ static LRESULT CALLBACK AeroPopupSubclassProc(
                 return lr;
         }
     }
+    else if (uMsg == WM_PAINT)
+    {
+        LRESULT lr = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+        if (!g_unloading && !HasSysLinkChild(hWnd))
+        {
+            if (HDC hdc = GetDC(hWnd))
+            {
+                PaintOverflowCustomizeLink(hWnd, hdc);
+                ReleaseDC(hWnd, hdc);
+            }
+        }
+        return lr;
+    }
+    else if (uMsg == WM_PRINTCLIENT)
+    {
+        LRESULT lr = DefSubclassProc(hWnd, uMsg, wParam, lParam);
+        if (!g_unloading && !HasSysLinkChild(hWnd))
+            PaintOverflowCustomizeLink(hWnd, reinterpret_cast<HDC>(wParam));
+        return lr;
+    }
+    else if (uMsg == WM_MOUSEMOVE)
+    {
+        if (!g_unloading && !HasSysLinkChild(hWnd))
+        {
+            RECT rcFooter{}, rcLink{};
+            UINT dpi = 96;
+            bool hit = false;
+            if (ComputeCustomizeLinkRect(hWnd, rcFooter, rcLink, dpi))
+            {
+                POINT pt{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
+                hit = PtInRect(&rcLink, pt) != FALSE;
+            }
+            if (hit != g_overflowLinkHovered)
+            {
+                g_overflowLinkHovered = hit;
+                if (hit)
+                {
+                    TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hWnd, 0 };
+                    TrackMouseEvent(&tme);
+                }
+                InvalidateRect(hWnd, &rcFooter, TRUE);
+            }
+        }
+    }
+    else if (uMsg == WM_MOUSELEAVE)
+    {
+        if (g_overflowLinkHovered || g_overflowLinkPressed)
+        {
+            g_overflowLinkHovered = false;
+            g_overflowLinkPressed = false;
+            RECT rcFooter{}, rcLink{};
+            UINT dpi = 96;
+            if (ComputeCustomizeLinkRect(hWnd, rcFooter, rcLink, dpi))
+                InvalidateRect(hWnd, &rcFooter, TRUE);
+        }
+    }
+    else if (uMsg == WM_SETCURSOR)
+    {
+        if (!g_unloading && LOWORD(lParam) == HTCLIENT && !HasSysLinkChild(hWnd))
+        {
+            RECT rcFooter{}, rcLink{};
+            UINT dpi = 96;
+            POINT pt{};
+            if (ComputeCustomizeLinkRect(hWnd, rcFooter, rcLink, dpi) && GetCursorPos(&pt) && ScreenToClient(hWnd, &pt) && PtInRect(&rcLink, pt))
+            {
+                SetCursor(LoadCursorW(nullptr, IDC_HAND));
+                return TRUE;
+            }
+        }
+    }
+    else if (uMsg == WM_LBUTTONDOWN)
+    {
+        if (!g_unloading && !HasSysLinkChild(hWnd))
+        {
+            RECT rcFooter{}, rcLink{};
+            UINT dpi = 96;
+            POINT pt{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
+            if (ComputeCustomizeLinkRect(hWnd, rcFooter, rcLink, dpi) && PtInRect(&rcLink, pt))
+            {
+                g_overflowLinkPressed = true;
+                return 0;
+            }
+        }
+    }
+    else if (uMsg == WM_LBUTTONUP)
+    {
+        if (!g_unloading && g_overflowLinkPressed)
+        {
+            g_overflowLinkPressed = false;
+            g_overflowLinkHovered = false;
+            RECT rcFooter{}, rcLink{};
+            UINT dpi = 96;
+            POINT pt{ static_cast<short>(LOWORD(lParam)), static_cast<short>(HIWORD(lParam)) };
+            if (!HasSysLinkChild(hWnd) && ComputeCustomizeLinkRect(hWnd, rcFooter, rcLink, dpi) && PtInRect(&rcLink, pt))
+            {
+                ShowWindow(hWnd, SW_HIDE);
+                ShellExecuteW(nullptr, L"open", L"explorer.exe",
+                    L"shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}\\0\\::{05D7B0F4-2121-4EFF-BF6B-ED3F69B894D9}",
+                    nullptr, SW_SHOWNORMAL);
+                return 0;
+            }
+        }
+    }
+    else if (uMsg == WM_SHOWWINDOW)
+    {
+        if (!wParam)
+        {
+            g_overflowLinkHovered = false;
+            g_overflowLinkPressed = false;
+        }
+    }
     else if (uMsg == WM_NCDESTROY)
     {
+        g_overflowLinkHovered = false;
+        g_overflowLinkPressed = false;
         std::lock_guard<std::mutex> lock(g_stateMutex);
         g_subclassedPopups.erase(hWnd);
     }
@@ -176,9 +410,15 @@ static void ApplyAeroPopupFrame(HWND hWnd)
     if (!hWnd || !IsWindow(hWnd) || !IsWindowOfCurrentProcess(hWnd))
         return;
 
+    // Only apply WS_THICKFRAME | WS_DLGFRAME to NotifyIconOverflowWindow (never to layered TaskListThumbnailWnd).
+    LONG_PTR required = WS_THICKFRAME | WS_DLGFRAME;
     LONG_PTR style = GetWindowLongPtrW(hWnd, GWL_STYLE);
-    if ((style & WS_THICKFRAME) == 0)
-        SetWindowLongPtrW(hWnd, GWL_STYLE, style | WS_THICKFRAME);
+    if ((style & required) != required)
+    {
+        SetWindowLongPtrW(hWnd, GWL_STYLE, style | required);
+        SetWindowPos(hWnd, nullptr, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
 
     DWMNCRENDERINGPOLICY policy = DWMNCRP_ENABLED;
     DwmSetWindowAttribute(hWnd, DWMWA_NCRENDERING_POLICY, &policy, sizeof(policy));
@@ -354,8 +594,7 @@ static HWND WINAPI CreateWindowExW_hook(
     {
         if (_wcsicmp(lpClassName, L"MSTaskListWClass") == 0)
             SubclassTaskListIfNew(hWnd);
-        else if (_wcsicmp(lpClassName, L"TaskListThumbnailWnd") == 0 ||
-                 _wcsicmp(lpClassName, L"NotifyIconOverflowWindow") == 0)
+        else if (_wcsicmp(lpClassName, L"NotifyIconOverflowWindow") == 0)
             ApplyAeroPopupFrame(hWnd);
     }
 
@@ -443,16 +682,19 @@ static void InvalidateAllTaskLists()
 
 static void SubclassExistingPopups()
 {
-    for (LPCWSTR cls : {L"TaskListThumbnailWnd", L"NotifyIconOverflowWindow"})
-    {
-        HWND hWnd = nullptr;
-        while ((hWnd = FindWindowExW(nullptr, hWnd, cls, nullptr)))
-            ApplyAeroPopupFrame(hWnd);
-    }
+    HWND hWnd = nullptr;
+    while ((hWnd = FindWindowExW(nullptr, hWnd, L"NotifyIconOverflowWindow", nullptr)))
+        ApplyAeroPopupFrame(hWnd);
 }
 
 BOOL Wh_ModInit(void)
 {
+    auto lang = Wh_GetStringSetting(L"uiLanguage");
+    g_uiLanguage = lang ? lang : L"";
+    Wh_FreeStringSetting(lang);
+    for (auto& c : g_uiLanguage)
+        c = std::towlower(c);
+
     HMODULE hExplorer = GetModuleHandleW(nullptr);
     WindhawkUtils::SYMBOL_HOOK explorerExeHooks[] = {
         {
@@ -504,6 +746,13 @@ BOOL Wh_ModInit(void)
             reinterpret_cast<void*>(GetProcAddress(hUxTheme, "OpenThemeData")),
             reinterpret_cast<void*>(OpenThemeData_hook),
             reinterpret_cast<void**>(&OpenThemeData_orig));
+        if (auto pOpenEx = GetProcAddress(hUxTheme, "OpenThemeDataEx"))
+        {
+            WindhawkUtils::SetFunctionHook(
+                reinterpret_cast<void*>(pOpenEx),
+                reinterpret_cast<void*>(OpenThemeDataEx_hook),
+                reinterpret_cast<void**>(&OpenThemeDataEx_orig));
+        }
         if (auto pOpenForDpi = GetProcAddress(hUxTheme, "OpenThemeDataForDpi"))
         {
             WindhawkUtils::SetFunctionHook(
@@ -523,6 +772,13 @@ BOOL Wh_ModInit(void)
             reinterpret_cast<void*>(GetProcAddress(hUxTheme, "DrawThemeBackgroundEx")),
             reinterpret_cast<void*>(DrawThemeBackgroundEx_hook),
             reinterpret_cast<void**>(&DrawThemeBackgroundEx_orig));
+        if (auto pDrawTextEx = GetProcAddress(hUxTheme, "DrawThemeTextEx"))
+        {
+            WindhawkUtils::SetFunctionHook(
+                reinterpret_cast<void*>(pDrawTextEx),
+                reinterpret_cast<void*>(DrawThemeTextEx_hook),
+                reinterpret_cast<void**>(&DrawThemeTextEx_orig));
+        }
     }
 
     for (HWND hList : EnumCurrentProcessTrayTaskLists())
