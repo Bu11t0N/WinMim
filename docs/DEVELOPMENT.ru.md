@@ -19,7 +19,7 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 - **CLI:** `build/cli/AeroForge.Cli.exe`
 - **Единый `.exe`-установщик (WiX Burn + загрузчик .NET 10):**
   ```powershell
-  .\tools\build-installer.ps1 -Wix путь\к\wix.exe -Output build\installer\WinMim-Preview-0.3.4-x64-Setup.exe
+  .\tools\build-installer.ps1 -Wix путь\к\wix.exe -Output build\installer\WinMim-Preview-0.3.5-x64-Setup.exe
   ```
   Релизы WinMim выпускаются только в формате единого `.exe`-установщика (`WinMim-Preview-<Версия>-x64-Setup.exe`): он содержит внутренний пакет установки без публикации отдельного `.msi`, задаёт `ARPPRODUCTICON` (`assets/branding/WinMim.ico`), при необходимости сам ставит .NET 10 Desktop Runtime (x64), чисто обновляет предыдущую версию (`MajorUpgrade`) и перед удалением запускает `WinMim.exe --uninstall-restore`. Пакеты ресурсов (`content/xp/pack-source.json`, `content/seven/pack-source.json`) собираются скриптами `tools/pack_xp_theme.py` и `tools/pack_seven_theme.py`.
 
@@ -29,7 +29,7 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 | --- | --- |
 | `src/AeroForge.App` | Графический интерфейс, интеграция автообновления, диалоги (`--xp-shutdown`, `--display-properties`, `--retro-files`) и сценарии восстановления (`--restore-theme`, `--uninstall-restore`) |
 | `src/AeroForge.Cli` | Командная строка (`AeroForge.Cli.exe`), диагностика, повышенный адаптер `machine-seven-*` и зеркала XP |
-| `src/AeroForge.Core` | Профили оформления, транзакционный WAL-движок (`Transactions.cs`), механизмы отката, `AppUpdater`, `ThemePreparation`, локализация (`Localization/ru.json`, `en.json`) |
+| `src/AeroForge.Core` | Профили оформления, транзакционный WAL-движок (`Transactions.cs`), механизмы отката, `AppUpdater`, `WinMimHttp`, `WinMimLog`, `ThemePreparation`, локализация (`Localization/ru.json`, `en.json`) |
 | `src/WinMim.Native` и `vendor/windhawk-mods` | Нативные C++-модули Windhawk и исходники сторонних модов |
 | `assets/branding` | Иконка приложения (`WinMim.ico` 16–256 px, `WinMim.png`, `WinMim-256.png`) |
 | `installer` | Описания WiX (`WinMim.wxs` и `WinMimBundle.wxs`) |
@@ -44,3 +44,10 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 4. Создание собственных аналогов только при технической невозможности вариантов 1–3.
 
 Успешная сборка и юнит-тесты не заменяют проверку в живой системе. Проверяйте «Применить», переключение тем XP, «Восстановить», откат перед автообновлением, обновление поверх прошлой версии и удаление в отдельной Windows 10 x64 ВМ (19041–19045) со снимком, включая сбойное восстановление и перезагрузку. Никогда не запускайте движок оболочки и не применяйте профили на основном ПК разработки во время тестов.
+
+## Логи и диагностика
+
+- **Логи приложения и операций пользователя:** `%LOCALAPPDATA%\AeroForge\Logs\winmim-yyyy-MM-dd.log` (ротация по 5 МиБ, хранение 14 дней / до 20 файлов)
+- **Логи повышенного CLI и удаления (`--uninstall-restore`):** `%ProgramData%\WinMim\Logs\cli-yyyy-MM-dd.log` (с двойной записью при удалении)
+- **Логи установщика:** `%TEMP%\WinMim-Setup*.log` (автоматически копируются в `%LOCALAPPDATA%\AeroForge\Logs\Installer` при запуске) и `%LOCALAPPDATA%\AeroForge\Logs\installer-*.log` при обновлении из приложения
+- Быстрый доступ: **О программе → Открыть папку логов**, **Дополнительно → Восстановление → Открыть папку логов** или кнопка **Сохранить диагностику** (JSON включает `recentLogTail`).

@@ -49,7 +49,7 @@
     <InstallExecuteSequence>
       <Custom Action="WinMimRestoreOnUninstall"
               Before="InstallValidate"
-              Condition='REMOVE="ALL"' />
+              Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
     </InstallExecuteSequence>
     <ui:WixUI Id="WixUI_Minimal" />
     <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />

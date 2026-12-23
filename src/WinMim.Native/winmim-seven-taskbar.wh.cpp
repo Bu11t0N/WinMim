@@ -2,7 +2,7 @@
 // @id              winmim-seven-taskbar
 // @name            WinMim: Windows 7 Aero taskbar buttons
 // @description     Renders Windows 7 Aero glossy taskbar buttons using TaskBand2Composited, fixes thumbnail close-bar overlap, applies Aero glass frame and fallback Customize link to tray overflow.
-// @version         0.4.0
+// @version         0.5.0
 // @author          WinMim contributors
 // @license         GPL-3.0
 // @include         explorer.exe
@@ -256,7 +256,7 @@ static void PaintOverflowCustomizeLink(HWND hWnd, HDC hdc)
     if (font)
         SelectObject(hdc, font);
     SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, g_overflowLinkHovered ? RGB(51, 153, 255) : RGB(0, 102, 204));
+    SetTextColor(hdc, g_overflowLinkHovered ? RGB(0, 84, 180) : RGB(0, 102, 204));
     DrawTextW(hdc, label, -1, &rcFooter, DT_SINGLELINE | DT_CENTER | DT_VCENTER | DT_NOPREFIX);
     if (font)
         DeleteObject(font);
@@ -324,7 +324,7 @@ static LRESULT CALLBACK AeroPopupSubclassProc(
                     TRACKMOUSEEVENT tme{ sizeof(tme), TME_LEAVE, hWnd, 0 };
                     TrackMouseEvent(&tme);
                 }
-                InvalidateRect(hWnd, &rcFooter, TRUE);
+                InvalidateRect(hWnd, &rcFooter, FALSE);
             }
         }
     }
@@ -337,7 +337,7 @@ static LRESULT CALLBACK AeroPopupSubclassProc(
             RECT rcFooter{}, rcLink{};
             UINT dpi = 96;
             if (ComputeCustomizeLinkRect(hWnd, rcFooter, rcLink, dpi))
-                InvalidateRect(hWnd, &rcFooter, TRUE);
+                InvalidateRect(hWnd, &rcFooter, FALSE);
         }
     }
     else if (uMsg == WM_SETCURSOR)

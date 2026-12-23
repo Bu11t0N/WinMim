@@ -191,10 +191,14 @@ public sealed class ThemePreparation(string content)
         if (OpenGlassInstalled())
         {
             progress?.Report(UiText.Get("ThemePreparation.StartingOpenGlass"));
-            var scStart = new ProcessStartInfo(Path.Combine(SystemDirectory, "sc.exe"))
-            { Verb = "runas", UseShellExecute = true, WindowStyle = ProcessWindowStyle.Hidden };
-            scStart.ArgumentList.Add("start");
-            scStart.ArgumentList.Add("OpenGlassHost");
+            WinMimLog.Info("ThemePreparation", "Enabling auto-start and starting OpenGlassHost service.");
+            var scStart = new ProcessStartInfo(Path.Combine(SystemDirectory, "cmd.exe"))
+            {
+                Verb = "runas",
+                UseShellExecute = true,
+                WindowStyle = ProcessWindowStyle.Hidden,
+                Arguments = "/c sc.exe config OpenGlassHost start= auto & sc.exe start OpenGlassHost"
+            };
             Process scProc;
             try { scProc = Process.Start(scStart) ?? throw new IOException(UiText.Get("ThemePreparation.WindowsInstallerDidNotStart")); }
             catch (Win32Exception error) when (error.NativeErrorCode == 1223)

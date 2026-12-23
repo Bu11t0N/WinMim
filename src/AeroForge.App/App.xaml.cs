@@ -12,14 +12,32 @@ public partial class App : Application
     {
         base.OnStartup(e);
         UiText.LoadLanguage();
+        bool preferMachineLog = OperatingSystem.IsWindows() && WindowsBackend.Inspect().IsAdministrator;
+        WinMimLog.Configure("winmim", preferMachineDir: preferMachineLog);
+        WinMimLog.LogSessionStart("app", e.Args);
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception ex)
+                WinMimLog.Error("AppDomain", $"Unhandled exception (terminating={args.IsTerminating})", ex);
+        };
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            WinMimLog.Error("TaskScheduler", "Unobserved task exception", args.Exception);
+        };
         System.Windows.Forms.Application.EnableVisualStyles();
         System.Windows.Forms.Application.SetCompatibleTextRenderingDefault(false);
-        DispatcherUnhandledException += (_, error) => { MessageBox.Show(error.Exception.Message, "WinMim", MessageBoxButton.OK, MessageBoxImage.Error); error.Handled = true; };
+        DispatcherUnhandledException += (_, error) =>
+        {
+            WinMimLog.Error("Dispatcher", error.Exception.Message, error.Exception);
+            MessageBox.Show(error.Exception.Message, "WinMim", MessageBoxButton.OK, MessageBoxImage.Error);
+            error.Handled = true;
+        };
         try
         {
             if (e.Args.FirstOrDefault() == "--uninstall-restore")
             {
                 ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                WinMimLog.DualInfo("UninstallRestore", "Starting --uninstall-restore.");
                 string errFile = Path.Combine(Classic95Setup.Data, "uninstall-restore-error.txt");
                 var errors = new List<string>();
                 try
@@ -30,49 +48,65 @@ public partial class App : Application
                         try
                         {
                             if (Classic95Setup.HasRecoveryWork)
+                            {
+                                WinMimLog.DualInfo("UninstallRestore", "Restoring Classic/XP appearance.");
                                 await Classic95Setup.ForRecovery(content).RestoreAsync(allowElevated: true, forUninstall: true);
+                            }
                         }
-                        catch (Exception ex) { errors.Add("Classic/XP: " + ex); }
+                        catch (Exception ex) { WinMimLog.DualError("UninstallRestore", "Classic/XP restore failed.", ex); errors.Add("Classic/XP: " + ex); }
                         try
                         {
                             if (Directory.Exists(content))
                             {
                                 var seven = new SevenSetup(content);
                                 if (seven.HasRecoveryWork)
+                                {
+                                    WinMimLog.DualInfo("UninstallRestore", "Restoring Windows 7 appearance.");
                                     await seven.RestoreAsync(allowElevated: true);
+                                }
                             }
                         }
-                        catch (Exception ex) { errors.Add("Seven: " + ex); }
+                        catch (Exception ex) { WinMimLog.DualError("UninstallRestore", "Seven restore failed.", ex); errors.Add("Seven: " + ex); }
                         try
                         {
                             if (XpSystemThemesMirror.HasRecoveryWork)
+                            {
+                                WinMimLog.DualInfo("UninstallRestore", "Restoring XP system themes mirror.");
                                 XpSystemThemesMirror.Restore();
+                            }
                         }
-                        catch (Exception ex) { errors.Add("Mirror: " + ex); }
+                        catch (Exception ex) { WinMimLog.DualError("UninstallRestore", "Mirror restore failed.", ex); errors.Add("Mirror: " + ex); }
                         try
                         {
                             var machine = new MachineSeven();
                             if (machine.HasRecoveryWork)
+                            {
+                                WinMimLog.DualInfo("UninstallRestore", "Restoring MachineSeven HKLM settings.");
                                 await machine.RestoreElevatedAsync();
+                            }
                         }
-                        catch (Exception ex) { errors.Add("Machine: " + ex); }
+                        catch (Exception ex) { WinMimLog.DualError("UninstallRestore", "Machine restore failed.", ex); errors.Add("Machine: " + ex); }
                     });
                     try { AppUpdater.CleanupOldArtifacts(); } catch { }
                     try { new WindowsBackend(Path.Combine(Classic95Setup.Data, "Host")).CleanupRetiredModules(); } catch { }
                     try { new WindowsBackend(Path.Combine(Classic95Setup.Data, "Classic95")).CleanupRetiredModules(); } catch { }
+                    try { new WindowsBackend(new DesktopController().Root).CleanupRetiredModules(); } catch { }
                     if (errors.Count == 0)
                     {
                         if (File.Exists(errFile)) File.Delete(errFile);
+                        WinMimLog.DualInfo("UninstallRestore", "Completed cleanly (exit 0).");
                         Shutdown(0);
                     }
                     else
                     {
                         try { Directory.CreateDirectory(Classic95Setup.Data); File.WriteAllText(errFile, string.Join(Environment.NewLine + Environment.NewLine, errors)); } catch { }
+                        WinMimLog.DualError("UninstallRestore", $"Completed with {errors.Count} error(s) (exit 1).");
                         Shutdown(1);
                     }
                 }
                 catch (Exception error)
                 {
+                    WinMimLog.DualError("UninstallRestore", "Fatal error in --uninstall-restore.", error);
                     try { Directory.CreateDirectory(Classic95Setup.Data); File.WriteAllText(errFile, error.ToString()); } catch { }
                     Shutdown(1);
                 }
@@ -132,25 +166,44 @@ public partial class App : Application
                 string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AeroForge");
                 try
                 {
+                    var startedAt = DateTimeOffset.UtcNow;
                     bool classicRecovery = Classic95Setup.HasRecoveryWork;
                     if (!classicRecovery) DesktopController.EnsureLab();
                     string content = AeroForge.App.MainWindow.FindContent();
-                    bool startEngine = !classicRecovery || await new Classic95Setup(content).ResumeAsync();
+                    bool resumeClassic = classicRecovery && await new Classic95Setup(content).ResumeAsync();
                     bool sevenActive = !classicRecovery && new DesktopController().HasRecoveryWork;
+                    WinMimLog.Info("ResumeShell", $"classicRecovery={classicRecovery}, resumeClassic={resumeClassic}, sevenActive={sevenActive}");
                     if (sevenActive) DesktopController.EnsureOpenShellStarted();
                     var catalog=new ContentStore(content).Load();
                     var runtime=new ShellHost(Path.Combine(root,"Host"),catalog);
-                    if (startEngine && File.Exists(Path.Combine(root, "Host", "active-profile.json"))) runtime.Start();
+                    bool shouldStartEngine = (resumeClassic || sevenActive) && File.Exists(Path.Combine(root, "Host", "active-profile.json"));
+                    if (shouldStartEngine)
+                    {
+                        runtime.Start();
+                        if (sevenActive)
+                        {
+                            await DesktopController.EnsureExplorerStartedAsync();
+                            try { await runtime.WaitForExplorerAsync(TimeSpan.FromSeconds(20)); }
+                            catch (Exception waitEx) { WinMimLog.Warn("ResumeShell", "WaitForExplorerAsync did not finish within 20s.", waitEx); }
+                        }
+                    }
                     if (sevenActive)
                     {
                         DesktopController.EnsureOpenShellStarted();
                         DesktopBackend.NotifySettingsChanged();
                     }
                     File.Delete(Path.Combine(root,"resume-error.txt"));
-                    JsonFile.Write(Path.Combine(root,"resume-status.json"),new{requestedAt=DateTimeOffset.UtcNow,state="StartRequested",executable=runtime.Executable});
+                    JsonFile.Write(Path.Combine(root,"resume-status.json"),new{requestedAt=startedAt,finishedAt=DateTimeOffset.UtcNow,state=shouldStartEngine?"StartRequested":"Idle",executable=runtime.Executable});
+                    WinMimLog.Info("ResumeShell", $"Finished in {(DateTimeOffset.UtcNow - startedAt).TotalMilliseconds:F0} ms (engineStarted={shouldStartEngine}).");
                 }
                 catch(Exception error)
-                {Directory.CreateDirectory(root);File.WriteAllText(Path.Combine(root,"resume-error.txt"),error.ToString());Shutdown(1);return;}
+                {
+                    WinMimLog.Error("ResumeShell", "Failed during --resume-shell.", error);
+                    Directory.CreateDirectory(root);
+                    File.WriteAllText(Path.Combine(root,"resume-error.txt"),error.ToString());
+                    Shutdown(1);
+                    return;
+                }
                 Shutdown();return;
             }
             if (e.Args.FirstOrDefault() == "--retro-files")
@@ -217,9 +270,11 @@ public partial class App : Application
                 new ExtrasWindow(e.Args[0]).Show(); return;
             }
             ShutdownMode=ShutdownMode.OnExplicitShutdown;
+            try { WinMimLog.MirrorRecentInstallerLogs(); } catch { }
             try { AppUpdater.CleanupOldArtifacts(); } catch { }
             try { new WindowsBackend(Path.Combine(Classic95Setup.Data, "Host")).CleanupRetiredModules(); } catch { }
             try { new WindowsBackend(Path.Combine(Classic95Setup.Data, "Classic95")).CleanupRetiredModules(); } catch { }
+            try { new WindowsBackend(new DesktopController().Root).CleanupRetiredModules(); } catch { }
             using var window=new NativeMainForm();
             bool render=e.Args.FirstOrDefault() is "--render" or "--render-wizard" or "--render-native";
             if(render && e.Args.Length>=2)

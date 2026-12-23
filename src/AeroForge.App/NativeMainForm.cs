@@ -16,7 +16,6 @@ public sealed class NativeMainForm : F.Form
     private readonly ShellHost host;
     private readonly TransactionManager transactions;
     private readonly DesktopController desktop = new();
-    private readonly SevenSetup seven = new(MainWindow.FindContent());
     private readonly F.TabControl tabs = new() { Dock = F.DockStyle.Fill };
     private readonly F.ToolStripStatusLabel status = new() { Spring=true, TextAlign=D.ContentAlignment.MiddleLeft };
     private readonly F.ListView targets = List(UiText.Get("NativeMainForm.Appearance"), 200, UiText.Get("NativeMainForm.Family"), 165, UiText.Get("NativeMainForm.Status"), 225);
@@ -286,8 +285,10 @@ public sealed class NativeMainForm : F.Form
                     {
                         if (target.Mode == AppearanceMode.Seven)
                             await Classic95Setup.ForRecovery(content).RestoreAsync(progress);
-                        else
+                        else if (new SevenSetup(content).HasRecoveryWork)
                             await new SevenSetup(content).RestoreAsync(progress);
+                        else if (Classic95Setup.HasRecoveryWork)
+                            await Classic95Setup.ForRecovery(content).RestoreAsync(progress);
                     }
                     string remaining = CheckTarget(target);
                     if (remaining.Length > 0 && ThemePreparation.DisabledReason(target.Id).Length == 0)
@@ -323,7 +324,7 @@ public sealed class NativeMainForm : F.Form
                     switch (RecoveryMode())
                     {
                         case AppearanceMode.Classic: await Classic95Setup.ForRecovery(MainWindow.FindContent()).RestoreAsync(progress); break;
-                        case AppearanceMode.Seven: await seven.RestoreAsync(progress); break;
+                        case AppearanceMode.Seven: await new SevenSetup(MainWindow.FindContent()).RestoreAsync(progress); break;
                         default:
                             var machine = new MachineSeven();
                             if (XpSystemThemesMirror.HasRecoveryWork || machine.HasRecoveryWork)
@@ -343,13 +344,13 @@ public sealed class NativeMainForm : F.Form
 
     private bool IsTargetCurrentlyActive(AppearanceTarget target) =>
         target.Mode == AppearanceMode.Seven
-            ? seven.HasRecoveryWork
+            ? new SevenSetup(MainWindow.FindContent()).HasRecoveryWork
             : Classic95Setup.HasRecoveryWork && string.Equals(Classic95Setup.ActiveTarget, target.Id, StringComparison.OrdinalIgnoreCase);
 
     private AppearanceMode RecoveryMode()
     {
         if (Classic95Setup.HasRecoveryWork) return AppearanceMode.Classic;
-        return seven.HasRecoveryWork ? AppearanceMode.Seven : AppearanceMode.Unavailable;
+        return new SevenSetup(MainWindow.FindContent()).HasRecoveryWork ? AppearanceMode.Seven : AppearanceMode.Unavailable;
     }
 
     private bool HasAnyRecoveryWork() =>
@@ -429,7 +430,9 @@ public sealed class NativeMainForm : F.Form
             : new Classic95Setup(content).Check(target.Id);
         bool prepAllowed = ThemePreparation.DisabledReason(target.Id).Length == 0;
         bool switching = (target.Mode == AppearanceMode.Seven && Classic95Setup.HasRecoveryWork)
-            || (target.Mode == AppearanceMode.Classic && new SevenSetup(content).HasRecoveryWork);
+            || (target.Mode == AppearanceMode.Classic && new SevenSetup(content).HasRecoveryWork)
+            || (target.Mode == AppearanceMode.Classic && Classic95Setup.HasRecoveryWork
+                && !string.Equals(Classic95Setup.ActiveTarget, target.Id, StringComparison.OrdinalIgnoreCase));
         var failing = checks.Where(c => !c.Ready).ToArray();
         if (failing.Length == 0)
             return new(checks, true, false, false, false, prepAllowed, []);
@@ -533,7 +536,8 @@ public sealed class NativeMainForm : F.Form
     }
     private void BuildPlan()=>Try(()=>
     {
-        plan=new ProfilePlanner(store,catalog).Build(profile.Id,selected,autostart.Checked,host.Executable,privateIconPack:selected.Contains("icon-resource-redirect")?seven.IconPack:null,privateDisplayProvider:seven.DisplayProvider);
+        var currentSeven = new SevenSetup(MainWindow.FindContent());
+        plan=new ProfilePlanner(store,catalog).Build(profile.Id,selected,autostart.Checked,host.Executable,privateIconPack:selected.Contains("icon-resource-redirect")?currentSeven.IconPack:null,privateDisplayProvider:currentSeven.DisplayProvider);
         planItems.Items.Clear();foreach(var change in plan.Changes)Row(planItems,change,change.Description,change.Target);
         foreach(var blocker in plan.Blockers)Row(planItems,null,UiText.Get("NativeMainForm.Blocker"),blocker);foreach(var warning in plan.Warnings)Row(planItems,null,UiText.Get("NativeMainForm.Note"),warning);
         consent.Checked=false;apply.Enabled=plan.Blockers.Count==0;SelectPage(2);status.Text=UiText.Format("NativeMainForm.0Modules1Operations2Blockers", plan.Modules.Length, plan.Changes.Count, plan.Blockers.Count);
@@ -550,8 +554,9 @@ public sealed class NativeMainForm : F.Form
             status.Text = UiText.Get("NativeMainForm.RecoveryForXPAndClassicThemesCompleted");
         }, cancellable: false);
         actions.Controls.Add(classicUndo);
-        var desktopUndo=Button(UiText.Get("NativeMainForm.RestoreAppearance"));desktopUndo.Click+=async(_,_)=>await Run(async(_,progress)=>{await host.StopAsync();var result=await Task.Run(()=>desktop.Restore(progress));status.Text=UiText.Get("NativeMainForm.AppearanceRecovery")+result.Status+UiText.Get("NativeMainForm.ExternalComponentsAreStillInstalled");});actions.Controls.Add(desktopUndo);
+        var desktopUndo=Button(UiText.Get("NativeMainForm.RestoreAppearance"));desktopUndo.Click+=async(_,_)=>await Run(async(_,progress)=>{await host.WithDesktopStoppedAsync(host.StopAsync);var result=await Task.Run(()=>desktop.Restore(progress));status.Text=UiText.Get("NativeMainForm.AppearanceRecovery")+result.Status+UiText.Get("NativeMainForm.ExternalComponentsAreStillInstalled");});actions.Controls.Add(desktopUndo);
         var machineUndo=Button(UiText.Get("NativeMainForm.RestoreSevenSystemSettings"));machineUndo.Click+=async(_,_)=>await Run(async(_,_)=>{await new MachineSeven().RestoreElevatedAsync();status.Text=UiText.Get("NativeMainForm.SevenSystemSettingsRestored");});actions.Controls.Add(machineUndo);
+        var openLogs=Button(UiText.Get("NativeMainForm.OpenLogs"));openLogs.Click+=(_,_)=>OpenLogsFolder();actions.Controls.Add(openLogs);
         history.SelectedIndexChanged+=(_,_)=>Try(()=>{if(history.SelectedItems.Count>0 && history.SelectedItems[0].Tag is Receipt r)detail.Text=r.FilePath+Environment.NewLine+r.Error+Environment.NewLine+string.Join(Environment.NewLine,transactions.ReadErrors(r.FilePath));});
         page.Controls.Add(history);page.Controls.Add(detail);page.Controls.Add(actions);
     }
@@ -669,9 +674,16 @@ public sealed class NativeMainForm : F.Form
         repoLink.LinkClicked+=(_,_)=>Try(()=>Process.Start(new ProcessStartInfo(AppUpdater.RepositoryUrl){UseShellExecute=true}));
         body.Controls.Add(repoLink);
         var verify=Button(UiText.Get("NativeMainForm.VerifyFiles"));verify.Click+=async(_,_)=>await Run(async(_,_)=>{var errors=await Task.Run(()=>store.VerifyAll(catalog));status.Text=errors.Length==0?UiText.Get("NativeMainForm.AllChecksumsMatch"):string.Join("; ",errors);});body.Controls.Add(verify);
-        var diagnostics=Button(UiText.Get("NativeMainForm.SaveDiagnostics"));diagnostics.Click+=(_,_)=>Try(()=>{using var save=new F.SaveFileDialog{Filter="JSON|*.json",FileName="winmim-diagnostics.json"};if(save.ShowDialog(this)==F.DialogResult.OK)JsonFile.Write(save.FileName,new{version=catalog.Version,host=WindowsBackend.Inspect(),contentErrors=store.VerifyAll(catalog),receipts=transactions.History(false).Select(r=>new{r.Id,r.Status,r.Created})});});body.Controls.Add(diagnostics);
+        var diagnostics=Button(UiText.Get("NativeMainForm.SaveDiagnostics"));diagnostics.Click+=(_,_)=>Try(()=>{using var save=new F.SaveFileDialog{Filter="JSON|*.json",FileName="winmim-diagnostics.json"};if(save.ShowDialog(this)==F.DialogResult.OK)JsonFile.Write(save.FileName,new{version=catalog.Version,host=WindowsBackend.Inspect(),contentErrors=store.VerifyAll(catalog),receipts=transactions.History(false).Select(r=>new{r.Id,r.Status,r.Created}),logsDirectory=WinMimLog.UserDirectory,machineLogsDirectory=WinMimLog.MachineDirectory,recentLogTail=WinMimLog.ReadRecentTail(80)});});body.Controls.Add(diagnostics);
+        var openLogsAbout=Button(UiText.Get("NativeMainForm.OpenLogs"));openLogsAbout.Click+=(_,_)=>OpenLogsFolder();body.Controls.Add(openLogsAbout);
         var sources=Button(UiText.Get("NativeMainForm.ModuleSourceCode"));sources.Click+=(_,_)=>Try(()=>Process.Start(new ProcessStartInfo("https://github.com/ramensoftware/windhawk-mods/tree/"+catalog.SourceCommit){UseShellExecute=true}));body.Controls.Add(sources);page.Controls.Add(body);
     }
+    private void OpenLogsFolder()=>Try(()=>
+    {
+        WinMimLog.MirrorRecentInstallerLogs();
+        Directory.CreateDirectory(WinMimLog.UserDirectory);
+        Process.Start(new ProcessStartInfo("explorer.exe"){Arguments=$"\"{WinMimLog.UserDirectory}\"",UseShellExecute=true})?.Dispose();
+    });
     private void EditModule()
     {
         if(modules.SelectedItems.Count==0 || modules.SelectedItems[0].Tag is not Core.Module module)return;
@@ -704,6 +716,7 @@ public sealed class NativeMainForm : F.Form
     private void Try(Action action){try{action();}catch(Exception error){Error(error);}}
     private void Error(Exception error)
     {
+        WinMimLog.Error("UI", error.Message, error);
         if (error is AggregateException aggregate)
         {
             var items = aggregate.Flatten().InnerExceptions
@@ -721,14 +734,17 @@ public sealed class NativeMainForm : F.Form
                 return;
             }
         }
-        if (error is ApplyException applyEx
-            && applyEx.InnerException is { Message: var inner }
-            && !string.IsNullOrWhiteSpace(inner)
-            && !error.Message.Contains(inner, StringComparison.Ordinal))
+        var messages = new List<string>();
+        for (Exception? current = error; current is not null && messages.Count < 6; current = current.InnerException)
         {
-            string combined = error.Message + Environment.NewLine + Environment.NewLine + inner;
-            status.Text = inner;
-            F.MessageBox.Show(this, combined, "WinMim", F.MessageBoxButtons.OK, F.MessageBoxIcon.Error);
+            if (string.IsNullOrWhiteSpace(current.Message)) continue;
+            if (messages.Any(m => m.Contains(current.Message, StringComparison.Ordinal))) continue;
+            messages.Add(current.Message);
+        }
+        if (messages.Count > 1)
+        {
+            status.Text = messages[0].Split('\n')[0].Trim();
+            F.MessageBox.Show(this, string.Join(Environment.NewLine + Environment.NewLine, messages), "WinMim", F.MessageBoxButtons.OK, F.MessageBoxIcon.Error);
             return;
         }
         status.Text = error.Message;

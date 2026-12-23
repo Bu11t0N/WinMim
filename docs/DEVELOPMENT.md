@@ -19,7 +19,7 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 - **CLI:** `build/cli/AeroForge.Cli.exe`
 - **Unified `.exe` Installer (Burn bundle + .NET 10 bootstrapper):**
   ```powershell
-  .\tools\build-installer.ps1 -Wix path\to\wix.exe -Output build\installer\WinMim-Preview-0.3.4-x64-Setup.exe
+  .\tools\build-installer.ps1 -Wix path\to\wix.exe -Output build\installer\WinMim-Preview-0.3.5-x64-Setup.exe
   ```
   WinMim distributes releases exclusively as a signed/verified `.exe` Burn setup bundle (`WinMim-Preview-<Version>-x64-Setup.exe`), which embeds the internal installer, sets `ARPPRODUCTICON` to `assets/branding/WinMim.ico`, auto-installs .NET 10 Desktop Runtime (x64) if missing, handles `MajorUpgrade` cleanly, and invokes `WinMim.exe --uninstall-restore` before uninstalling. No standalone `.msi` is distributed. Note: resource packs (`content/xp/pack-source.json` and `content/seven/pack-source.json`) can be assembled with `tools/pack_xp_theme.py` and `tools/pack_seven_theme.py`.
 
@@ -29,7 +29,7 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 | --- | --- |
 | `src/AeroForge.App` | WinForms/WPF desktop UI, in-app updater integration, dialogs (`--xp-shutdown`, `--display-properties`, `--retro-files`), CLI entrypoints (`--restore-theme`, `--uninstall-restore`) |
 | `src/AeroForge.Cli` | Scriptable CLI (`AeroForge.Cli.exe`), diagnostics, elevated `machine-seven-*` & XP mirror adapter |
-| `src/AeroForge.Core` | Appearance profiles, WAL transaction engine (`Transactions.cs`), rollback fallbacks, `AppUpdater`, `ThemePreparation`, localization (`Localization/en.json`, `ru.json`) |
+| `src/AeroForge.Core` | Appearance profiles, WAL transaction engine (`Transactions.cs`), rollback fallbacks, `AppUpdater`, `WinMimHttp`, `WinMimLog`, `ThemePreparation`, localization (`Localization/en.json`, `ru.json`) |
 | `src/WinMim.Native` and `vendor/windhawk-mods` | Native C++ Windhawk shell modules and upstream sources |
 | `assets/branding` | Application icon (`WinMim.ico` multi-resolution 16–256 px, `WinMim.png`, `WinMim-256.png`) |
 | `installer` | WiX v4/v6 package (`WinMim.wxs`) and Burn bundle (`WinMimBundle.wxs`) |
@@ -44,3 +44,10 @@ Follow the 4-tier **native-first** development priority order defined in [AGENTS
 4. Create standalone replacements only when options 1–3 are technically impossible.
 
 Automated build checks do not prove visual or shell fidelity. Test Apply, live theme switching, Restore, pre-update Restore, Upgrade, and Uninstall-Restore inside a disposable Windows 10 x64 VM (builds 19041–19045) with a snapshot, including recovery after an interrupted Apply and across reboots. Never start the shell engine or apply desktop profiles onto the development host during automated tests.
+
+## Logs & Diagnostics
+
+- **User app & runtime logs:** `%LOCALAPPDATA%\AeroForge\Logs\winmim-yyyy-MM-dd.log` (5 MiB rotation, 14-day / 20-file retention)
+- **Elevated CLI & uninstall-restore logs:** `%ProgramData%\WinMim\Logs\cli-yyyy-MM-dd.log` (and dual-write during `--uninstall-restore`)
+- **Installer logs:** `%TEMP%\WinMim-Setup*.log` (mirrored into `%LOCALAPPDATA%\AeroForge\Logs\Installer` on launch) and `%LOCALAPPDATA%\AeroForge\Logs\installer-*.log` for in-app updates
+- Open the folder directly from **About → Open logs folder** or **Advanced → Recovery → Open logs folder**, or export a JSON snapshot (including `recentLogTail`) via **Save diagnostics**.

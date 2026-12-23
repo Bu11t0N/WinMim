@@ -138,32 +138,87 @@ public sealed class DesktopController
             return true;
         return false;
     }
+    internal static void ClearExplorerIconCache()
+    {
+        try
+        {
+            string explorerCache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Windows", "Explorer");
+            if (!Directory.Exists(explorerCache)) return;
+            int deleted = 0;
+            int failed = 0;
+            foreach (string file in Directory.EnumerateFiles(explorerCache, "iconcache_*.db"))
+            {
+                try { File.Delete(file); deleted++; }
+                catch { failed++; }
+            }
+            if (deleted > 0 || failed > 0)
+                WinMimLog.Info("Explorer", $"Cleared icon cache: deleted={deleted}, locked={failed}");
+        }
+        catch (Exception ex)
+        {
+            WinMimLog.Warn("Explorer", "Failed to clear icon cache.", ex);
+        }
+    }
     public static async Task RestartExplorerAsync()
     {
         StopExplorer();
         await EnsureExplorerStartedAsync();
     }
-    internal static async Task EnsureExplorerStartedAsync()
+    public static async Task EnsureExplorerStartedAsync()
     {
-        int session=Process.GetCurrentProcess().SessionId;
-        string executable=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
+        int session = Process.GetCurrentProcess().SessionId;
+        string executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
         bool HasExplorerInSession()
         {
-            foreach(var p in Process.GetProcessesByName("explorer"))
+            foreach (var p in Process.GetProcessesByName("explorer"))
             {
-                using(p)
-                    try { if(!p.HasExited && p.SessionId==session)return true; }
-                    catch(InvalidOperationException) { }
-                    catch(System.ComponentModel.Win32Exception) { }
+                using (p)
+                    try { if (!p.HasExited && p.SessionId == session) return true; }
+                    catch (InvalidOperationException) { }
+                    catch (System.ComponentModel.Win32Exception) { }
             }
             return false;
         }
-        for(int i=0;i<12;i++)
+        bool HasTrayWindowInSession()
+        {
+            IntPtr tray = FindWindowW("Shell_TrayWnd", null);
+            if (tray == IntPtr.Zero) return false;
+            GetWindowThreadProcessId(tray, out uint pid);
+            if (pid == 0) return false;
+            try
+            {
+                using var proc = Process.GetProcessById(checked((int)pid));
+                return !proc.HasExited && proc.SessionId == session;
+            }
+            catch { return false; }
+        }
+
+        if (HasTrayWindowInSession()) return;
+
+        bool launchedManually = false;
+        for (int i = 0; i < 40; i++)
         {
             await Task.Delay(250);
-            if(HasExplorerInSession())return;
+            if (HasTrayWindowInSession())
+            {
+                WinMimLog.Info("Explorer", $"Shell_TrayWnd ready after {(i + 1) * 250} ms (manualStart={launchedManually}).");
+                return;
+            }
+            if (i == 11 && !launchedManually && !HasExplorerInSession())
+            {
+                if (WindowsBackend.Inspect().IsAdministrator)
+                {
+                    WinMimLog.Warn("Explorer", "No explorer.exe in session after 3s, skipping manual start because current token is elevated.");
+                }
+                else
+                {
+                    WinMimLog.Info("Explorer", "No explorer.exe detected after 3s; launching explorer.exe manually.");
+                    Process.Start(new ProcessStartInfo(executable) { UseShellExecute = true })?.Dispose();
+                    launchedManually = true;
+                }
+            }
         }
-        if(!HasExplorerInSession())Process.Start(new ProcessStartInfo(executable){UseShellExecute=true})?.Dispose();
+        WinMimLog.Warn("Explorer", $"Timed out waiting for Shell_TrayWnd (hasExplorer={HasExplorerInSession()}).");
     }
     internal static void StopExplorer()
     {
@@ -172,24 +227,56 @@ public sealed class DesktopController
     }
     internal static void StopOwnedExplorer()
     {
-        int session=Process.GetCurrentProcess().SessionId;
-        string executable=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe");
-        foreach(var process in Process.GetProcessesByName("explorer"))
+        int session = Process.GetCurrentProcess().SessionId;
+        string executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+
+        // Request a graceful shell exit first (WM_USER + 436) so Explorer saves state cleanly.
+        IntPtr tray = FindWindowW("Shell_TrayWnd", null);
+        if (tray != IntPtr.Zero)
         {
-            using(process)
+            GetWindowThreadProcessId(tray, out uint trayPid);
+            if (trayPid != 0)
+            {
+                try
+                {
+                    using var trayProc = Process.GetProcessById(checked((int)trayPid));
+                    if (!trayProc.HasExited && trayProc.SessionId == session &&
+                        string.Equals(WindowsProcessInfo.ImagePath(trayProc.Id), executable, StringComparison.OrdinalIgnoreCase))
+                    {
+                        PostMessageW(tray, 0x05B4, IntPtr.Zero, IntPtr.Zero);
+                        if (trayProc.WaitForExit(2000))
+                            WinMimLog.Info("Explorer", $"Shell Explorer PID={trayProc.Id} exited gracefully.");
+                    }
+                }
+                catch { }
+            }
+        }
+
+        foreach (var process in Process.GetProcessesByName("explorer"))
+        {
+            using (process)
             try
             {
-                if(process.HasExited)continue;
-                if(process.SessionId==session && string.Equals(WindowsProcessInfo.ImagePath(process.Id),executable,StringComparison.OrdinalIgnoreCase))
+                if (process.HasExited) continue;
+                if (process.SessionId == session && string.Equals(WindowsProcessInfo.ImagePath(process.Id), executable, StringComparison.OrdinalIgnoreCase))
                 {
+                    int pid = process.Id;
                     process.Kill();
-                    if(!process.WaitForExit(8000))throw new IOException(UiText.Get("DesktopController.ExplorerIsStillClosingModuleUnloadHas"));
+                    if (!process.WaitForExit(8000)) throw new IOException(UiText.Get("DesktopController.ExplorerIsStillClosingModuleUnloadHas"));
+                    WinMimLog.Info("Explorer", $"Terminated Explorer PID={pid}.");
                 }
             }
-            catch(InvalidOperationException)when(process.HasExited){}
-            catch(System.ComponentModel.Win32Exception)when(process.HasExited){}
+            catch (InvalidOperationException) when (process.HasExited) { }
+            catch (System.ComponentModel.Win32Exception) when (process.HasExited) { }
         }
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern IntPtr FindWindowW(string className, string? windowName);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool PostMessageW(IntPtr window, uint msg, IntPtr wParam, IntPtr lParam);
     internal static bool IsOpenShellRunning(string? shell = null)
     {
         string target = Path.GetFullPath(shell ?? OpenShellExecutable);

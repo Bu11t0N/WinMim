@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Runtime.Versioning;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace AeroForge.Core;
@@ -14,7 +15,8 @@ public sealed record UpdateCheckResult(
     string DownloadUrl,
     long AssetSize,
     string ReleaseNotes,
-    string ReleasePageUrl);
+    string ReleasePageUrl,
+    string AssetSha256 = "");
 
 public static class AppUpdater
 {
@@ -70,7 +72,8 @@ public static class AppUpdater
         string? keepInstallerPath = null,
         string? importedPacksDir = null,
         string? activePackDir = null,
-        bool? hasActiveRecovery = null)
+        bool? hasActiveRecovery = null,
+        string? contentRoot = null)
     {
         int removed = 0;
         string upd = updatesDir ?? UpdatesDirectory;
@@ -92,14 +95,31 @@ public static class AppUpdater
         string dl = downloadsDir ?? PreparationDownloadsDirectory;
         if (Directory.Exists(dl))
         {
+            var pinnedHashes = ReadPinnedPackHashes(contentRoot);
             foreach (string pattern in new[] { "WinMim-XP-Pack-*.zip", "WinMim-Seven-Pack-*.zip" })
             {
                 var packs = Directory.EnumerateFiles(dl, pattern)
                     .Select(p => new FileInfo(p))
                     .OrderByDescending(f => f.LastWriteTimeUtc)
                     .ToList();
-                foreach (var oldPack in packs.Skip(1))
+                var keepPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var pack in packs)
                 {
+                    if (pinnedHashes.Count > 0)
+                    {
+                        try
+                        {
+                            if (pinnedHashes.Contains(Hashing.File(pack.FullName)))
+                                keepPaths.Add(pack.FullName);
+                        }
+                        catch { }
+                    }
+                }
+                if (keepPaths.Count == 0 && packs.Count > 0)
+                    keepPaths.Add(packs[0].FullName);
+                foreach (var oldPack in packs)
+                {
+                    if (keepPaths.Contains(oldPack.FullName)) continue;
                     try { oldPack.Delete(); removed++; } catch { }
                 }
             }
@@ -128,7 +148,29 @@ public static class AppUpdater
                 }
             }
         }
+        if (removed > 0)
+            WinMimLog.Info("Updater", $"Cleaned {removed} obsolete update/pack artifact(s).");
         return removed;
+    }
+
+    private static HashSet<string> ReadPinnedPackHashes(string? contentRoot)
+    {
+        var hashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            string root = contentRoot ?? Path.Combine(AppContext.BaseDirectory, "content");
+            if (!Directory.Exists(root)) return hashes;
+            foreach (string rel in new[] { "xp/pack-source.json", "seven/pack-source.json" })
+            {
+                string path = SafePath.Under(root, rel);
+                if (!File.Exists(path)) continue;
+                var descriptor = JsonFile.Read<Dependency>(path);
+                if (!string.IsNullOrWhiteSpace(descriptor.Sha256) && descriptor.Sha256.Length == 64)
+                    hashes.Add(descriptor.Sha256);
+            }
+        }
+        catch { }
+        return hashes;
     }
 
     public static async Task<UpdateCheckResult> CheckForUpdateAsync(
@@ -138,10 +180,18 @@ public static class AppUpdater
         CancellationToken token = default)
     {
         var current = Normalize(currentOverride ?? CurrentVersion);
-        using var client = CreateClient(transport);
-        using var response = await client.GetAsync(apiUrlOverride ?? LatestReleaseApiUrl, token);
+        Uri apiUri = new(apiUrlOverride ?? LatestReleaseApiUrl);
+        WinMimLog.Info("Updater", $"Checking for updates (current={current.ToString(3)}, url={apiUri})");
+        using var response = await WinMimHttp.SendWithRetriesAsync(
+            apiUri,
+            "Updater",
+            transport: transport,
+            timeout: TimeSpan.FromSeconds(20),
+            acceptHeader: "application/vnd.github+json",
+            token: token);
         if (!response.IsSuccessStatusCode)
         {
+            WinMimLog.Warn("Updater", $"GitHub releases check returned HTTP {(int)response.StatusCode} ({response.ReasonPhrase}).");
             if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
                 throw new HttpRequestException(UiText.Get("Updater.RateLimited"), null, response.StatusCode);
             throw new HttpRequestException(
@@ -163,15 +213,19 @@ public static class AppUpdater
             }
             if (candidates.Count == 0)
                 throw new InvalidDataException("No published WinMim releases were found on GitHub.");
-            // Prefer the highest version that has a verified Setup.exe asset; fall back to highest version overall.
-            return candidates
+            var chosen = candidates
                 .OrderByDescending(c => c.DownloadUrl.Length > 0)
                 .ThenByDescending(c => c.LatestVersion)
                 .First();
+            WinMimLog.Info("Updater", $"Update check complete: latest={chosen.LatestVersion.ToString(3)}, available={chosen.UpdateAvailable}, asset={chosen.AssetName}, sha256={(chosen.AssetSha256.Length == 64 ? chosen.AssetSha256[..12] + "..." : "none")}");
+            return chosen;
         }
 
         if (TryParseRelease(root, current, out var single) && single is not null)
+        {
+            WinMimLog.Info("Updater", $"Update check complete: latest={single.LatestVersion.ToString(3)}, available={single.UpdateAvailable}, asset={single.AssetName}");
             return single;
+        }
 
         string rawTag = root.TryGetProperty("tag_name", out var t) ? t.GetString() ?? "" : "";
         throw new InvalidDataException("Invalid release version tag: " + rawTag);
@@ -194,6 +248,7 @@ public static class AppUpdater
         string assetName = "";
         string downloadUrl = "";
         long assetSize = 0;
+        string assetSha256 = "";
 
         if (release.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
         {
@@ -209,14 +264,27 @@ public static class AppUpdater
                     assetName = name;
                     downloadUrl = url;
                     assetSize = size;
+                    if (asset.TryGetProperty("digest", out var d) && d.ValueKind == JsonValueKind.String)
+                        assetSha256 = ParseSha256Digest(d.GetString());
                     break;
                 }
             }
         }
 
         bool available = latest > current && downloadUrl.Length > 0;
-        result = new UpdateCheckResult(current, latest, available, assetName, downloadUrl, assetSize, notes, htmlUrl);
+        result = new UpdateCheckResult(current, latest, available, assetName, downloadUrl, assetSize, notes, htmlUrl, assetSha256);
         return true;
+    }
+
+    public static string ParseSha256Digest(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return "";
+        string value = raw.Trim();
+        if (value.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase))
+            value = value[7..].Trim();
+        if (value.Length == 64 && value.All(Uri.IsHexDigit))
+            return value.ToLowerInvariant();
+        return "";
     }
 
     public static async Task<string> DownloadInstallerAsync(
@@ -245,8 +313,14 @@ public static class AppUpdater
 
         try
         {
-            using var client = CreateClient(transport, TimeSpan.FromMinutes(10));
-            using var response = await client.GetAsync(update.DownloadUrl, HttpCompletionOption.ResponseHeadersRead, token);
+            WinMimLog.Info("Updater", $"Downloading installer {safeName} from {update.DownloadUrl}");
+            using var response = await WinMimHttp.SendWithRetriesAsync(
+                new Uri(update.DownloadUrl),
+                "Updater",
+                transport: transport,
+                timeout: TimeSpan.FromMinutes(10),
+                acceptHeader: "application/octet-stream",
+                token: token);
             response.EnsureSuccessStatusCode();
 
             long? exactLength = response.Content.Headers.ContentLength;
@@ -254,6 +328,8 @@ public static class AppUpdater
             if (total > MaxInstallerBytes)
                 throw new InvalidDataException("Installer exceeds maximum expected size.");
 
+            string actualSha256;
+            using (var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
             await using (var remote = await response.Content.ReadAsStreamAsync(token))
             await using (var local = File.Create(partial))
             {
@@ -266,6 +342,7 @@ public static class AppUpdater
                     readTotal += read;
                     if (readTotal > MaxInstallerBytes)
                         throw new InvalidDataException("Installer download exceeded maximum allowed size.");
+                    hasher.AppendData(buffer, 0, read);
                     await local.WriteAsync(buffer.AsMemory(0, read), token);
                     if (total > 0)
                     {
@@ -281,6 +358,13 @@ public static class AppUpdater
                     throw new InvalidDataException("Downloaded installer is empty or truncated.");
                 if (exactLength.HasValue && readTotal != exactLength.Value)
                     throw new InvalidDataException("Downloaded installer size does not match Content-Length.");
+                actualSha256 = Convert.ToHexStringLower(hasher.GetHashAndReset());
+            }
+
+            if (update.AssetSha256.Length == 64 && !string.Equals(actualSha256, update.AssetSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                WinMimLog.Error("Updater", $"Installer SHA-256 mismatch for {safeName}: expected={update.AssetSha256}, actual={actualSha256}");
+                throw new InvalidDataException(UiText.Format("Updater.Sha256Mismatch", safeName));
             }
 
             // Basic PE executable sanity check (MZ signature)
@@ -292,10 +376,12 @@ public static class AppUpdater
             }
 
             File.Move(partial, target, overwrite: true);
+            WinMimLog.Info("Updater", $"Installer downloaded and verified: {target} (sha256={actualSha256})");
             return target;
         }
-        catch
+        catch (Exception ex)
         {
+            WinMimLog.Error("Updater", $"Installer download failed for {safeName}", ex);
             try { if (File.Exists(partial)) File.Delete(partial); } catch { }
             throw;
         }
@@ -307,20 +393,15 @@ public static class AppUpdater
         string full = Path.GetFullPath(installerPath);
         if (!File.Exists(full))
             throw new FileNotFoundException("Downloaded installer not found.", full);
+        Directory.CreateDirectory(WinMimLog.UserDirectory);
+        string logPath = Path.Combine(WinMimLog.UserDirectory, $"installer-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+        WinMimLog.Info("Updater", $"Launching installer: {full} /log \"{logPath}\"");
         // Launch WiX Burn setup interactively (handles UAC + MajorUpgrade removal of previous version cleanly).
         Process.Start(new ProcessStartInfo(full)
         {
             UseShellExecute = true,
+            Arguments = $"/log \"{logPath}\"",
             WorkingDirectory = Path.GetDirectoryName(full)!
         })?.Dispose();
-    }
-
-    private static HttpClient CreateClient(HttpMessageHandler? transport, TimeSpan? timeout = null)
-    {
-        var client = transport is null ? new HttpClient() : new HttpClient(transport, disposeHandler: false);
-        client.Timeout = timeout ?? TimeSpan.FromSeconds(20);
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("WinMim", CurrentVersion.ToString(3)));
-        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        return client;
     }
 }

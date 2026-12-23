@@ -7,6 +7,7 @@
           UpgradeCode="{9E82B41A-6B9F-4C2E-8F7A-3D4A5E61B208}"
           IconSourceFile="$(var.IconPath)"
           AboutUrl="https://github.com/Bu11t0N/WinMim">
+    <Log PathVariable="WixBundleLog" Prefix="WinMim-Setup" Extension=".log" />
     <BootstrapperApplication>
       <bal:WixStandardBootstrapperApplication
         LicenseFile="$(var.LicenseRtf)"

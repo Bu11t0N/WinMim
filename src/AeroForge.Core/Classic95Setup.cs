@@ -84,8 +84,16 @@ public sealed class Classic95Setup
 
         Verify("Windows", () => { if (theme.Xp) XpCompatibility.Require(); else Guard(); });
         if (results[0].Ready)
+        {
             Verify(UiText.Get("Classic95Setup.AppearanceRequirements"), () => Prepare(theme));
+            if (!results[1].Ready && results[1].Detail == UiText.Get("Classic95Setup.RestoreThePreviousAppearanceBeforeApplyingWindows"))
+                VerifyExternalDependencies();
+        }
         else
+        {
+            VerifyExternalDependencies();
+        }
+        void VerifyExternalDependencies()
         {
             Verify("Open-Shell", RequireOpenShell);
             if (theme.Xp)
@@ -154,11 +162,14 @@ public sealed class Classic95Setup
             && IsUnchanged(shellTransactions,new WindowsBackend(Path.Combine(Data,"Host")),theme.ShellProfile)
             && MatchesPlan(new DesktopBackend(root,preserveStyleMetrics:true),preview)
             && MatchesPlan(new WindowsBackend(Path.Combine(Data,"Host")),modulePlan)
-            && (target=="windows-95"||IsUnchanged(panelTransactions,new RetroBarSettingsBackend(RetroBarHost.SettingsPath))))
+            && (target=="windows-95"||IsUnchanged(panelTransactions,new RetroBarSettingsBackend(RetroBarHost.SettingsPath)))
+            && (!theme.Xp || (IsUnchanged(themeFilesTransactions, new WindowsBackend(XpThemesCatalog.UserThemesDirectory))
+                && MachineSeven.IsConfigured(MachineSeven.XpProfileId))))
         {
             host.Start();if(target!="windows-95")await RetroBarHost.StartAsync(root);
             var existing=JsonFile.Read<Receipt>(current.FilePath);existing.FilePath=current.FilePath;return existing;
         }
+        WinMimLog.Info("Classic95Setup", $"Applying target={target} (xp={theme.Xp}, hadRecoveryWork={HasRecoveryWork}).");
         if(HasRecoveryWork)await RestoreCoreAsync(progress);
         var plan=Classic95Profile.Build(content,root,theme.Xp?XpAppearance.ReadPhysical():ClassicAppearance.Read(),target:target,xpPack:xp);
         var transition = new ClassicTransition(target, "Applying", IsMenuRunning(), host.IsRunning());
@@ -184,7 +195,7 @@ public sealed class Classic95Setup
             desktopReceipt=desktopTransactions.Apply(plan,progress,token,allowProfileUpdate:true);
             if(xp!=null)themeFilesTransactions.Apply(XpThemesCatalog.BuildPlan(xp,root,useSystemThemesMirror:true),progress,token,allowProfileUpdate:true);
             if(target!="windows-95")panelTransactions.Apply(RetroBarSettingsBackend.Plan(theme,Path.Combine(root,"QuickLaunch"),xp?.RetroBarTheme),progress,token);
-            if(theme.Xp)ClearExplorerIconCache();
+            if(theme.Xp)DesktopController.ClearExplorerIconCache();
             }, () =>
             {
                 progress?.Report(UiText.Get("Classic95Setup.RestartingTheShellFor")+theme.Name);
@@ -200,10 +211,12 @@ public sealed class Classic95Setup
             DesktopIconOverrides.Refresh();
             if (theme.Xp) XpDesktopResources.RefreshCursors();
             RecordTransition(transition with { Phase = "Applied" });
+            WinMimLog.Info("Classic95Setup", $"Applied target={target} successfully.");
             return desktopReceipt!;
         }
         catch (Exception original)
         {
+            WinMimLog.Error("Classic95Setup", $"Apply failed for target={target}; starting rollback.", original);
             try { await RestoreCoreAsync(progress); }
             catch (Exception recovery)
             {
@@ -270,8 +283,16 @@ public sealed class Classic95Setup
 
         // Stop owned UI independently. Even if it cannot stop, try to restore the
         // other domains. Do not touch module files while their engine may be live.
+        WinMimLog.Info("Classic95Setup", $"Starting RestoreCoreAsync (target={transition.Target}, xp={xp}, allowElevated={allowElevated}, forUninstall={forUninstall}).");
         await AttemptAsync(UiText.Get("Classic95Setup.Taskbar"), () => RetroBarHost.StopAsync(root));
         await AttemptAsync(UiText.Get("Classic95Setup.StartMenu"), StopMenuAsync);
+        // Perform elevated HKLM/mirror restoration before stopping Explorer so the user sees UAC normally.
+        if (xp)
+        {
+            var machine = new MachineSeven();
+            if (machine.HasRecoveryWorkFor(MachineSeven.XpProfileId) || XpSystemThemesMirror.HasRecoveryWork)
+                await AttemptAsync(UiText.Get("SevenSetup.SystemSettings"), () => machine.RestoreElevatedAsync(MachineSeven.XpProfileId));
+        }
         await AttemptAsync(UiText.Get("Classic95Setup.Shell"), () => WithDesktopStoppedAsync(xp, async () =>
         {
             var preserve = RetroBarSettingsBackend.Fields
@@ -295,19 +316,13 @@ public sealed class Classic95Setup
             {
                 await AttemptAsync(UiText.Get("Classic95Setup.DesktopSettings"), () => UndoAsync(themeFilesTransactions,
                     acceptCurrentState: (_, _) => true));
-                ClearExplorerIconCache();
+                DesktopController.ClearExplorerIconCache();
             }
             if (engineStopped)
                 await AttemptAsync(UiText.Get("Classic95Setup.Modules"), () => UndoAsync(shellTransactions,
                     receipt => receipt.ProfileId == "windowsxp" || !xp && receipt.ProfileId == "windows95"));
 
             if (!xp) await AttemptAsync(UiText.Get("Classic95Setup.AccessToVisualStyles"), () => switchSession(true));
-            if (xp)
-            {
-                var machine = new MachineSeven();
-                if (machine.HasRecoveryWorkFor(MachineSeven.XpProfileId) || XpSystemThemesMirror.HasRecoveryWork)
-                    await AttemptAsync(UiText.Get("SevenSetup.SystemSettings"), () => machine.RestoreElevatedAsync(MachineSeven.XpProfileId));
-            }
             ClassicAppearance.NotifyThemeChanged();
             if (transition.Target == "windows-xp") XpDesktopResources.RefreshCursors();
         }, async () =>
@@ -323,14 +338,28 @@ public sealed class Classic95Setup
                 });
             }
         }, recovering: true, allowElevated: allowElevated));
-        if (!forUninstall && transition.RestartMenu)
+        if (!forUninstall && transition.RestartMenu && IsOpenShellAutoStartEnabled())
             await AttemptAsync(UiText.Get("Classic95Setup.StartingTheStartMenu"), () => { StartMenu(); return Task.CompletedTask; });
         try { new WindowsBackend(Path.Combine(Data, "Host")).CleanupRetiredModules(); } catch { }
         try { new WindowsBackend(root).CleanupRetiredModules(); } catch { }
         DesktopIconOverrides.Refresh();
         if (errors.Count != 0)
+        {
+            WinMimLog.Error("Classic95Setup", $"RestoreCoreAsync finished with {errors.Count} error(s) for target={transition.Target}.");
             throw new AggregateException(UiText.Get("Classic95Setup.RecoveryIsIncompleteRunItAgainTo"), errors);
+        }
         File.Delete(OperationPath);
+        WinMimLog.Info("Classic95Setup", $"RestoreCoreAsync completed cleanly for target={transition.Target}.");
+    }
+
+    private static bool IsOpenShellAutoStartEnabled()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\OpenShell\StartMenu\Settings");
+            return key?.GetValue("AutoStart") is int val && val != 0;
+        }
+        catch { return false; }
     }
     public async Task<bool> ResumeAsync()
     {
@@ -464,19 +493,6 @@ public sealed class Classic95Setup
         if (!File.Exists(ShellPath)) return;
         using var process=Process.Start(new ProcessStartInfo(ShellPath,"-exit"){UseShellExecute=false,CreateNoWindow=true});
         if(process!=null)await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
-    }
-    private static void ClearExplorerIconCache()
-    {
-        try
-        {
-            string explorerCache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Windows", "Explorer");
-            if (!Directory.Exists(explorerCache)) return;
-            foreach (string file in Directory.EnumerateFiles(explorerCache, "iconcache_*.db"))
-            {
-                try { File.Delete(file); } catch { }
-            }
-        }
-        catch { }
     }
     private static void StartMenu()
     {

@@ -4,6 +4,8 @@ using System.Text.Json;
 try
 {
     UiText.LoadLanguage();
+    WinMimLog.Configure("cli", preferMachineDir: OperatingSystem.IsWindows() && WindowsBackend.Inspect().IsAdministrator);
+    WinMimLog.LogSessionStart("cli", args);
     string Get(string flag, string fallback = "") => Array.IndexOf(args, flag) is var i && i >= 0 && i + 1 < args.Length ? args[i + 1] : fallback;
     string defaultContent = Path.Combine(AppContext.BaseDirectory, "content");
     if (!Directory.Exists(defaultContent)) defaultContent = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "content"));
@@ -124,7 +126,11 @@ try
     if(command=="shell-status")
     {var host=new ShellHost(root,new ContentStore(content).Load());Console.WriteLine(JsonSerializer.Serialize(new{running=host.IsRunning(),modules=host.ExplorerStates()},JsonFile.Options));return 0;}
     if(command=="machine-seven-inspect")
-    {Console.WriteLine(JsonSerializer.Serialize(MachineSeven.Inspect(),JsonFile.Options));return 0;}
+    {
+        string profileId = args.Contains("--profile") ? Get("--profile") : MachineSeven.DefaultProfileId;
+        Console.WriteLine(JsonSerializer.Serialize(MachineSeven.Inspect(profileId), JsonFile.Options));
+        return 0;
+    }
     if(command is "machine-seven-apply" or "machine-seven-restore")
     {
         if(!args.Contains("--accept-experimental"))throw new InvalidOperationException(command+" requires --accept-experimental");
@@ -259,5 +265,5 @@ try
     }
     throw new ArgumentException("Unknown command: " + command);
 }
-catch (Exception ex) { Console.Error.WriteLine(ex.ToString()); return 1; }
+catch (Exception ex) { WinMimLog.Error("CLI", "Unhandled CLI error", ex); Console.Error.WriteLine(ex.ToString()); return 1; }
 

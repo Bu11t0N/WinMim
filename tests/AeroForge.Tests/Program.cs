@@ -1812,19 +1812,19 @@ Test("WinMim 0.3.4 Catch-22 deadlock fix, error surfacing, Win7 Control Panel re
     var plan = planner.Build("seven");
 
     var w7Mod = catalog.Modules.Single(m => m.Id == "winmim-seven-taskbar");
-    Assert(w7Mod.Version == "0.4.0", "winmim-seven-taskbar must be upgraded to 0.4.0");
+    Assert(w7Mod.Version == "0.5.0", "winmim-seven-taskbar must be upgraded to 0.5.0");
     var sbMod = catalog.Modules.Single(m => m.Id == "winmim-shell-behavior");
-    Assert(sbMod.Version == "0.9.0", "winmim-shell-behavior must be upgraded to 0.9.0");
+    Assert(sbMod.Version == "0.10.0", "winmim-shell-behavior must be upgraded to 0.10.0");
     Assert(store.VerifyAll(catalog).Length == 0, "All catalog modules must verify cleanly");
 
     string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
     string sbCpp = File.ReadAllText(Path.Combine(repoRoot, "src/WinMim.Native/winmim-shell-behavior.wh.cpp"));
     Assert(!sbCpp.Contains("LoadMenuHook") && !sbCpp.Contains("LoadMenuW"), "winmim-shell-behavior must not hook LoadMenuW");
-    Assert(sbCpp.Contains("TrackPopupMenuExHook") && sbCpp.Contains("SHOpenWithDialog"), "winmim-shell-behavior 0.9.0 must clean taskbar menu in TrackPopupMenuExHook and invoke SHOpenWithDialog");
+    Assert(sbCpp.Contains("TrackPopupMenuExHook") && sbCpp.Contains("TrackPopupMenuHook") && sbCpp.Contains("SHOpenWithDialog"), "winmim-shell-behavior 0.10.0 must clean taskbar menu in TrackPopupMenu/TrackPopupMenuEx hooks and invoke SHOpenWithDialog");
 
     string w7Cpp = File.ReadAllText(Path.Combine(repoRoot, "src/WinMim.Native/winmim-seven-taskbar.wh.cpp"));
-    Assert(!w7Cpp.Contains("L\"TaskListThumbnailWnd\""), "winmim-seven-taskbar 0.4.0 must not add WS_THICKFRAME to layered TaskListThumbnailWnd");
-    Assert(w7Cpp.Contains("L\"NotifyIconOverflowWindow\"") && w7Cpp.Contains("Customize..."), "winmim-seven-taskbar 0.4.0 must draw fallback Customize... link on NotifyIconOverflowWindow");
+    Assert(!w7Cpp.Contains("L\"TaskListThumbnailWnd\""), "winmim-seven-taskbar 0.5.0 must not add WS_THICKFRAME to layered TaskListThumbnailWnd");
+    Assert(w7Cpp.Contains("L\"NotifyIconOverflowWindow\"") && w7Cpp.Contains("Customize..."), "winmim-seven-taskbar 0.5.0 must draw fallback Customize... link on NotifyIconOverflowWindow");
 
     string extCheckRoot = NewState(); Directory.CreateDirectory(extCheckRoot);
     string extStyle = Path.Combine(extCheckRoot, "style.msstyles"), extWall = Path.Combine(extCheckRoot, "wall.png");
@@ -1865,6 +1865,101 @@ Test("WinMim 0.3.4 Catch-22 deadlock fix, error surfacing, Win7 Control Panel re
         foreach (string key in new[] { "NativeMainForm.OneClickReady", "NativeMainForm.OneClickAlreadyActive", "NativeMainForm.OneClickAutoPrepare", "NativeMainForm.OneClickAutoSwitch", "NativeMainForm.OneClickPrepareConfirm", "NativeMainForm.OneClickRebootNeeded" })
             Assert(loc.ContainsKey(key), $"Missing {key} in {langFile}");
     }
+});
+Test("WinMim 0.3.5 logging, TLS diagnostics, SHA-256 update digest verification, WiX log/upgrade guard, and native polish", () =>
+{
+    // 1. WinMimLog structured writes, inner exception chain, tail read, and installer log mirroring
+    string logDir = Path.Combine(NewState(), "Logs");
+    string tempDir = Path.Combine(NewState(), "Temp");
+    string mirrorDir = Path.Combine(logDir, "Installer");
+    Directory.CreateDirectory(tempDir);
+    WinMimLog.Configure("testlog", directoryOverride: logDir);
+    WinMimLog.Info("TestComp", "hello structured log");
+    var nested = new HttpRequestException("The SSL connection could not be established, see inner exception.",
+        new System.Security.Authentication.AuthenticationException("Remote cert rejected",
+            new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset)));
+    WinMimLog.Error("Updater", "Update check failed", nested);
+    string[] tail = WinMimLog.ReadRecentTail(50, logDir);
+    string joined = string.Join("\n", tail);
+    Assert(joined.Contains("hello structured log") && joined.Contains("AuthenticationException") && joined.Contains("SocketErrorCode=ConnectionReset"),
+        "WinMimLog must capture full inner exception chain and socket error code");
+
+    string fakeSetupLog = Path.Combine(tempDir, "WinMim-Setup_20261223.log");
+    File.WriteAllText(fakeSetupLog, "WiX burn log line\r\n");
+    int mirrored = WinMimLog.MirrorRecentInstallerLogs(tempDir, mirrorDir);
+    Assert(mirrored == 1 && File.Exists(Path.Combine(mirrorDir, "WinMim-Setup_20261223.log")),
+        "MirrorRecentInstallerLogs must copy recent WinMim-Setup*.log files");
+    WinMimLog.Configure("winmim");
+
+    // 2. WinMimHttp.FormatNetworkException produces actionable messages for clock/root/revocation/transport errors
+    var clockTls = new TlsDiagnostic("api.github.com", "CN=*.github.com", "CN=Sectigo",
+        DateTimeOffset.UtcNow.AddDays(5), DateTimeOffset.UtcNow.AddDays(90), DateTimeOffset.UtcNow,
+        System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors, ["NotTimeValid: certificate is not yet valid"]);
+    string clockMsg = WinMimHttp.FormatNetworkException(nested, clockTls);
+    Assert(clockMsg.Contains("UTC") && clockMsg.Contains(WinMimLog.UserDirectory), "Clock TLS error must explain UTC validity and logs folder");
+
+    var rootTls = new TlsDiagnostic("api.github.com", "CN=*.github.com", "CN=Sectigo",
+        DateTimeOffset.UtcNow.AddDays(-10), DateTimeOffset.UtcNow.AddDays(90), DateTimeOffset.UtcNow,
+        System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors, ["UntrustedRoot: root not trusted"]);
+    string rootMsg = WinMimHttp.FormatNetworkException(nested, rootTls);
+    Assert(rootMsg.Contains("Sectigo") && !rootMsg.Equals("The SSL connection could not be established, see inner exception.", StringComparison.OrdinalIgnoreCase),
+        "UntrustedRoot TLS error must give actionable Sectigo/root certificate guidance");
+
+    var revTls = new TlsDiagnostic("api.github.com", "CN=*.github.com", "CN=Sectigo",
+        DateTimeOffset.UtcNow.AddDays(-10), DateTimeOffset.UtcNow.AddDays(90), DateTimeOffset.UtcNow,
+        System.Net.Security.SslPolicyErrors.RemoteCertificateChainErrors, ["RevocationStatusUnknown: offline"]);
+    string revMsg = WinMimHttp.FormatNetworkException(nested, revTls);
+    Assert(revMsg.Contains("CRL/OCSP"), "Revocation TLS error must mention CRL/OCSP");
+
+    string transportMsg = WinMimHttp.FormatNetworkException(nested, null);
+    Assert(transportMsg.Contains("TLS 1.2") && transportMsg.Contains(WinMimLog.UserDirectory),
+        "Transport TLS error must mention TLS 1.2 retries and log folder");
+
+    // 3. AppUpdater parses asset.digest (sha256:...), verifies matching hash, rejects mismatch and deletes .part
+    byte[] fakeExe = new byte[128];
+    fakeExe[0] = (byte)'M'; fakeExe[1] = (byte)'Z';
+    string goodHash = Hashing.Bytes(fakeExe);
+    string releaseWithDigest = "[{\"tag_name\":\"v0.9.5\",\"draft\":false,\"prerelease\":true,\"assets\":[{\"name\":\"WinMim-Preview-0.9.5-x64-Setup.exe\",\"size\":128,\"digest\":\"sha256:" + goodHash + "\",\"browser_download_url\":\"https://github.com/Bu11t0N/WinMim/releases/download/v0.9.5/WinMim-Preview-0.9.5-x64-Setup.exe\"}]}]";
+    var digestCheck = AppUpdater.CheckForUpdateAsync(new SyntheticRelease(Encoding.UTF8.GetBytes(releaseWithDigest)), currentOverride: new Version(0, 3, 4)).GetAwaiter().GetResult();
+    Assert(digestCheck.UpdateAvailable && digestCheck.AssetSha256.Equals(goodHash, StringComparison.OrdinalIgnoreCase),
+        "AppUpdater must parse asset.digest sha256 value");
+
+    string updDir = Path.Combine(NewState(), "Updates");
+    Directory.CreateDirectory(updDir);
+    string verifiedPath = AppUpdater.DownloadInstallerAsync(digestCheck, transport: new SyntheticRelease(fakeExe), destinationDir: updDir).GetAwaiter().GetResult();
+    Assert(File.Exists(verifiedPath), "Matching SHA-256 installer download must succeed");
+
+    byte[] tamperedExe = (byte[])fakeExe.Clone();
+    tamperedExe[64] = 0xFF;
+    bool rejectedBadHash = false;
+    try
+    {
+        AppUpdater.DownloadInstallerAsync(digestCheck, transport: new SyntheticRelease(tamperedExe), destinationDir: updDir).GetAwaiter().GetResult();
+    }
+    catch (InvalidDataException) { rejectedBadHash = true; }
+    Assert(rejectedBadHash && !Directory.EnumerateFiles(updDir, "*.part").Any(),
+        "Mismatched SHA-256 installer must throw InvalidDataException and delete .part file");
+
+    // 4. WiX upgrade guard and installer logging + native polish checks
+    string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+    string wxs = File.ReadAllText(Path.Combine(repoRoot, "installer/WinMim.wxs"));
+    Assert(wxs.Contains("NOT UPGRADINGPRODUCTCODE"), "WinMim.wxs must skip uninstall restore on MajorUpgrade");
+    string bundleWxs = File.ReadAllText(Path.Combine(repoRoot, "installer/WinMimBundle.wxs"));
+    Assert(bundleWxs.Contains("Prefix=\"WinMim-Setup\""), "WinMimBundle.wxs must enable WinMim-Setup log prefix");
+
+    string w7Cpp = File.ReadAllText(Path.Combine(repoRoot, "src/WinMim.Native/winmim-seven-taskbar.wh.cpp"));
+    Assert(w7Cpp.Contains("RGB(0, 84, 180)") && w7Cpp.Contains("InvalidateRect(hWnd, &rcFooter, FALSE)"),
+        "winmim-seven-taskbar 0.5.0 must use darker hover link color without erasing Aero footer");
+
+    // 5. Localization parity between ru.json and en.json + new 0.3.5 keys
+    var ruLoc = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(repoRoot, "src/AeroForge.Core/Localization/ru.json")))!;
+    var enLoc = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(repoRoot, "src/AeroForge.Core/Localization/en.json")))!;
+    var missingInEn = ruLoc.Keys.Except(enLoc.Keys).ToArray();
+    var missingInRu = enLoc.Keys.Except(ruLoc.Keys).ToArray();
+    Assert(missingInEn.Length == 0 && missingInRu.Length == 0,
+        $"Localization key mismatch: missingInEn=[{string.Join(',', missingInEn)}] missingInRu=[{string.Join(',', missingInRu)}]");
+    foreach (string key in new[] { "Updater.SslErrorClock", "Updater.SslErrorRootCert", "Updater.SslErrorRevocation", "Updater.SslErrorTransport", "Updater.Sha256Mismatch", "Updater.SeeLogsHint", "NativeMainForm.OpenLogs" })
+        Assert(ruLoc.ContainsKey(key) && enLoc.ContainsKey(key), $"Missing 0.3.5 localization key: {key}");
 });
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;

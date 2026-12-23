@@ -47,9 +47,10 @@ public sealed class ShellHost(string hostRoot, Catalog catalog)
             var loaded=ExplorerStates().Where(s=>s.ProcessId==processId&&ManagedSession(s.ManagerId))
                 .GroupBy(s=>s.ModuleId).ToDictionary(g=>g.Key,g=>g.OrderByDescending(s=>s.SessionCreated).First().Status);
             pending=expected.Where(m=>!loaded.TryGetValue(m.ManagedId,out string? status)||status!="Loaded").Select(m=>m.Id).ToArray();
-            if(processId!=0 && pending.Length==0){await Task.Delay(250,cancellationToken);return;}
+            if(processId!=0 && pending.Length==0){WinMimLog.Info("ShellHost",$"Explorer PID={processId} ready with all {expected.Length} modules.");await Task.Delay(250,cancellationToken);return;}
             await Task.Delay(250,cancellationToken);
         }while(DateTime.UtcNow<deadline);
+        WinMimLog.Error("ShellHost", $"WaitForExplorerAsync timed out; pending modules: {string.Join(", ", pending)}");
         throw new TimeoutException(UiText.Get("ShellHost.ExplorerIsNotReadyTheseModulesAre")+string.Join(", ",pending));
     }
     private bool ManagedSession(int id)
@@ -110,6 +111,7 @@ public sealed class ShellHost(string hostRoot, Catalog catalog)
         var start = new ProcessStartInfo(Executable) { WorkingDirectory = root, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true };
         start.ArgumentList.Add("-tray-only");
+        WinMimLog.Info("ShellHost", $"Starting Windhawk host: {Executable} -tray-only (profile={profile.Profile})");
         var child = Process.Start(start);
         if(child!=null)
         {
@@ -160,6 +162,7 @@ public sealed class ShellHost(string hostRoot, Catalog catalog)
             await Task.Delay(250);
         }
         if (IsRunning()) throw new IOException(UiText.Get("ShellHost.TheEngineIsStillRunningExitFrom"));
+        WinMimLog.Info("ShellHost", "Windhawk host stopped.");
         // Give injected processes a brief settle window to finish unloading windhawk.dll / *.whl.
         await Task.Delay(400);
         new WindowsBackend(root).CleanupRetiredModules();
@@ -196,7 +199,8 @@ public sealed class ShellHost(string hostRoot, Catalog catalog)
                     {
                         await Task.Delay(100, finished.Token);
                         finished.Token.ThrowIfCancellationRequested();
-                        DesktopController.StopOwnedExplorer();
+                        try { DesktopController.StopOwnedExplorer(); }
+                        catch (Exception ex) { WinMimLog.Warn("ShellHost", "Transient error stopping Explorer during transition.", ex); }
                     }
                 });
                 await action();

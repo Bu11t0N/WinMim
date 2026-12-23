@@ -1491,11 +1491,11 @@
       "description": "Свойства панели задач и классические переходы из Параметров в штатную Панель управления.",
       "category": "Поведение",
       "author": "WinMim contributors",
-      "version": "0.9.0",
+      "version": "0.10.0",
       "license": "GPL-3.0",
       "sourceUrl": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
       "sourcePath": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
-      "sourceSha256": "e58116f75e8efa4565ee968e367ecf861094b661237527143b6d5d12b5c26e39",
+      "sourceSha256": "d1ec406456c22d33422b60444a61d6102863ae244b5c05e2560eec8d845570aa",
       "includes": [
         "explorer.exe",
         "StartMenu.exe",
@@ -1519,9 +1519,9 @@
       "status": "built",
       "binaries": [
         {
-          "path": "modules/64/aeroforge-winmim-shell-behavior_0.9.0-e58116f75e.dll",
-          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.9.0-e58116f75e.dll",
-          "sha256": "17464ed4b9bdeb46813c2c157dae5072b3ca055b1fd7a0a6dfe7644938334569"
+          "path": "modules/64/aeroforge-winmim-shell-behavior_0.10.0-d1ec406456.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.10.0-d1ec406456.dll",
+          "sha256": "4aa076033293f783604e5abf2e72df1142f31af5119ef9a10c101076efa17f7f"
         }
       ],
       "compilerOptions": "-lshell32 -lole32 -lgdi32 -lcomctl32 -lshlwapi"
@@ -1532,11 +1532,11 @@
       "description": "Рисует глянцевые кнопки панели задач Windows 7 через TaskBand2Composited, исправляет оверлей закрытия миниатюр и добавляет рамку Aero Glass и ссылку «Настроить...» для окна скрытых значков трея.",
       "category": "Оформление",
       "author": "WinMim contributors",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "license": "GPL-3.0",
       "sourceUrl": "src/WinMim.Native/winmim-seven-taskbar.wh.cpp",
       "sourcePath": "src/WinMim.Native/winmim-seven-taskbar.wh.cpp",
-      "sourceSha256": "e2dd3cb2e876968700e9f28b5856440c556857d80ac81c5fc1b497f7afc98afd",
+      "sourceSha256": "acfc6826a38f81478c89da8e3c9ea8901914ea5a082a6663158810a71b788829",
       "includes": [
         "explorer.exe"
       ],
@@ -1553,9 +1553,9 @@
       "status": "built",
       "binaries": [
         {
-          "path": "modules/64/aeroforge-winmim-seven-taskbar_0.4.0-e2dd3cb2e8.dll",
-          "target": "Data/Engine/Mods/64/aeroforge-winmim-seven-taskbar_0.4.0-e2dd3cb2e8.dll",
-          "sha256": "b6c0c8e5bccc80b1e455d64c676127a0e9b426f610d01698b89983b7b57d9dd7"
+          "path": "modules/64/aeroforge-winmim-seven-taskbar_0.5.0-acfc6826a3.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-seven-taskbar_0.5.0-acfc6826a3.dll",
+          "sha256": "e1251b617fb2b49d78169612a5e2fe251dba659901b3bf28a031b4d790e5a695"
         }
       ],
       "compilerOptions": "-luxtheme -ldwmapi -lcomctl32 -lgdi32 -luser32 -lshell32"

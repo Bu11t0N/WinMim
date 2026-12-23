@@ -104,26 +104,77 @@ public sealed class MachineSeven
     public Receipt Apply(string profileId = DefaultProfileId)
     {
         Guard(true);
+        WinMimLog.Info("MachineSeven", $"Applying elevated profile: {ValidateProfileId(profileId)}");
         return transactions.Apply(Plan(profileId), allowProfileUpdate: true);
     }
 
     public Receipt? Restore(string? ownerProfileId = null)
     {
         Guard(true);
+        WinMimLog.Info("MachineSeven", $"Restoring elevated profile: {ownerProfileId ?? "(all)"}");
+        Receipt? result = null;
         if (ownerProfileId is not null)
         {
             string id = ValidateProfileId(ownerProfileId);
             if (!HasRecoveryWorkFor(id)) return null;
             transactions.RollbackOwned(owns: receipt => receipt.ProfileId == id);
-            return transactions.History(false).FirstOrDefault(receipt => receipt.ProfileId == id);
+            result = transactions.History(false).FirstOrDefault(receipt => receipt.ProfileId == id);
         }
-        Receipt? result=null;
-        while(transactions.History(false).FirstOrDefault(r=>r.Status!="RolledBack") is {} active)
+        else
         {
-            result=transactions.Rollback(active.FilePath);
-            if(result.Status!="RolledBack")return result;
+            while (transactions.History(false).FirstOrDefault(r => r.Status != "RolledBack") is { } active)
+            {
+                result = transactions.Rollback(active.FilePath);
+                if (result.Status != "RolledBack") return result;
+            }
+            if (result is null)
+                throw new InvalidOperationException(UiText.Get("MachineSeven.ThereAreNoWinMimSystemSettingsTo"));
         }
-        return result??throw new InvalidOperationException(UiText.Get("MachineSeven.ThereAreNoWinMimSystemSettingsTo"));
+        if (!skipGuard && OperatingSystem.IsWindows() && (ownerProfileId is null or DefaultProfileId))
+            StopAndDisableOpenGlassAutoStart();
+        return result;
+    }
+
+    private static void StopAndDisableOpenGlassAutoStart()
+    {
+        try
+        {
+            string sc = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "sc.exe");
+            if (!File.Exists(sc)) return;
+
+            int queryExit = RunSc(sc, "query", "OpenGlassHost");
+            if (queryExit == 1060) // ERROR_SERVICE_DOES_NOT_EXIST
+                return;
+
+            int cfgExit = RunSc(sc, "config", "OpenGlassHost", "start=", "demand");
+            int stopExit = RunSc(sc, "stop", "OpenGlassHost");
+            WinMimLog.Info("MachineSeven", $"OpenGlassHost config/stop exits: config={cfgExit}, stop={stopExit}");
+
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (DateTime.UtcNow < deadline && ThemePreparation.OpenGlassProcessRunning())
+                Thread.Sleep(200);
+        }
+        catch (Exception ex)
+        {
+            WinMimLog.Warn("MachineSeven", "Could not stop/disable OpenGlassHost service during restore.", ex);
+        }
+    }
+
+    private static int RunSc(string scExe, params string[] arguments)
+    {
+        var start = new ProcessStartInfo(scExe)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (string arg in arguments)
+            start.ArgumentList.Add(arg);
+        using var proc = Process.Start(start);
+        if (proc is null) return -1;
+        proc.WaitForExit(10000);
+        return proc.ExitCode;
     }
 
     public Dictionary<string, ValueState> InspectCurrent(string profileId = DefaultProfileId)

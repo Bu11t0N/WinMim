@@ -26,6 +26,8 @@ ExecuteEx originalEx=nullptr;
 Execute original=nullptr;
 using TrackPopupMenuExFn=BOOL(WINAPI*)(HMENU,UINT,int,int,HWND,LPTPMPARAMS);
 TrackPopupMenuExFn originalTrackPopupMenuEx=nullptr;
+using TrackPopupMenuFn=BOOL(WINAPI*)(HMENU,UINT,int,int,int,HWND,const RECT*);
+TrackPopupMenuFn originalTrackPopupMenu=nullptr;
 using CreateWindowExWFn=HWND(WINAPI*)(DWORD,LPCWSTR,LPCWSTR,DWORD,int,int,int,int,HWND,HMENU,HINSTANCE,LPVOID);
 CreateWindowExWFn originalCreateWindowExW=nullptr;
 
@@ -480,8 +482,9 @@ void CleanTaskbarMenu(HMENU menu) {
         std::wstring text=LowerUnicode(stripped.c_str());
         bool modern=text==L"search" || text==L"поиск" || text.find(L"cortana")!=std::wstring::npos
             || text.find(L"кортана")!=std::wstring::npos || text.find(L"task view")!=std::wstring::npos
-            || text.find(L"просмотра задач")!=std::wstring::npos || text.find(L"windows ink")!=std::wstring::npos
-            || text.find(L"people")!=std::wstring::npos || text.find(L"люди")!=std::wstring::npos
+            || text.find(L"просмотр задач")!=std::wstring::npos || text.find(L"просмотра задач")!=std::wstring::npos
+            || text.find(L"windows ink")!=std::wstring::npos
+            || text.find(L"people")!=std::wstring::npos || text.find(L"люди")!=std::wstring::npos || text.find(L"людей")!=std::wstring::npos
             || text.find(L"news and interests")!=std::wstring::npos || text.find(L"новости и интересы")!=std::wstring::npos
             || text.find(L"copilot")!=std::wstring::npos;
         if(modern){DeleteMenu(menu,position,MF_BYPOSITION);continue;}
@@ -508,6 +511,12 @@ BOOL WINAPI TrackPopupMenuExHook(HMENU menu,UINT flags,int x,int y,HWND hwnd,LPT
     if(menu && IsTaskbarContextMenu(menu))
         CleanTaskbarMenu(menu);
     return originalTrackPopupMenuEx(menu,flags,x,y,hwnd,params);
+}
+
+BOOL WINAPI TrackPopupMenuHook(HMENU menu,UINT flags,int x,int y,int reserved,HWND hwnd,const RECT* prcRect) {
+    if(menu && IsTaskbarContextMenu(menu))
+        CleanTaskbarMenu(menu);
+    return originalTrackPopupMenu(menu,flags,x,y,reserved,hwnd,prcRect);
 }
 
 bool IsUnassociatedRegularFile(const std::wstring& rawPath) {
@@ -665,6 +674,9 @@ BOOL Wh_ModInit() {
         auto pTrackPopupMenuEx=user32?GetProcAddress(user32,"TrackPopupMenuEx"):nullptr;
         if(pTrackPopupMenuEx)
             ok = Wh_SetFunctionHook(reinterpret_cast<void*>(pTrackPopupMenuEx),reinterpret_cast<void*>(TrackPopupMenuExHook),reinterpret_cast<void**>(&originalTrackPopupMenuEx));
+        auto pTrackPopupMenu=user32?GetProcAddress(user32,"TrackPopupMenu"):nullptr;
+        if(ok && pTrackPopupMenu)
+            ok = Wh_SetFunctionHook(reinterpret_cast<void*>(pTrackPopupMenu),reinterpret_cast<void*>(TrackPopupMenuHook),reinterpret_cast<void**>(&originalTrackPopupMenu));
     }
     if(ok && enableXpStartFooter && IsStartMenuHostProcess()) {
         InitializeCriticalSection(&footerLock);
