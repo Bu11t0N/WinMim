@@ -173,7 +173,7 @@ public sealed class DesktopController
             foreach (var p in Process.GetProcessesByName("explorer"))
             {
                 using (p)
-                    try { if (!p.HasExited && p.SessionId == session) return true; }
+                    try { if (p.SessionId == session && !TryGetHasExited(p)) return true; }
                     catch (InvalidOperationException) { }
                     catch (System.ComponentModel.Win32Exception) { }
             }
@@ -188,7 +188,7 @@ public sealed class DesktopController
             try
             {
                 using var proc = Process.GetProcessById(checked((int)pid));
-                return !proc.HasExited && proc.SessionId == session;
+                return proc.SessionId == session && !TryGetHasExited(proc);
             }
             catch { return false; }
         }
@@ -225,58 +225,82 @@ public sealed class DesktopController
         EnsureLab();
         StopOwnedExplorer();
     }
+    internal static bool TryGetHasExited(Process process)
+    {
+        try { return process.HasExited; }
+        catch (InvalidOperationException) { return true; }
+        catch (System.ComponentModel.Win32Exception) { return false; }
+    }
+    private static bool IsProcessAliveByPid(string name, int pid)
+    {
+        foreach (var p in Process.GetProcessesByName(name))
+        {
+            using (p)
+            {
+                if (p.Id == pid) return true;
+            }
+        }
+        return false;
+    }
     internal static void StopOwnedExplorer()
     {
         int session = Process.GetCurrentProcess().SessionId;
         string executable = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
 
-        // Request a graceful shell exit first (WM_USER + 436) so Explorer saves state cleanly.
-        IntPtr tray = FindWindowW("Shell_TrayWnd", null);
-        if (tray != IntPtr.Zero)
-        {
-            GetWindowThreadProcessId(tray, out uint trayPid);
-            if (trayPid != 0)
-            {
-                try
-                {
-                    using var trayProc = Process.GetProcessById(checked((int)trayPid));
-                    if (!trayProc.HasExited && trayProc.SessionId == session &&
-                        string.Equals(WindowsProcessInfo.ImagePath(trayProc.Id), executable, StringComparison.OrdinalIgnoreCase))
-                    {
-                        PostMessageW(tray, 0x05B4, IntPtr.Zero, IntPtr.Zero);
-                        if (trayProc.WaitForExit(2000))
-                            WinMimLog.Info("Explorer", $"Shell Explorer PID={trayProc.Id} exited gracefully.");
-                    }
-                }
-                catch { }
-            }
-        }
-
         foreach (var process in Process.GetProcessesByName("explorer"))
         {
             using (process)
-            try
             {
-                if (process.HasExited) continue;
-                if (process.SessionId == session && string.Equals(WindowsProcessInfo.ImagePath(process.Id), executable, StringComparison.OrdinalIgnoreCase))
+                int pid;
+                int procSession;
+                try
                 {
-                    int pid = process.Id;
+                    pid = process.Id;
+                    procSession = process.SessionId;
+                }
+                catch (InvalidOperationException) { continue; }
+                catch (System.ComponentModel.Win32Exception) { continue; }
+
+                if (procSession != session) continue;
+                string? imagePath;
+                try { imagePath = WindowsProcessInfo.ImagePath(pid); }
+                catch (InvalidOperationException) { continue; }
+                catch (System.ComponentModel.Win32Exception) { continue; }
+
+                if (!string.Equals(imagePath, executable, StringComparison.OrdinalIgnoreCase)) continue;
+                if (TryGetHasExited(process)) continue;
+
+                try
+                {
                     process.Kill();
                     if (!process.WaitForExit(8000)) throw new IOException(UiText.Get("DesktopController.ExplorerIsStillClosingModuleUnloadHas"));
                     WinMimLog.Info("Explorer", $"Terminated Explorer PID={pid}.");
                 }
+                catch (InvalidOperationException)
+                {
+                    WinMimLog.Info("Explorer", $"Explorer PID={pid} already exited.");
+                }
+                catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 5)
+                {
+                    Thread.Sleep(250);
+                    if (!IsProcessAliveByPid("explorer", pid))
+                        WinMimLog.Info("Explorer", $"Explorer PID={pid} already exited during teardown.");
+                    else
+                        WinMimLog.Warn("Explorer", $"Skipping inaccessible Explorer PID={pid} (Access Denied).");
+                }
+                catch (System.ComponentModel.Win32Exception)
+                {
+                    if (!IsProcessAliveByPid("explorer", pid) || TryGetHasExited(process))
+                        continue;
+                    throw;
+                }
             }
-            catch (InvalidOperationException) when (process.HasExited) { }
-            catch (System.ComponentModel.Win32Exception) when (process.HasExited) { }
         }
     }
     [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private static extern IntPtr FindWindowW(string className, string? windowName);
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr window, out uint processId);
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
-    private static extern bool PostMessageW(IntPtr window, uint msg, IntPtr wParam, IntPtr lParam);
     internal static bool IsOpenShellRunning(string? shell = null)
     {
         string target = Path.GetFullPath(shell ?? OpenShellExecutable);
@@ -287,7 +311,7 @@ public sealed class DesktopController
             {
                 try
                 {
-                    if (process.HasExited || process.SessionId != session) continue;
+                    if (process.SessionId != session || TryGetHasExited(process)) continue;
                     string? image = WindowsProcessInfo.ImagePath(process.Id);
                     if (image is null || string.Equals(Path.GetFullPath(image), target, StringComparison.OrdinalIgnoreCase))
                         return true;
@@ -360,7 +384,7 @@ public sealed class DesktopController
             {
                 try
                 {
-                    if (process.HasExited || process.SessionId != session) continue;
+                    if (process.SessionId != session || TryGetHasExited(process)) continue;
                     string? image = WindowsProcessInfo.ImagePath(process.Id);
                     if (image is null || string.Equals(Path.GetFullPath(image), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase))
                     {

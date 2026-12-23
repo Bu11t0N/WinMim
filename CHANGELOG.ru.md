@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md)
 
+## 0.3.6 Preview
+
+- **Исправление P0-ошибки «Отказано в доступе» при возврате (Restore), повтор проверки визуального стиля, запуск `ThemeWatcher` только для XP и атомарная запись логов (`DesktopController.cs`, `DesktopBackend.cs`, `WinMimLog.cs`, `winmim-shell-behavior.wh.cpp` `0.11.0`):**
+  - **Устранена P0-ошибка `«Отказано в доступе.»` (`Win32Exception`, `NativeErrorCode=5`), блокировавшая возврат и в Windows 7, и в Windows XP (`DesktopController.cs`):** по живым логам `0.3.5` с ВМ (`winmim-2026-12-23.log`) установлено, что отправка `WM_USER + 436` (`0x05B4`) окну `Shell_TrayWnd` переводила `explorer.exe` в состояние асинхронного завершения в ядре (где `OpenProcess` возвращает `ERROR_ACCESS_DENIED (5)`) и отключала `AutoRestartShell`, а фильтр `catch (Win32Exception) when (process.HasExited)` повторно вызывал `HasExited` и выбрасывал `Win32Exception(5)` наружу, обрывая откат до остановки Windhawk. Удалён `WM_USER + 436`, добавлен безопасный `TryGetHasExited()`, проверки `SessionId` и пути процесса выполняются без `OpenProcess`, убраны все фильтры `when (process.HasExited)`, а `ERROR_ACCESS_DENIED` на завершающемся или недоступном процессе корректно обрабатывается.
+  - **Исправлена гонка `«Windows не сохранила выбранный стиль»` при возврате XP (`DesktopBackend.cs`):** после `SetSystemVisualStyle` (`uxtheme #65`) проверка `Read(change)` теперь ждёт фиксации стиля до 2 с (10 × 200 мс) и при необходимости повторяет вызов один раз.
+  - **Убраны лишние запуски `WinMim.exe --sync-xp-theme` в режиме Windows 7 (`winmim-shell-behavior.wh.cpp` `0.11.0`):** поток `ThemeWatcherMain` теперь запускается только при `enableXpStartFooter` (только режим Windows XP).
+  - **Защита от склеенных строк в логах при параллельном запуске (`WinMimLog.cs`):** запись открывается с `FileShare.Read` (эксклюзивная блокировка писателей между процессами при свободном чтении) и до 10 повторов по 25 мс. Пакеты **`WinMim-Seven-Pack-0.3.1.zip`** и **`WinMim-XP-Pack-0.2.9.zip`** используются без изменений.
+
 ## 0.3.5 Preview
 
 - **Сквозное логирование, исправление SSL/TLS при обновлении, проверка SHA-256 и укрепление отката/переключения (`WinMimLog.cs`, `WinMimHttp.cs`, `AppUpdater.cs`, `PackageCache.cs`, `SevenSetup.cs`, `Classic95Setup.cs`, `DesktopController.cs`, `ShellHost.cs`, `MachineSeven.cs`, `ThemePreparation.cs`, `App.xaml.cs`, `NativeMainForm.cs`, `WinMim.wxs`, `WinMimBundle.wxs`, `winmim-shell-behavior.wh.cpp`, `winmim-seven-taskbar.wh.cpp`):**

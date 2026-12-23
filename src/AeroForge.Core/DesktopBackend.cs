@@ -165,18 +165,39 @@ public sealed class DesktopBackend(string root,bool preserveStyleMetrics=false) 
             var colorization=new Change { Kind=ChangeKind.Registry,Target=DesktopRegistryPolicy.Dwm,ValueName="EnableWindowColorization" };
             var beforeColorization=filesAndRegistry.Read(colorization);
             var beforeAppearance=preserveStyleMetrics?XpAppearance.ReadPhysical():null;
-            int result;
-            try { result=SetSystemVisualStyle(style.Path,style.Color,style.Size,0); }
-            finally
+            int InvokeSetStyle()
             {
-                filesAndRegistry.Write(colorization,beforeColorization);
-                // XP journals metrics/colors separately. A style operation must
-                // not reset restored user metrics while unwinding that journal.
-                if(beforeAppearance!=null)XpAppearance.WritePhysical(beforeAppearance);
+                try { return SetSystemVisualStyle(style.Path, style.Color, style.Size, 0); }
+                finally
+                {
+                    filesAndRegistry.Write(colorization, beforeColorization);
+                    // XP journals metrics/colors separately. A style operation must
+                    // not reset restored user metrics while unwinding that journal.
+                    if (beforeAppearance != null) XpAppearance.WritePhysical(beforeAppearance);
+                }
             }
+            int result = InvokeSetStyle();
             if (result < 0) throw new InvalidOperationException($"Windows отклонила визуальный стиль (0x{result:X8}). Проверьте установленный SecureUxTheme и перезагрузите Windows.");
-            if(preserveStyleMetrics && Read(change).Value!=state.Value)
-                throw new IOException("Windows не сохранила выбранный стиль. Ожидалось: "+state.Value+"; получено: "+Read(change).Value);
+            if (preserveStyleMetrics)
+            {
+                string? observed = Read(change).Value;
+                bool matched = observed == state.Value;
+                for (int attempt = 0; !matched && attempt < 10; attempt++)
+                {
+                    if (attempt == 5)
+                    {
+                        WinMimLog.Warn("DesktopBackend", $"Visual style still mismatched after 1s (expected={state.Value}, observed={observed}); retrying SetSystemVisualStyle.");
+                        int retryResult = InvokeSetStyle();
+                        if (retryResult < 0)
+                            throw new InvalidOperationException($"Windows отклонила визуальный стиль (0x{retryResult:X8}). Проверьте установленный SecureUxTheme и перезагрузите Windows.");
+                    }
+                    Thread.Sleep(200);
+                    observed = Read(change).Value;
+                    matched = observed == state.Value;
+                }
+                if (!matched)
+                    throw new IOException("Windows не сохранила выбранный стиль. Ожидалось: " + state.Value + "; получено: " + observed);
+            }
             return;
         }
         if (change.Kind == ChangeKind.Wallpaper)

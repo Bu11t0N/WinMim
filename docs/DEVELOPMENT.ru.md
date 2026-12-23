@@ -19,7 +19,7 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 - **CLI:** `build/cli/AeroForge.Cli.exe`
 - **Единый `.exe`-установщик (WiX Burn + загрузчик .NET 10):**
   ```powershell
-  .\tools\build-installer.ps1 -Wix путь\к\wix.exe -Output build\installer\WinMim-Preview-0.3.5-x64-Setup.exe
+  .\tools\build-installer.ps1 -Wix путь\к\wix.exe -Output build\installer\WinMim-Preview-0.3.6-x64-Setup.exe
   ```
   Релизы WinMim выпускаются только в формате единого `.exe`-установщика (`WinMim-Preview-<Версия>-x64-Setup.exe`): он содержит внутренний пакет установки без публикации отдельного `.msi`, задаёт `ARPPRODUCTICON` (`assets/branding/WinMim.ico`), при необходимости сам ставит .NET 10 Desktop Runtime (x64), чисто обновляет предыдущую версию (`MajorUpgrade`) и перед удалением запускает `WinMim.exe --uninstall-restore`. Пакеты ресурсов (`content/xp/pack-source.json`, `content/seven/pack-source.json`) собираются скриптами `tools/pack_xp_theme.py` и `tools/pack_seven_theme.py`.
 

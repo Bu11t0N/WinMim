@@ -683,7 +683,7 @@ BOOL Wh_ModInit() {
         footerLockInitialized=true;
         ok = Wh_SetFunctionHook(reinterpret_cast<void*>(CreateWindowExW),reinterpret_cast<void*>(CreateWindowExWHook),reinterpret_cast<void**>(&originalCreateWindowExW));
     }
-    if(ok && IsExplorerProcess() && !controller.empty()) {
+    if(ok && enableXpStartFooter && IsExplorerProcess() && !controller.empty()) {
         themeWatcherThread=CreateThread(nullptr,0,ThemeWatcherMain,nullptr,0,nullptr);
     }
     return ok;

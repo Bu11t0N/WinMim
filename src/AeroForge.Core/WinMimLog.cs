@@ -175,15 +175,15 @@ public static class WinMimLog
             string basePath = Path.Combine(directory, $"{channel}-{now:yyyy-MM-dd}.log");
             byte[] bytes = Encoding.UTF8.GetBytes(payload);
             string target = RotateIfNeeded(directory, channel, now, basePath, bytes.Length);
-            for (int attempt = 0; attempt < 5; attempt++)
+            for (int attempt = 0; attempt < 10; attempt++)
             {
                 try
                 {
-                    using var stream = new FileStream(target, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                    using var stream = new FileStream(target, FileMode.Append, FileAccess.Write, FileShare.Read);
                     stream.Write(bytes, 0, bytes.Length);
                     break;
                 }
-                catch (IOException) when (attempt < 4)
+                catch (IOException) when (attempt < 9)
                 {
                     Thread.Sleep(25);
                 }

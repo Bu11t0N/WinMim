@@ -2,11 +2,11 @@
 
 [English](SEVEN-IMPLEMENTATION.md) · [Режим Windows XP](XP-IMPLEMENTATION.ru.md) · [WinMim на GitHub](https://github.com/Bu11t0N/WinMim)
 
-Режим Windows 7 в **WinMim 0.3.5 Preview** преобразует Windows 10 x64 (19041–19045) в полноценную **Windows 7 Aero** «из коробки» в один клик (**«Выбрать тему → Применить»**). В соответствии с архитектурой **приоритета штатных механизмов** режим объединяет Windhawk-хуки (включая собственные модули **`winmim-seven-taskbar` `0.5.0`** и **`winmim-shell-behavior` `0.10.0`**), подписанный **OpenGlass** (настоящее прозрачное стекло Aero в DWM), **SecureUxTheme**, **Open-Shell** (меню `Win7` + сфера «Пуск» и стеклянная панель задач) и единый пакет ресурсов **Windows 7 Aero (`WinMim-Seven-Pack-0.3.1.zip`)**, с полной записью в WAL-журнал, сквозными диагностическими логами и возвратом в один клик.
+Режим Windows 7 в **WinMim 0.3.6 Preview** преобразует Windows 10 x64 (19041–19045) в полноценную **Windows 7 Aero** «из коробки» в один клик (**«Выбрать тему → Применить»**). В соответствии с архитектурой **приоритета штатных механизмов** режим объединяет Windhawk-хуки (включая собственные модули **`winmim-seven-taskbar` `0.5.0`** и **`winmim-shell-behavior` `0.11.0`**), подписанный **OpenGlass** (настоящее прозрачное стекло Aero в DWM), **SecureUxTheme**, **Open-Shell** (меню `Win7` + сфера «Пуск» и стеклянная панель задач) и единый пакет ресурсов **Windows 7 Aero (`WinMim-Seven-Pack-0.3.1.zip`)**, с полной записью в WAL-журнал, сквозными диагностическими логами и возвратом в один клик.
 
 ## Быстрый старт (в один клик)
 
-1. Установите WinMim через **`WinMim-Preview-0.3.5-x64-Setup.exe`** — при необходимости установщик сам скачает и установит **.NET 10 Desktop Runtime (x64)** и обновит прошлую версию.
+1. Установите WinMim через **`WinMim-Preview-0.3.6-x64-Setup.exe`** — при необходимости установщик сам скачает и установит **.NET 10 Desktop Runtime (x64)** и обновит прошлую версию.
 2. Запустите WinMim **от обычного пользователя (без прав администратора)**.
 3. Выберите **Windows 7** и нажмите **Применить** — WinMim автоматически:
    - вернёт предыдущее конфликтующее оформление WinMim (при переключении с XP или классической темы);
@@ -27,9 +27,9 @@
   - **56 библиотек иконок Windows 7 без исполняемого кода (`EP == 0`)**: `imageres.dll`, `shell32.dll`, `pnidui.dll`, `SndVolSSO.dll`, `batmeter.dll`, `stobject.dll`, `basebrd.dll`, `explorerframe.dll` и др., подключаемых в памяти через `icon-resource-redirect` (`allResourceRedirect=1`, включая перенаправление `.mun`).
   - **13 курсоров Aero** (`.cur` и анимированные `.ani`) в `HKCU\Control Panel\Cursors` со схемой `Windows Aero`.
   - **24 оригинальных WAV-звука Windows 7**, привязанных ко всем **25** системным событиям (`HKCU\AppEvents\Schemes\Apps\...`).
-- **Маршрутизация Панели управления**: `winmim-shell-behavior` (`0.10.0` — очистка меню панели задач в обоих хуках `TrackPopupMenu` и `TrackPopupMenuEx`, плюс вызов `SHOpenWithDialog` внутри `explorer.exe`), `settings-to-control-panel` (`RedirectDisplayPages=1` при отсутствии внешнего `display.dll`) и `win7-legacy-applet-restorer` (`inlinePersonalizationNavigation=1`; на Windows 10 автоматически исключается модуль для Windows 11 `control-panel-revival` и опциональный `win7-display-control-panel-restorer`).
+- **Маршрутизация Панели управления**: `winmim-shell-behavior` (`0.11.0` — очистка меню панели задач в обоих хуках `TrackPopupMenu` и `TrackPopupMenuEx`, запуск `ThemeWatcherMain` только для режима XP, плюс вызов `SHOpenWithDialog` внутри `explorer.exe`), `settings-to-control-panel` (`RedirectDisplayPages=1` при отсутствии внешнего `display.dll`) и `win7-legacy-applet-restorer` (`inlinePersonalizationNavigation=1`; на Windows 10 автоматически исключается модуль для Windows 11 `control-panel-revival` и опциональный `win7-display-control-panel-restorer`).
 
-## Известные мелкие замечания (`0.3.5 Preview`)
+## Известные мелкие замечания (`0.3.6 Preview`)
 
 - Внешний процесс `OpenWith.exe` Windows 10 (вызываемый через COM/AppInfo, например в дочернем процессе `explorer.exe C:\Folder`) для несвязанных файлов может по-прежнему открывать современное UWP-окно.
 - Во время теста `0.3.4` в ВМ зафиксирован один сбой дочернего процесса `explorer.exe` в стороннем модуле `win7-legacy-applet-restorer_3.2.0.dll` без падения основной оболочки или DWM.

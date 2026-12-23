@@ -1814,13 +1814,13 @@ Test("WinMim 0.3.4 Catch-22 deadlock fix, error surfacing, Win7 Control Panel re
     var w7Mod = catalog.Modules.Single(m => m.Id == "winmim-seven-taskbar");
     Assert(w7Mod.Version == "0.5.0", "winmim-seven-taskbar must be upgraded to 0.5.0");
     var sbMod = catalog.Modules.Single(m => m.Id == "winmim-shell-behavior");
-    Assert(sbMod.Version == "0.10.0", "winmim-shell-behavior must be upgraded to 0.10.0");
+    Assert(sbMod.Version == "0.11.0", "winmim-shell-behavior must be upgraded to 0.11.0");
     Assert(store.VerifyAll(catalog).Length == 0, "All catalog modules must verify cleanly");
 
     string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
     string sbCpp = File.ReadAllText(Path.Combine(repoRoot, "src/WinMim.Native/winmim-shell-behavior.wh.cpp"));
     Assert(!sbCpp.Contains("LoadMenuHook") && !sbCpp.Contains("LoadMenuW"), "winmim-shell-behavior must not hook LoadMenuW");
-    Assert(sbCpp.Contains("TrackPopupMenuExHook") && sbCpp.Contains("TrackPopupMenuHook") && sbCpp.Contains("SHOpenWithDialog"), "winmim-shell-behavior 0.10.0 must clean taskbar menu in TrackPopupMenu/TrackPopupMenuEx hooks and invoke SHOpenWithDialog");
+    Assert(sbCpp.Contains("TrackPopupMenuExHook") && sbCpp.Contains("TrackPopupMenuHook") && sbCpp.Contains("SHOpenWithDialog"), "winmim-shell-behavior 0.11.0 must clean taskbar menu in TrackPopupMenu/TrackPopupMenuEx hooks and invoke SHOpenWithDialog");
 
     string w7Cpp = File.ReadAllText(Path.Combine(repoRoot, "src/WinMim.Native/winmim-seven-taskbar.wh.cpp"));
     Assert(!w7Cpp.Contains("L\"TaskListThumbnailWnd\""), "winmim-seven-taskbar 0.5.0 must not add WS_THICKFRAME to layered TaskListThumbnailWnd");
@@ -1960,6 +1960,50 @@ Test("WinMim 0.3.5 logging, TLS diagnostics, SHA-256 update digest verification,
         $"Localization key mismatch: missingInEn=[{string.Join(',', missingInEn)}] missingInRu=[{string.Join(',', missingInRu)}]");
     foreach (string key in new[] { "Updater.SslErrorClock", "Updater.SslErrorRootCert", "Updater.SslErrorRevocation", "Updater.SslErrorTransport", "Updater.Sha256Mismatch", "Updater.SeeLogsHint", "NativeMainForm.OpenLogs" })
         Assert(ruLoc.ContainsKey(key) && enLoc.ContainsKey(key), $"Missing 0.3.5 localization key: {key}");
+});
+Test("WinMim 0.3.6 Restore Access Denied fix, visual style verification retry, XP-only ThemeWatcher, and atomic log locking", () =>
+{
+    string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+
+    // 1. DesktopController must not use WM_USER+436 (0x05B4) or catch filters calling process.HasExited.
+    string dc = File.ReadAllText(Path.Combine(repoRoot, "src/AeroForge.Core/DesktopController.cs"));
+    Assert(!dc.Contains("0x05B4"), "DesktopController must not send WM_USER+436 (0x05B4) to Shell_TrayWnd");
+    Assert(!dc.Contains("when (process.HasExited)"), "DesktopController must never call process.HasExited inside a catch filter");
+    Assert(dc.Contains("TryGetHasExited") && dc.Contains("ex.NativeErrorCode == 5"), "DesktopController must safely handle Win32Exception(5) during Explorer teardown");
+
+    // Verify TryGetHasExited returns true for an exited process without throwing.
+    using var shortProc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c exit 0") { CreateNoWindow = true, UseShellExecute = false })!;
+    shortProc.WaitForExit(5000);
+    Assert(DesktopController.TryGetHasExited(shortProc), "TryGetHasExited must return true for an exited process");
+
+    // 2. DesktopBackend retries visual style verification after SetSystemVisualStyle.
+    string db = File.ReadAllText(Path.Combine(repoRoot, "src/AeroForge.Core/DesktopBackend.cs"));
+    Assert(db.Contains("InvokeSetStyle()") && db.Contains("retrying SetSystemVisualStyle"), "DesktopBackend must poll and retry SetSystemVisualStyle verification");
+
+    // 3. winmim-shell-behavior gates ThemeWatcherMain on enableXpStartFooter (XP mode only).
+    string sb = File.ReadAllText(Path.Combine(repoRoot, "src/WinMim.Native/winmim-shell-behavior.wh.cpp"));
+    Assert(sb.Contains("if(ok && enableXpStartFooter && IsExplorerProcess() && !controller.empty())"), "ThemeWatcherMain must only start in XP mode");
+
+    // 4. WinMimLog uses exclusive write share (FileShare.Read) and produces intact concurrent lines.
+    string logCs = File.ReadAllText(Path.Combine(repoRoot, "src/AeroForge.Core/WinMimLog.cs"));
+    Assert(logCs.Contains("FileShare.Read)"), "WinMimLog must open log files with FileShare.Read to prevent torn cross-process appends");
+    string logDir = Path.Combine(NewState(), "ConcurrentLogs");
+    WinMimLog.Configure("conc", directoryOverride: logDir);
+    try
+    {
+        Task.WaitAll(Enumerable.Range(0, 8).Select(i => Task.Run(() =>
+        {
+            for (int j = 0; j < 10; j++)
+                WinMimLog.Info("ConcTest", $"worker={i} seq={j} payload=OK");
+        })).ToArray());
+        var lines = WinMimLog.ReadRecentTail(200, logDir);
+        Assert(lines.Length == 80 && lines.All(l => l.Contains("[INFO] [ConcTest]") && l.EndsWith("payload=OK")),
+            $"Concurrent WinMimLog writes must yield 80 intact lines, got {lines.Length}");
+    }
+    finally
+    {
+        WinMimLog.Configure("winmim");
+    }
 });
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;

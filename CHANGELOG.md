@@ -2,6 +2,14 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.3.6 Preview
+
+- **P0 Restore `"Access Denied"` Fix, Visual Style Verification Retry, XP-Only `ThemeWatcher` & Exclusive Log Appends (`DesktopController.cs`, `DesktopBackend.cs`, `WinMimLog.cs`, `winmim-shell-behavior.wh.cpp` `0.11.0`):**
+  - **Fixed P0 `"Access Denied."` (`Win32Exception`, `NativeErrorCode=5`) blocking BOTH Windows 7 and Windows XP Restore (`DesktopController.cs`):** Confirmed via live `0.3.5` VM logs (`winmim-2026-12-23.log`) that sending `WM_USER + 436` (`0x05B4`) to `Shell_TrayWnd` left `explorer.exe` in asynchronous kernel teardown (where `OpenProcess` returns `ERROR_ACCESS_DENIED (5)`) and suppressed Windows `AutoRestartShell`, while `catch (Win32Exception) when (process.HasExited)` threw `Win32Exception(5)` out of the `catch` filter itself and aborted `WithDesktopStoppedAsync` before rollback ran. Removed `WM_USER + 436`, introduced `TryGetHasExited()`, checked `SessionId` and `NtQuerySystemInformation` image path before opening handles, removed all `when (process.HasExited)` filters, and handled `ERROR_ACCESS_DENIED` safely on exiting/inaccessible Explorer processes.
+  - **Fixed `"Windows did not preserve the selected style"` Race During XP Restore (`DesktopBackend.cs`):** `Write(ChangeKind.VisualStyle, ...)` now polls `Read(change)` for up to 2 s (10 × 200 ms) and retries `SetSystemVisualStyle` once if UxTheme has not finished committing the restored `aero.msstyles` after `S_OK`.
+  - **Fixed Spurious `WinMim.exe --sync-xp-theme` Spawns in Windows 7 Mode (`winmim-shell-behavior.wh.cpp` `0.11.0`):** Gated `ThemeWatcherMain` on `enableXpStartFooter` so XP theme sync runs exclusively in Windows XP mode.
+  - **Prevented Torn Cross-Process Log Lines (`WinMimLog.cs`):** Opened log files with `FileShare.Read` (exclusive writer lock across processes, readers still allowed) with 10 × 25 ms retries on `IOException`. Reuses **`WinMim-Seven-Pack-0.3.1.zip`** and **`WinMim-XP-Pack-0.2.9.zip`** unchanged.
+
 ## 0.3.5 Preview
 
 - **End-to-End Logging, Update SSL/TLS Fix, SHA-256 Digest Verification & Lifecycle Hardening (`WinMimLog.cs`, `WinMimHttp.cs`, `AppUpdater.cs`, `PackageCache.cs`, `SevenSetup.cs`, `Classic95Setup.cs`, `DesktopController.cs`, `ShellHost.cs`, `MachineSeven.cs`, `ThemePreparation.cs`, `App.xaml.cs`, `NativeMainForm.cs`, `WinMim.wxs`, `WinMimBundle.wxs`, `winmim-shell-behavior.wh.cpp`, `winmim-seven-taskbar.wh.cpp`):**

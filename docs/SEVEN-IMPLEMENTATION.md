@@ -2,11 +2,11 @@
 
 [Русский](SEVEN-IMPLEMENTATION.ru.md) · [Windows XP Mode](XP-IMPLEMENTATION.md) · [WinMim on GitHub](https://github.com/Bu11t0N/WinMim)
 
-The Windows 7 mode in **WinMim 0.3.5 Preview** transforms Windows 10 x64 (19041–19045) into an authentic **Windows 7 Aero** desktop out of the box in a single **Select Theme → Apply** workflow. Following WinMim's **native-first** architecture, it combines Windhawk shell hooks (including WinMim's original **`winmim-seven-taskbar` `0.5.0`** and **`winmim-shell-behavior` `0.10.0`**), signed **OpenGlass** DWM Aero glass blur, **SecureUxTheme**, **Open-Shell** (`Win7` style with custom glossy Orb and translucent taskbar), and the curated **Windows 7 Aero Resource Pack (`WinMim-Seven-Pack-0.3.1.zip`)**, with full WAL transaction logging, end-to-end diagnostic logs, and one-click recovery.
+The Windows 7 mode in **WinMim 0.3.6 Preview** transforms Windows 10 x64 (19041–19045) into an authentic **Windows 7 Aero** desktop out of the box in a single **Select Theme → Apply** workflow. Following WinMim's **native-first** architecture, it combines Windhawk shell hooks (including WinMim's original **`winmim-seven-taskbar` `0.5.0`** and **`winmim-shell-behavior` `0.11.0`**), signed **OpenGlass** DWM Aero glass blur, **SecureUxTheme**, **Open-Shell** (`Win7` style with custom glossy Orb and translucent taskbar), and the curated **Windows 7 Aero Resource Pack (`WinMim-Seven-Pack-0.3.1.zip`)**, with full WAL transaction logging, end-to-end diagnostic logs, and one-click recovery.
 
 ## Quick Start (One-Click Flow)
 
-1. Install WinMim using **`WinMim-Preview-0.3.5-x64-Setup.exe`** (automatically installs **Microsoft .NET 10 Desktop Runtime (x64)** if missing and upgrades cleanly in-place).
+1. Install WinMim using **`WinMim-Preview-0.3.6-x64-Setup.exe`** (automatically installs **Microsoft .NET 10 Desktop Runtime (x64)** if missing and upgrades cleanly in-place).
 2. Launch WinMim **as a standard user (not elevated)**.
 3. Select **Windows 7** and click **Apply** — WinMim automatically:
    - Restores any previously active conflicting WinMim theme (if switching from XP/Classic)
@@ -27,9 +27,9 @@ The Windows 7 mode in **WinMim 0.3.5 Preview** transforms Windows 10 x64 (19041�
   - **56 resource-only Windows 7 PE icon DLLs** (`imageres.dll`, `shell32.dll`, `pnidui.dll`, `SndVolSSO.dll`, `batmeter.dll`, `stobject.dll`, `basebrd.dll`, `explorerframe.dll`, etc.) redirected cleanly in memory via `icon-resource-redirect` (`allResourceRedirect=1`, covering both `System32`/`SysWOW64` and `.mun` system resources).
   - **13 Windows Aero cursors** (`.cur` & animated `.ani` pointers) applied to `HKCU\Control Panel\Cursors` under scheme name `Windows Aero`.
   - **24 Windows 7 WAV sounds** mapped to all **25** Windows system sound events (`HKCU\AppEvents\Schemes\Apps\...`).
-- **Control Panel & Settings Routing**: `winmim-shell-behavior` (`0.10.0`, cleaning taskbar menus in both `TrackPopupMenu` and `TrackPopupMenuEx` hooks, plus in-process `SHOpenWithDialog` helper), `settings-to-control-panel` (`RedirectDisplayPages=1` when no external `display.dll` is configured), and `win7-legacy-applet-restorer` (`inlinePersonalizationNavigation=1`; excludes Windows 11-only `control-panel-revival` on Windows 10 and skips `win7-display-control-panel-restorer` when no separate `display.dll` is supplied).
+- **Control Panel & Settings Routing**: `winmim-shell-behavior` (`0.11.0`, cleaning taskbar menus in both `TrackPopupMenu` and `TrackPopupMenuEx` hooks, gating XP `ThemeWatcherMain` to XP mode only, plus in-process `SHOpenWithDialog` helper), `settings-to-control-panel` (`RedirectDisplayPages=1` when no external `display.dll` is configured), and `win7-legacy-applet-restorer` (`inlinePersonalizationNavigation=1`; excludes Windows 11-only `control-panel-revival` on Windows 10 and skips `win7-display-control-panel-restorer` when no separate `display.dll` is supplied).
 
-## Known Minor Items (`0.3.5 Preview`)
+## Known Minor Items (`0.3.6 Preview`)
 
 - Out-of-process Windows 10 `OpenWith.exe` invoked via COM/AppInfo (`explorer.exe C:\Folder` secondary child process) can still display the modern UWP picker for unassociated extensions.
 - One secondary `explorer.exe` child fault in upstream `win7-legacy-applet-restorer_3.2.0.dll` was observed during `0.3.4` VM QA without crashing the main shell or DWM.
