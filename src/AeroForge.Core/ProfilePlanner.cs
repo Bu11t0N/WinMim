@@ -78,7 +78,11 @@ public sealed class ProfilePlanner(ContentStore store, Catalog catalog)
             if (!known.TryGetValue(id, out var module)) { plan.Blockers.Add("Неизвестный модуль: " + id); continue; }
             if (module.Status != "built" || module.Binaries.Count == 0) plan.Blockers.Add(module.Name + ": бинарник не собран");
             if (module.CriticalProcess && !allowCritical) plan.Blockers.Add(module.Name + ": требуется отдельная проверка системных процессов в VM");
-            if (module.RequiresResources && !(module.Id=="icon-resource-redirect"&&iconSettings!=null) && !(module.Id=="win7-display-control-panel-restorer"&&displayProvider!=null)) plan.Blockers.Add(module.Name + ": не установлен внешний пакет ресурсов");
+            if (module.RequiresResources
+                && !(module.Id=="icon-resource-redirect"&&iconSettings!=null)
+                && !(module.Id=="win7-display-control-panel-restorer"&&displayProvider!=null)
+                && !(module.Id=="uifile-override"&&profile.Id=="seven"))
+                plan.Blockers.Add(module.Name + ": не установлен внешний пакет ресурсов");
             foreach (string conflict in module.Conflicts.Where(ids.Contains))
                 plan.Blockers.Add(module.Name + " конфликтует с " + conflict);
         }

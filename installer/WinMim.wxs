@@ -44,6 +44,7 @@
           <Shortcut Id="WinMimRecoverShortcut" Name="WinMim Restore Desktop" Target="[INSTALLFOLDER]WinMim.exe"
                     Arguments="--restore-theme" WorkingDirectory="INSTALLFOLDER" />
           <RemoveFolder Id="RemoveWinMimMenu" On="uninstall" />
+          <RemoveFolder Id="RemoveInstallFolder" Directory="INSTALLFOLDER" On="uninstall" />
           <RegistryValue Root="HKLM" Key="Software\WinMim" Name="PreviewInstalled"
                          Type="integer" Value="1" KeyPath="yes" />
         </Component>

@@ -557,21 +557,88 @@ void CleanTaskbarMenu(HMENU menu) {
         removed,renamed413?1:0,renamed420?1:0,GetMenuItemCount(menu));
 }
 
+void CollapseMenuSeparators(HMENU menu) {
+    bool previousSeparator=true;
+    for(int position=0;position<GetMenuItemCount(menu);) {
+        MENUITEMINFOW item{sizeof(item)};item.fMask=MIIM_FTYPE;
+        if(!GetMenuItemInfoW(menu,position,TRUE,&item))break;
+        bool separator=(item.fType&MFT_SEPARATOR)!=0;
+        if(separator && (previousSeparator || position==GetMenuItemCount(menu)-1)){DeleteMenu(menu,position,MF_BYPOSITION);continue;}
+        previousSeparator=separator;++position;
+    }
+}
+
+bool IsShellFolderOrItemContextMenu(HMENU menu) {
+    if(!menu || IsTaskbarContextMenu(menu))return false;
+    bool hasOpen=false;
+    bool hasProperties=false;
+    int count=GetMenuItemCount(menu);
+    for(int pos=0;pos<count;++pos) {
+        wchar_t label[256]{};MENUITEMINFOW item{sizeof(item)};
+        item.fMask=MIIM_STRING;item.dwTypeData=label;item.cch=256;
+        if(!GetMenuItemInfoW(menu,pos,TRUE,&item) || !label[0])continue;
+        std::wstring stripped;
+        for(wchar_t c:std::wstring(label))if(c!=L'&')stripped+=c;
+        std::wstring text=LowerUnicode(stripped.c_str());
+        if(text==L"open" || text==L"\u043e\u0442\u043a\u0440\u044b\u0442\u044c")
+            hasOpen=true;
+        if(text==L"properties" || text==L"\u0441\u0432\u043e\u0439\u0441\u0442\u0432\u0430")
+            hasProperties=true;
+        if(hasOpen && hasProperties)return true;
+    }
+    return false;
+}
+
+void CleanShellItemContextMenu(HMENU menu) {
+    int removed=0;
+    for(int position=GetMenuItemCount(menu)-1;position>=0;--position) {
+        wchar_t label[256]{};MENUITEMINFOW item{sizeof(item)};
+        item.fMask=MIIM_STRING;item.dwTypeData=label;item.cch=256;
+        if(!GetMenuItemInfoW(menu,position,TRUE,&item) || !label[0])continue;
+        std::wstring stripped;
+        for(wchar_t c:std::wstring(label))if(c!=L'&')stripped+=c;
+        std::wstring text=LowerUnicode(stripped.c_str());
+        // Strictly preserve Microsoft Defender scan entries and standard Windows 7 verbs.
+        if(text.find(L"defender")!=std::wstring::npos)
+            continue;
+        bool clutter=(text.find(L"pin to start menu (open-shell)")!=std::wstring::npos)
+            || (text.find(L"\u0437\u0430\u043a\u0440\u0435\u043f\u0438\u0442\u044c \u0432 \u043c\u0435\u043d\u044e \u043f\u0443\u0441\u043a (open-shell)")!=std::wstring::npos)
+            || (text.find(L"pin to quick access")!=std::wstring::npos)
+            || (text.find(L"\u0437\u0430\u043a\u0440\u0435\u043f\u0438\u0442\u044c \u043d\u0430 \u043f\u0430\u043d\u0435\u043b\u0438 \u0431\u044b\u0441\u0442\u0440\u043e\u0433\u043e \u0434\u043e\u0441\u0442\u0443\u043f\u0430")!=std::wstring::npos)
+            || (text==L"pin to start")
+            || (text==L"\u0437\u0430\u043a\u0440\u0435\u043f\u0438\u0442\u044c \u043d\u0430 \u043d\u0430\u0447\u0430\u043b\u044c\u043d\u043e\u043c \u044d\u043a\u0440\u0430\u043d\u0435");
+        if(clutter) {
+            DeleteMenu(menu,position,MF_BYPOSITION);
+            ++removed;
+        }
+    }
+    if(removed>0) {
+        CollapseMenuSeparators(menu);
+        Wh_Log(L"CleanShellItemContextMenu: removed=%d remaining=%d",removed,GetMenuItemCount(menu));
+    }
+}
+
 BOOL WINAPI TrackPopupMenuExHook(HMENU menu,UINT flags,int x,int y,HWND hwnd,LPTPMPARAMS params) {
-    if(menu && IsTaskbarContextMenu(menu))
-        CleanTaskbarMenu(menu);
+    if(menu) {
+        if(IsTaskbarContextMenu(menu))CleanTaskbarMenu(menu);
+        else if(!enableXpStartFooter && IsShellFolderOrItemContextMenu(menu))CleanShellItemContextMenu(menu);
+    }
     return originalTrackPopupMenuEx(menu,flags,x,y,hwnd,params);
 }
 
 BOOL WINAPI TrackPopupMenuHook(HMENU menu,UINT flags,int x,int y,int reserved,HWND hwnd,const RECT* prcRect) {
-    if(menu && IsTaskbarContextMenu(menu))
-        CleanTaskbarMenu(menu);
+    if(menu) {
+        if(IsTaskbarContextMenu(menu))CleanTaskbarMenu(menu);
+        else if(!enableXpStartFooter && IsShellFolderOrItemContextMenu(menu))CleanShellItemContextMenu(menu);
+    }
     return originalTrackPopupMenu(menu,flags,x,y,reserved,hwnd,prcRect);
 }
 
 BOOL WINAPI NtUserTrackPopupMenuExHook(HMENU menu,UINT flags,int x,int y,HWND hwnd,LPTPMPARAMS params) {
-    if(menu && IsTaskbarContextMenu(menu))
-        CleanTaskbarMenu(menu);
+    if(menu) {
+        if(IsTaskbarContextMenu(menu))CleanTaskbarMenu(menu);
+        else if(!enableXpStartFooter && IsShellFolderOrItemContextMenu(menu))CleanShellItemContextMenu(menu);
+    }
     return originalNtUserTrackPopupMenuEx(menu,flags,x,y,hwnd,params);
 }
 

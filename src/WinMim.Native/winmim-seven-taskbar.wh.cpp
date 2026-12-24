@@ -1,8 +1,8 @@
 // ==WindhawkMod==
 // @id              winmim-seven-taskbar
 // @name            WinMim: Windows 7 Aero taskbar buttons
-// @description     Renders Windows 7 Aero glossy taskbar buttons using TaskBand2Composited, fixes thumbnail close-bar overlap, applies Aero glass frame and fallback Customize link to tray overflow.
-// @version         0.6.0
+// @description     Renders Windows 7 Aero glossy taskbar buttons using TaskBand2Composited, fixes thumbnail close-bar overlap and dark-mode flyout chrome, applies Aero glass frame and fallback Customize link to tray overflow.
+// @version         0.7.0
 // @author          WinMim contributors
 // @license         GPL-3.0
 // @include         explorer.exe
@@ -40,6 +40,32 @@ using CloseThemeData_t = HRESULT(WINAPI*)(HTHEME);
 using DrawThemeBackground_t = HRESULT(WINAPI*)(HTHEME, HDC, int, int, LPCRECT, LPCRECT);
 using DrawThemeBackgroundEx_t = HRESULT(WINAPI*)(HTHEME, HDC, int, int, LPCRECT, const DTBGOPTS*);
 using DrawThemeTextEx_t = HRESULT(WINAPI*)(HTHEME, HDC, int, int, LPCWSTR, int, DWORD, LPRECT, const DTTOPTS*);
+
+struct ACCENT_POLICY
+{
+    int AccentState;
+    int AccentFlags;
+    DWORD GradientColor;
+    int AnimationId;
+};
+
+struct WINDOWCOMPOSITIONATTRIBDATA
+{
+    int Attrib;
+    PVOID pvData;
+    SIZE_T cbData;
+};
+
+using SetWindowCompositionAttribute_t = BOOL(WINAPI*)(HWND, WINDOWCOMPOSITIONATTRIBDATA*);
+using AllowDarkModeForWindow_t = BOOL(WINAPI*)(HWND, BOOL);
+
+static constexpr int WCA_ACCENT_POLICY = 19;
+static constexpr int ACCENT_ENABLE_BLURBEHIND = 3;
+static constexpr int ACCENT_ENABLE_ACRYLICBLURBEHIND = 4;
+static constexpr DWORD DWMWA_USE_IMMERSIVE_DARK_MODE_VAL = 20;
+
+static SetWindowCompositionAttribute_t SetWindowCompositionAttribute_orig = nullptr;
+static AllowDarkModeForWindow_t AllowDarkModeForWindow_fn = nullptr;
 
 static CTaskBtnGroup__DrawBar_t CTaskBtnGroup__DrawBar_orig = nullptr;
 static CTaskBtnGroup_GetGroupType_t CTaskBtnGroup_GetGroupType_orig = nullptr;
@@ -107,27 +133,118 @@ static bool IsExtendedUiTheme(HTHEME hTheme)
     return g_extendedUiThemes.find(hTheme) != g_extendedUiThemes.end();
 }
 
+static bool IsFlyoutLightTargetClass(HWND hWnd)
+{
+    if (!hWnd || !IsWindow(hWnd))
+        return false;
+    wchar_t cls[64]{};
+    if (!GetClassNameW(hWnd, cls, ARRAYSIZE(cls)))
+        return false;
+    return _wcsicmp(cls, L"TaskListThumbnailWnd") == 0
+        || _wcsicmp(cls, L"TaskListOverlayWnd") == 0
+        || _wcsicmp(cls, L"LauncherTipWnd") == 0
+        || ContainsInsensitive(cls, L"JumpList");
+}
+
+static bool IsCompositionLightTargetClass(HWND hWnd)
+{
+    if (!hWnd || !IsWindow(hWnd))
+        return false;
+    wchar_t cls[64]{};
+    if (!GetClassNameW(hWnd, cls, ARRAYSIZE(cls)))
+        return false;
+    return _wcsicmp(cls, L"TaskListThumbnailWnd") == 0
+        || _wcsicmp(cls, L"TaskListOverlayWnd") == 0;
+}
+
+static LPCWSTR StripDarkModePrefixForFlyout(HWND hWnd, LPCWSTR pszClassList, std::wstring& buffer)
+{
+    if (!pszClassList || !IsFlyoutLightTargetClass(hWnd))
+        return pszClassList;
+    static const wchar_t* const kPrefixes[] = {
+        L"DarkMode_TaskbandExtendedUI",
+        L"DarkMode_ImmersiveStart",
+        L"DarkMode_ItemsView"
+    };
+    for (const wchar_t* prefix : kPrefixes)
+    {
+        if (ContainsInsensitive(pszClassList, prefix))
+        {
+            buffer.assign(pszClassList);
+            const std::wstring darkTok = L"DarkMode_";
+            size_t pos = 0;
+            while ((pos = buffer.find(darkTok, pos)) != std::wstring::npos)
+                buffer.erase(pos, darkTok.size());
+            return buffer.c_str();
+        }
+    }
+    return pszClassList;
+}
+
+static void ApplyLightFlyoutAttributes(HWND hWnd)
+{
+    if (!hWnd || !IsWindow(hWnd) || !IsWindowOfCurrentProcess(hWnd))
+        return;
+    if (!IsFlyoutLightTargetClass(hWnd))
+        return;
+    BOOL useDark = FALSE;
+    DwmSetWindowAttribute(hWnd, DWMWA_USE_IMMERSIVE_DARK_MODE_VAL, &useDark, sizeof(useDark));
+    if (AllowDarkModeForWindow_fn)
+        AllowDarkModeForWindow_fn(hWnd, FALSE);
+}
+
+static BOOL WINAPI SetWindowCompositionAttribute_hook(HWND hWnd, WINDOWCOMPOSITIONATTRIBDATA* pAttrData)
+{
+    if (!g_unloading && pAttrData && pAttrData->Attrib == WCA_ACCENT_POLICY &&
+        pAttrData->pvData && pAttrData->cbData >= sizeof(ACCENT_POLICY) &&
+        IsCompositionLightTargetClass(hWnd))
+    {
+        auto* policy = reinterpret_cast<ACCENT_POLICY*>(pAttrData->pvData);
+        if (policy->AccentState == ACCENT_ENABLE_ACRYLICBLURBEHIND)
+        {
+            const BYTE r = static_cast<BYTE>(policy->GradientColor & 0xFF);
+            const BYTE g = static_cast<BYTE>((policy->GradientColor >> 8) & 0xFF);
+            const BYTE b = static_cast<BYTE>((policy->GradientColor >> 16) & 0xFF);
+            const int lum = (299 * r + 587 * g + 114 * b) / 1000;
+            if (lum < 140)
+            {
+                ACCENT_POLICY replacement{ ACCENT_ENABLE_BLURBEHIND, 0, 0, 0 };
+                WINDOWCOMPOSITIONATTRIBDATA patched{ WCA_ACCENT_POLICY, &replacement, sizeof(replacement) };
+                ApplyLightFlyoutAttributes(hWnd);
+                return SetWindowCompositionAttribute_orig(hWnd, &patched);
+            }
+        }
+    }
+    return SetWindowCompositionAttribute_orig(hWnd, pAttrData);
+}
+
 static HTHEME WINAPI OpenThemeData_hook(HWND hwnd, LPCWSTR pszClassList)
 {
-    HTHEME hTheme = OpenThemeData_orig(hwnd, pszClassList);
+    std::wstring stripped;
+    LPCWSTR effective = !g_unloading ? StripDarkModePrefixForFlyout(hwnd, pszClassList, stripped) : pszClassList;
+    HTHEME hTheme = OpenThemeData_orig(hwnd, effective);
     if (!g_unloading && hTheme)
-        TrackExtendedUiTheme(hTheme, pszClassList);
+        TrackExtendedUiTheme(hTheme, effective);
     return hTheme;
 }
 
 static HTHEME WINAPI OpenThemeDataEx_hook(HWND hwnd, LPCWSTR pszClassList, DWORD dwFlags)
 {
-    HTHEME hTheme = OpenThemeDataEx_orig(hwnd, pszClassList, dwFlags);
+    std::wstring stripped;
+    LPCWSTR effective = !g_unloading ? StripDarkModePrefixForFlyout(hwnd, pszClassList, stripped) : pszClassList;
+    HTHEME hTheme = OpenThemeDataEx_orig(hwnd, effective, dwFlags);
     if (!g_unloading && hTheme)
-        TrackExtendedUiTheme(hTheme, pszClassList);
+        TrackExtendedUiTheme(hTheme, effective);
     return hTheme;
 }
 
 static HTHEME WINAPI OpenThemeDataForDpi_hook(HWND hwnd, LPCWSTR pszClassList, UINT dpi)
 {
-    HTHEME hTheme = OpenThemeDataForDpi_orig(hwnd, pszClassList, dpi);
+    std::wstring stripped;
+    LPCWSTR effective = !g_unloading ? StripDarkModePrefixForFlyout(hwnd, pszClassList, stripped) : pszClassList;
+    HTHEME hTheme = OpenThemeDataForDpi_orig(hwnd, effective, dpi);
     if (!g_unloading && hTheme)
-        TrackExtendedUiTheme(hTheme, pszClassList);
+        TrackExtendedUiTheme(hTheme, effective);
     return hTheme;
 }
 
@@ -144,9 +261,9 @@ static HRESULT WINAPI CloseThemeData_hook(HTHEME hTheme)
 static HRESULT WINAPI DrawThemeBackground_hook(
     HTHEME hTheme, HDC hdc, int iPartId, int iStateId, LPCRECT pRect, LPCRECT pClipRect)
 {
-    // In W7Aero-Redstone\style.msstyles, TaskbandExtendedUI part 12 is a CloseCaption glyph
-    // sprite rather than Win10's ShadowTop; skip drawing it across the full thumbnail top edge.
-    if (!g_unloading && iPartId == 12 && IsExtendedUiTheme(hTheme))
+    // In W7Aero-Redstone\style.msstyles, TaskbandExtendedUI Win10 shadow parts (11=Left, 12=Top)
+    // map to incompatible sprites (left sliver and CloseCaption glyph); skip them cleanly.
+    if (!g_unloading && (iPartId == 11 || iPartId == 12) && IsExtendedUiTheme(hTheme))
         return S_OK;
     return DrawThemeBackground_orig(hTheme, hdc, iPartId, iStateId, pRect, pClipRect);
 }
@@ -154,7 +271,7 @@ static HRESULT WINAPI DrawThemeBackground_hook(
 static HRESULT WINAPI DrawThemeBackgroundEx_hook(
     HTHEME hTheme, HDC hdc, int iPartId, int iStateId, LPCRECT pRect, const DTBGOPTS* pOptions)
 {
-    if (!g_unloading && iPartId == 12 && IsExtendedUiTheme(hTheme))
+    if (!g_unloading && (iPartId == 11 || iPartId == 12) && IsExtendedUiTheme(hTheme))
         return S_OK;
     return DrawThemeBackgroundEx_orig(hTheme, hdc, iPartId, iStateId, pRect, pOptions);
 }
@@ -675,6 +792,10 @@ static HWND WINAPI CreateWindowExW_hook(
             SubclassTaskListIfNew(hWnd);
         else if (_wcsicmp(lpClassName, L"NotifyIconOverflowWindow") == 0)
             ApplyAeroPopupFrame(hWnd);
+        else if (_wcsicmp(lpClassName, L"TaskListThumbnailWnd") == 0
+            || _wcsicmp(lpClassName, L"TaskListOverlayWnd") == 0
+            || _wcsicmp(lpClassName, L"LauncherTipWnd") == 0)
+            ApplyLightFlyoutAttributes(hWnd);
     }
 
     SetLastError(lastErr);
@@ -857,6 +978,18 @@ BOOL Wh_ModInit(void)
                 reinterpret_cast<void*>(pDrawTextEx),
                 reinterpret_cast<void*>(DrawThemeTextEx_hook),
                 reinterpret_cast<void**>(&DrawThemeTextEx_orig));
+        }
+        AllowDarkModeForWindow_fn = reinterpret_cast<AllowDarkModeForWindow_t>(
+            GetProcAddress(hUxTheme, MAKEINTRESOURCEA(133)));
+    }
+    if (HMODULE hUser32 = GetModuleHandleW(L"user32.dll"))
+    {
+        if (auto pSetWca = GetProcAddress(hUser32, "SetWindowCompositionAttribute"))
+        {
+            WindhawkUtils::SetFunctionHook(
+                reinterpret_cast<void*>(pSetWca),
+                reinterpret_cast<void*>(SetWindowCompositionAttribute_hook),
+                reinterpret_cast<void**>(&SetWindowCompositionAttribute_orig));
         }
     }
 

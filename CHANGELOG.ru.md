@@ -2,6 +2,18 @@
 
 [English](CHANGELOG.md)
 
+## 0.3.9 Preview
+
+- **Возвращена настоящая прозрачность Aero Glass и исправлен сбой автоскрытия панели задач (`DesktopProfile.cs`, `DesktopBackend.cs`, `SevenSetup.cs`):**
+  - **Прозрачная панель задач и меню «Пуск» + белые значки трея:** глобальный `SystemUsesLightTheme` возвращён с `1` на `0` (значение `1` в `0.3.8` делало значки трея чёрными и мешало стеклу панели задач даже при включённом 3D). Возвращён прозрачный оттенок Sky Aero (`GlassColor=0x93652F`, `GlassOpacity=20`, `TaskbarColor=0x93652F`, `TaskbarOpacity=22`) и смягчена альфа `TaskbarTexture()`.
+  - **Исправлено чтение и сохранение автоскрытия (`DesktopBackend.cs`, `SevenSetup.cs`):** добавлена передача `Shell_TrayWnd` в `SHAppBarMessage(ABM_GETSTATE)`, чтение/запись бита `StuckRects3\Settings[8]` при изменении (чтобы перезапуск `explorer.exe` не возвращал старое состояние автоскрытия) и повторная синхронизация после старта Проводника.
+  - **Подсказка о 3D/DWM для Aero Glass (`SevenSetup.cs`):** добавлена неблокирующая проверка композиции DWM и программного видеодрайвера (с предупреждением в логе и в списке проверок RU/EN).
+  - **Именованная тема Windows 7 (`DesktopProfile.cs`, `DesktopController.cs`):** формируется журнальный `Assets/WinMim-Windows7.theme` и прописывается `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\CurrentTheme`, чтобы «Персонализация» показывала **Windows 7** вместо «Несохраненная тема» с чистым откатом.
+- **Обновление нативных модулей и финальная полировка перед 0.4.0 (`winmim-seven-taskbar` `0.7.0`, `winmim-shell-behavior` `0.13.0`, `uifile-override`, `tools/build_modules.py`, `FirstRunDisclaimerForm.cs`, `WinMim.wxs`):**
+  - **Локальное светлое Aero-оформление миниатюр и Jump List (`winmim-seven-taskbar` `0.7.0`):** снятие префикса `DarkMode_` только для окон `TaskListThumbnailWnd` / `TaskListOverlayWnd` / `LauncherTipWnd` / `JumpList`, перехват `user32!SetWindowCompositionAttribute` (перевод тёмного акрила в классический Aero blur, не затрагивая `Shell_TrayWnd`), `DWMWA_USE_IMMERSIVE_DARK_MODE=0` + `AllowDarkModeForWindow(FALSE)` и подавление несовместимых спрайтов теней `11`/`12` (`TaskbandExtendedUI`).
+  - **Очистка контекстного меню папок (`winmim-shell-behavior` `0.13.0`):** скрытие «Закрепить в меню Пуск (Open-Shell)», «Закрепить на панели быстрого доступа» и «Закрепить на начальном экране» при строгом сохранении **Microsoft Defender** и сворачивании лишних разделителей.
+  - **Подключён `uifile-override` в профиле `seven`, автоочистка старых DLL (`tools/build_modules.py`), правки дисклеймера и деинсталлятора:** снято начальное синее выделение текста в `FirstRunDisclaimerForm.cs`, добавлено удаление пустой папки `INSTALLFOLDER` в `WinMim.wxs`.
+
 ## 0.3.8 Preview
 
 - **Исправления P1 по итогам сравнительного VM-аудита Windows 7 (панель задач, трей, меню «Пуск» и стекло Aero):**

@@ -94,6 +94,13 @@ internal sealed class FirstRunDisclaimerForm : F.Form
             Margin = new F.Padding(0, 0, 0, 10)
         };
         root.Controls.Add(rpBox, 0, 3);
+        Shown += (_, _) =>
+        {
+            bodyBox.SelectionStart = 0;
+            bodyBox.SelectionLength = 0;
+            rpBox.SelectionStart = 0;
+            rpBox.SelectionLength = 0;
+        };
 
         var helpers = new F.FlowLayoutPanel
         {

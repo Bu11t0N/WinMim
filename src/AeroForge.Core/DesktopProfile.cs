@@ -42,6 +42,7 @@ public static class DesktopRegistryPolicy
         [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Search"] = Names("SearchboxTaskbarMode"),
         [Advanced + @"\People"] = Names("PeopleBand"),
         [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"] = Names("EnableTransparency AppsUseLightTheme SystemUsesLightTheme"),
+        [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes"] = Names("CurrentTheme"),
         [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\ControlPanel"] = Names("AllItemsIconView StartupPage"),
         [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Modules\GlobalSettings\Sizer"] = Names("PageSpaceControlSizer"),
         [@"HKCU\Software\Microsoft\Windows\Shell\Bags\1\Desktop"] = Names("IconSize"),
@@ -102,7 +103,7 @@ public static class DesktopProfile
         Number(@"HKCU\Software\OpenShell\StartMenu", "ShowedStyle2", 1);
         foreach(var (name,value) in new[]{("MenuStyle","Win7"),("MouseClick","ClassicMenu"),("WinKey","ClassicMenu"),("TaskbarLook","Glass"),("TaskbarTileH","Tile"),("TaskbarTileV","Stretch")})
             Setting(DesktopRegistryPolicy.Shell,name,value,"String");
-        foreach (var (name, value) in new (string, int)[] { ("EnableStartButton",1),("CustomTaskbar",1),("TaskbarOpacity",35),("TaskbarColor",0xB88C55),("TaskbarTextColor",0xFFFFFF),("SkipMetro",1),("ShowNextToTaskbar",1) })
+        foreach (var (name, value) in new (string, int)[] { ("EnableStartButton",1),("CustomTaskbar",1),("TaskbarOpacity",22),("TaskbarColor",0x93652F),("TaskbarTextColor",0xFFFFFF),("SkipMetro",1),("ShowNextToTaskbar",1) })
             Number(DesktopRegistryPolicy.Shell, name, value);
         Setting(DesktopRegistryPolicy.Shell, "SkinW7", "Windows Aero", "String");
         Setting(DesktopRegistryPolicy.Shell, "TaskbarTexture", SafePath.Under(root,taskbarTarget), "String");
@@ -111,8 +112,8 @@ public static class DesktopProfile
         Number(DesktopRegistryPolicy.Shell,"MinMainHeight",24);
         Number(DesktopRegistryPolicy.Shell,"GlassOverride",1);
         Number(DesktopRegistryPolicy.Shell,"EnableGlass",1);
-        Number(DesktopRegistryPolicy.Shell,"GlassColor",0xE8C89E);
-        Number(DesktopRegistryPolicy.Shell,"GlassOpacity",18);
+        Number(DesktopRegistryPolicy.Shell,"GlassColor",0x93652F);
+        Number(DesktopRegistryPolicy.Shell,"GlassOpacity",20);
         Number(DesktopRegistryPolicy.Shell,"StartScreenShortcut",0);
         Number(DesktopRegistryPolicy.Shell,"RecentMetroApps",0);
         Number(DesktopRegistryPolicy.Shell,"AutoStart",1);
@@ -162,7 +163,12 @@ public static class DesktopProfile
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec", 0);
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", 1);
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);
-        Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 1);
+        Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 0);
+        string stagedWallpaper = SafePath.Under(root, wallpaperTarget);
+        string themeFileName = "Assets/WinMim-Windows7.theme";
+        string themeContent = BuildSevenThemeFile(style, stagedWallpaper);
+        FileAsset(themeFileName, [..Encoding.Unicode.GetPreamble(), ..Encoding.Unicode.GetBytes(themeContent)]);
+        Setting(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes", "CurrentTheme", SafePath.Under(root, themeFileName), "String");
         foreach (var (name, value, _) in OpenGlassDwmDefaults.Values)
             Number(DesktopRegistryPolicy.Dwm, name, value);
         foreach (var (name, value) in new (string, int)[] {
@@ -214,16 +220,41 @@ public static class DesktopProfile
                     else if (y<20)
                     {
                         int t=y-2;
-                        zip.Write([(byte)(172-46*t/17),(byte)(218-38*t/17),(byte)(248-34*t/17),(byte)(78-28*t/17)]);
+                        zip.Write([(byte)(172-46*t/17),(byte)(218-38*t/17),(byte)(248-34*t/17),(byte)(56-24*t/17)]);
                     }
                     else
                     {
                         int t=y-20;
-                        zip.Write([(byte)(76-20*t/19),(byte)(132-24*t/19),(byte)(174-28*t/19),(byte)(62+26*t/19)]);
+                        zip.Write([(byte)(76-20*t/19),(byte)(132-24*t/19),(byte)(174-28*t/19),(byte)(42+18*t/19)]);
                     }
                 }
             }
         Chunk("IDAT",compressed.ToArray());Chunk("IEND",[]);return png.ToArray();
+    }
+
+    public static string BuildSevenThemeFile(string stylePath, string wallpaperPath)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("; Registered by WinMim for Windows Control Panel Personalization");
+        sb.AppendLine("[Theme]");
+        sb.AppendLine("DisplayName=Windows 7");
+        sb.AppendLine();
+        sb.AppendLine("[Control Panel\\Desktop]");
+        sb.AppendLine("Wallpaper=" + wallpaperPath);
+        sb.AppendLine("TileWallpaper=0");
+        sb.AppendLine("WallpaperStyle=10");
+        sb.AppendLine();
+        sb.AppendLine("[VisualStyles]");
+        sb.AppendLine("Path=" + stylePath);
+        sb.AppendLine("ColorStyle=NormalColor");
+        sb.AppendLine("Size=NormalSize");
+        sb.AppendLine("ColorizationColor=0xC474B8FC");
+        sb.AppendLine("AutoColorization=0");
+        sb.AppendLine("Composition=1");
+        sb.AppendLine();
+        sb.AppendLine("[MasterThemeSelector]");
+        sb.AppendLine("MTSM=RJSPBS");
+        return sb.ToString();
     }
 
     private static string[] SevenMenuItems(bool russian)

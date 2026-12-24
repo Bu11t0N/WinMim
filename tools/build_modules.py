@@ -64,6 +64,14 @@ def build(only=None):
             binaries.append({'path':target.relative_to(CONTENT).as_posix(),'target':f'Data/Engine/Mods/{arch}/{filename}','sha256':sha(target)})
         mod['binaries']=binaries if ok else []
         mod['status']='built' if ok else 'build-failed'
+        if ok and 'sourcePath' in mod:
+            keep={b['path'] for b in binaries}
+            for arch,_ in targets:
+                mod_dir=CONTENT/f'modules/{arch}'
+                if not mod_dir.exists():continue
+                for stale in mod_dir.glob(f"aeroforge-{mod['id']}_*.dll"):
+                    if stale.relative_to(CONTENT).as_posix() not in keep:
+                        stale.unlink(missing_ok=True)
         result.append({'id':mod['id'],'status':mod['status'],'seconds':round(time.monotonic()-start,2)})
         dump(CONTENT/'catalog.json',catalog)
         print(mod['id'],mod['status'],f'{time.monotonic()-start:.1f}s',flush=True)

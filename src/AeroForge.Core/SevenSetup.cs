@@ -121,8 +121,70 @@ public sealed class SevenSetup
         result.Add(new(UiText.Get("SevenSetup.Engine"),!foreign,foreign?UiText.Get("SevenSetup.StopTheOtherWindhawkInstanceFirst"):UiText.Get("SevenSetup.NoConflictingInstances")));
         try{result.Add(new(UiText.Get("SevenSetup.SystemSettings"),true,MachineSeven.IsConfigured(MachineSeven.DefaultProfileId)?UiText.Get("SevenSetup.ClassicVolumeAndActionCenterSettingsAre"):UiText.Get("SevenSetup.WindowsMayAskForAdministratorApprovalTo")));}
         catch(Exception error){result.Add(new(UiText.Get("SevenSetup.SystemSettings"),false,error.Message));}
+        bool glassCapable = DetectAeroGlassCapability(out string glassReason);
+        if (!glassCapable)
+            WinMimLog.Warn("SevenSetup", "Aero Glass capability warning: " + glassReason);
+        result.Add(new(UiText.Get("SevenSetup.AeroGlassHint"), true,
+            glassCapable ? UiText.Get("SevenSetup.AeroGlassReady") : glassReason));
         return result.ToArray();
     }
+
+    private static bool DetectAeroGlassCapability(out string reason)
+    {
+        try
+        {
+            if (DwmIsCompositionEnabled(out bool enabled) >= 0 && !enabled)
+            {
+                reason = UiText.Get("SevenSetup.AeroGlassDisabled");
+                return false;
+            }
+            using var clsKey = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}");
+            if (clsKey is not null)
+            {
+                bool sawBasicOrSoftware = false;
+                bool sawRealGpu = false;
+                foreach (string subName in clsKey.GetSubKeyNames())
+                {
+                    if (subName.Length != 4 || !subName.All(char.IsDigit)) continue;
+                    using var sub = clsKey.OpenSubKey(subName);
+                    if (sub is null) continue;
+                    string desc = sub.GetValue("DriverDesc") as string ?? "";
+                    if (desc.Contains("Basic Display", StringComparison.OrdinalIgnoreCase)
+                        || desc.Contains("Basic Render", StringComparison.OrdinalIgnoreCase))
+                    {
+                        sawBasicOrSoftware = true;
+                        continue;
+                    }
+                    if (desc.Contains("VMware SVGA", StringComparison.OrdinalIgnoreCase))
+                    {
+                        object? accel = sub.GetValue("Enable3D") ?? sub.GetValue("HardwareAcceleration");
+                        if (accel is int i && i == 0)
+                        {
+                            sawBasicOrSoftware = true;
+                            continue;
+                        }
+                    }
+                    if (!string.IsNullOrWhiteSpace(desc))
+                        sawRealGpu = true;
+                }
+                if (sawBasicOrSoftware && !sawRealGpu)
+                {
+                    reason = UiText.Get("SevenSetup.AeroGlassNo3D");
+                    return false;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            WinMimLog.Warn("SevenSetup", "Could not inspect Aero Glass capability.", ex);
+        }
+        reason = "";
+        return true;
+    }
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmIsCompositionEnabled([System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)] out bool pfEnabled);
 
     public async Task<SevenSetupResult> ApplyAsync(bool restartExplorer,IProgress<string>? progress=null,CancellationToken cancellationToken=default)
     {
@@ -174,6 +236,7 @@ public sealed class SevenSetup
                 await host.WaitForExplorerAsync(TimeSpan.FromSeconds(45), cancellationToken);
             }
             DesktopController.EnsureOpenShellStarted(progress: progress);
+            DesktopBackend.SyncLiveTaskbarAutoHide(TaskbarPreferences.LoadSaved(desktop.Root).AutoHide);
             DesktopBackend.NotifySettingsChanged();
             DesktopIconOverrides.Refresh();
             cancellationToken.ThrowIfCancellationRequested();

@@ -2,6 +2,18 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.3.9 Preview
+
+- **Restored Genuine Aero Glass Transparency & Fixed Taskbar Auto-Hide Regression (`DesktopProfile.cs`, `DesktopBackend.cs`, `SevenSetup.cs`):**
+  - **Restored Translucent Taskbar & Start Menu + White Tray Icons:** Reverted global `SystemUsesLightTheme` from `1` back to `0` (which in `0.3.8` turned tray icons black and washed out taskbar glass blur even with 3D enabled). Restored Open-Shell Sky Aero tint (`GlassColor=0x93652F`, `GlassOpacity=20`, `TaskbarColor=0x93652F`, `TaskbarOpacity=22`) and softened `TaskbarTexture()` alpha so blurred wallpaper shows clearly behind both taskbar and Start Menu.
+  - **Fixed Taskbar Auto-Hide Read/Persist Bug (`DesktopBackend.cs`, `SevenSetup.cs`):** Passed `Shell_TrayWnd` to `SHAppBarMessage(ABM_GETSTATE)` with `StuckRects3\Settings[8]` fallback and immediate binary persistence on write so killing `explorer.exe` during Apply never reloads a stale auto-hide bit, and re-synced live taskbar auto-hide after Explorer restarts.
+  - **Non-Blocking 3D/DWM Aero Glass Capability Check (`SevenSetup.cs`):** Added an informational check (and RU/EN log warning) when DWM composition is disabled or a software/no-3D VM display driver is detected.
+  - **Named Windows 7 `.theme` & `CurrentTheme` (`DesktopProfile.cs`, `DesktopController.cs`):** Generates WAL-journaled `Assets/WinMim-Windows7.theme` and sets `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\CurrentTheme` so Personalization displays **Windows 7** instead of an unsaved theme and rolls back cleanly.
+- **Native Modules & Final Pre-0.4.0 Polish (`winmim-seven-taskbar` `0.7.0`, `winmim-shell-behavior` `0.13.0`, `uifile-override`, `tools/build_modules.py`, `FirstRunDisclaimerForm.cs`, `WinMim.wxs`):**
+  - **Local Light Flyout Styling Without Breaking Taskbar Glass (`winmim-seven-taskbar` `0.7.0`):** Strips `DarkMode_` theme prefixes strictly on `TaskListThumbnailWnd` / `TaskListOverlayWnd` / `LauncherTipWnd` / `JumpList` windows, hooks `user32!SetWindowCompositionAttribute` to switch dark acrylic to classic Aero blur on thumbnail/overlay windows (never `Shell_TrayWnd`), calls `DWMWA_USE_IMMERSIVE_DARK_MODE=0` + `AllowDarkModeForWindow(FALSE)`, and skips mismatched `TaskbandExtendedUI` shadow parts `11` and `12`.
+  - **Cleaner Folder Context Menu (`winmim-shell-behavior` `0.13.0`):** Removes Open-Shell's `Pin to Start menu (Open-Shell)`, `Pin to Quick access`, and `Pin to Start` clutter on classic shell item menus while strictly preserving **Microsoft Defender** scan items and collapsing duplicate separators.
+  - **Enabled `uifile-override` in `seven` Profile (`tools/own_modules.py`), Auto-Pruned Stale DLLs (`tools/build_modules.py`), Polished Disclaimer & Uninstaller:** Cleared initial textbox selection in `FirstRunDisclaimerForm.cs`, added `<RemoveFolder>` for `INSTALLFOLDER` in `WinMim.wxs`, and auto-pruned superseded `aeroforge-winmim-*.dll` binaries on build.
+
 ## 0.3.8 Preview
 
 - **Windows 7 Comparative VM Audit P1 Fixes (Taskbar, Tray Overflow, Start Menu & Aero Glass):**

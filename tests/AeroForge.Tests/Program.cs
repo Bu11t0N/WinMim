@@ -1812,19 +1812,24 @@ Test("WinMim 0.3.4 Catch-22 deadlock fix, error surfacing, Win7 Control Panel re
     var plan = planner.Build("seven");
 
     var w7Mod = catalog.Modules.Single(m => m.Id == "winmim-seven-taskbar");
-    Assert(w7Mod.Version == "0.6.0", "winmim-seven-taskbar must be upgraded to 0.6.0");
+    Assert(w7Mod.Version == "0.7.0", "winmim-seven-taskbar must be upgraded to 0.7.0");
     var sbMod = catalog.Modules.Single(m => m.Id == "winmim-shell-behavior");
-    Assert(sbMod.Version == "0.12.0", "winmim-shell-behavior must be upgraded to 0.12.0");
+    Assert(sbMod.Version == "0.13.0", "winmim-shell-behavior must be upgraded to 0.13.0");
     Assert(store.VerifyAll(catalog).Length == 0, "All catalog modules must verify cleanly");
 
     string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
     string sbCpp = File.ReadAllText(Path.Combine(repoRoot, "src/WinMim.Native/winmim-shell-behavior.wh.cpp"));
     Assert(!sbCpp.Contains("LoadMenuHook") && !sbCpp.Contains("LoadMenuW"), "winmim-shell-behavior must not hook LoadMenuW");
-    Assert(sbCpp.Contains("TrackPopupMenuExHook") && sbCpp.Contains("TrackPopupMenuHook") && sbCpp.Contains("SHOpenWithDialog"), "winmim-shell-behavior 0.11.0 must clean taskbar menu in TrackPopupMenu/TrackPopupMenuEx hooks and invoke SHOpenWithDialog");
+    Assert(sbCpp.Contains("TrackPopupMenuExHook") && sbCpp.Contains("TrackPopupMenuHook") && sbCpp.Contains("SHOpenWithDialog"), "winmim-shell-behavior 0.13.0 must clean taskbar menu in TrackPopupMenu/TrackPopupMenuEx hooks and invoke SHOpenWithDialog");
 
     string w7Cpp = File.ReadAllText(Path.Combine(repoRoot, "src/WinMim.Native/winmim-seven-taskbar.wh.cpp"));
-    Assert(!w7Cpp.Contains("L\"TaskListThumbnailWnd\""), "winmim-seven-taskbar 0.5.0 must not add WS_THICKFRAME to layered TaskListThumbnailWnd");
-    Assert(w7Cpp.Contains("L\"NotifyIconOverflowWindow\"") && w7Cpp.Contains("Customize..."), "winmim-seven-taskbar 0.5.0 must draw fallback Customize... link on NotifyIconOverflowWindow");
+    int createHookStart = w7Cpp.IndexOf("static HWND WINAPI CreateWindowExW_hook", StringComparison.Ordinal);
+    int createHookEnd = w7Cpp.IndexOf("static void __cdecl CTaskBtnGroup__DrawBar_hook", createHookStart, StringComparison.Ordinal);
+    string createHookBody = w7Cpp[createHookStart..createHookEnd];
+    int thumbBranch = createHookBody.IndexOf("TaskListThumbnailWnd", StringComparison.Ordinal);
+    Assert(thumbBranch >= 0 && !createHookBody[thumbBranch..].Contains("ApplyAeroPopupFrame"),
+        "winmim-seven-taskbar must not add WS_THICKFRAME to layered TaskListThumbnailWnd");
+    Assert(w7Cpp.Contains("L\"NotifyIconOverflowWindow\"") && w7Cpp.Contains("Customize..."), "winmim-seven-taskbar must draw fallback Customize... link on NotifyIconOverflowWindow");
 
     string extCheckRoot = NewState(); Directory.CreateDirectory(extCheckRoot);
     string extStyle = Path.Combine(extCheckRoot, "style.msstyles"), extWall = Path.Combine(extCheckRoot, "wall.png");
@@ -2140,11 +2145,25 @@ Test("WinMim 0.3.8 Seven audit P1 fixes: FLYOUT_LINK, NtUserTrackPopupMenuEx, Sy
     string style = Path.Combine(assets, "style.msstyles"); File.WriteAllBytes(style, [0]);
     string wallpaper = Path.Combine(assets, "Harmony.jpg"); File.WriteAllBytes(wallpaper, [0xFF, 0xD8, 0xFF, 0xD9]);
     var desktopPlan = DesktopProfile.BuildSeven(root, style, wallpaper);
-    Assert(desktopPlan.Changes.Any(c => c.Kind == ChangeKind.Registry && c.Target.EndsWith(@"\Personalize", StringComparison.OrdinalIgnoreCase) && c.ValueName == "SystemUsesLightTheme" && c.Value == "1"),
-        "Seven desktop plan must set SystemUsesLightTheme=1 for light thumbnails and Jump Lists");
+    Assert(desktopPlan.Changes.Any(c => c.Kind == ChangeKind.Registry && c.Target.EndsWith(@"\Personalize", StringComparison.OrdinalIgnoreCase) && c.ValueName == "SystemUsesLightTheme" && c.Value == "0"),
+        "Seven desktop plan must keep SystemUsesLightTheme=0 so Aero glass taskbar blur and white tray icons work properly");
+    Assert(desktopPlan.Changes.Any(c => c.Kind == ChangeKind.Registry && c.Target == DesktopRegistryPolicy.Shell && c.ValueName == "GlassColor" && c.Value == 0x93652F.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+        "Seven desktop plan must use translucent Sky Aero GlassColor=0x93652F");
+    Assert(desktopPlan.Changes.Any(c => c.Kind == ChangeKind.Registry && c.Target == DesktopRegistryPolicy.Shell && c.ValueName == "GlassOpacity" && c.Value == "20"),
+        "Seven desktop plan must use GlassOpacity=20 for see-through Start menu glass");
+    Assert(desktopPlan.Changes.Any(c => c.Kind == ChangeKind.Registry && c.Target == DesktopRegistryPolicy.Shell && c.ValueName == "TaskbarOpacity" && c.Value == "22"),
+        "Seven desktop plan must use TaskbarOpacity=22 for translucent taskbar glass");
+    Assert(desktopPlan.Changes.Any(c => c.Kind == ChangeKind.File && c.Target == "Assets/WinMim-Windows7.theme"),
+        "Seven desktop plan must generate a named WinMim-Windows7.theme file");
+    Assert(desktopPlan.Changes.Any(c => c.Kind == ChangeKind.Registry && c.Target == @"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes" && c.ValueName == "CurrentTheme" && c.Value!.EndsWith(@"\Assets\WinMim-Windows7.theme", StringComparison.OrdinalIgnoreCase)),
+        "Seven desktop plan must set CurrentTheme to WinMim-Windows7.theme");
     Assert(desktopPlan.Changes.Any(c => c.Kind == ChangeKind.File && c.Target == "Assets/Harmony.jpg"),
         "Seven desktop plan must preserve safe original wallpaper filename Harmony.jpg");
     Assert(desktopPlan.Changes.Single(c => c.Kind == ChangeKind.Wallpaper).Value!.EndsWith(@"\ASSETS\HARMONY.JPG", StringComparison.OrdinalIgnoreCase));
+    var currentThemeChange = new Change { Kind = ChangeKind.Registry, Target = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes", ValueName = "CurrentTheme", ValueKind = "String", Value = "" };
+    Assert(DesktopRegistryPolicy.Allows(currentThemeChange), "DesktopRegistryPolicy must allow CurrentTheme");
+    Assert(DesktopController.IsSevenRuntimeMutableChange(new JournalEntry { Change = currentThemeChange }, new ValueState { Exists = true, Kind = "String", Value = "x" }),
+        "IsSevenRuntimeMutableChange must allow CurrentTheme changes during Restore");
 
     // Shared OpenGlass DWM defaults must match identically between HKCU (DesktopProfile) and HKLM (MachineSeven).
     var machinePlan = MachineSeven.Plan(MachineSeven.DefaultProfileId);
@@ -2154,18 +2173,29 @@ Test("WinMim 0.3.8 Seven audit P1 fixes: FLYOUT_LINK, NtUserTrackPopupMenuEx, Sy
         Assert(userDwm.Value == dwm.Value, $"DWM drift for {dwm.ValueName}: HKLM={dwm.Value} vs HKCU={userDwm.Value}");
     }
 
-    // Native source assertions for 0.3.8 fixes.
+    // Native source assertions for 0.3.8 & 0.3.9 fixes.
     string w7Cpp = File.ReadAllText(Path.Combine(repoRoot, "src/WinMim.Native/winmim-seven-taskbar.wh.cpp"));
     Assert(w7Cpp.Contains("iPartId == 3 || iPartId == 4"), "winmim-seven-taskbar must handle FLYOUT_LINK (4) in DrawThemeTextEx_hook");
+    Assert(w7Cpp.Contains("iPartId == 11 || iPartId == 12"), "winmim-seven-taskbar must suppress mismatched shadow parts 11 and 12");
     Assert(w7Cpp.Contains("WM_WINDOWPOSCHANGING"), "winmim-seven-taskbar must clamp NotifyIconOverflowWindow above taskbar");
+    Assert(w7Cpp.Contains("SetWindowCompositionAttribute_hook") && w7Cpp.Contains("StripDarkModePrefixForFlyout"),
+        "winmim-seven-taskbar 0.7.0 must locally apply light Aero flyouts without global SystemUsesLightTheme=1");
 
     string sbCpp = File.ReadAllText(Path.Combine(repoRoot, "src/WinMim.Native/winmim-shell-behavior.wh.cpp"));
     Assert(sbCpp.Contains("NtUserTrackPopupMenuExHook") && sbCpp.Contains("touch keyboard") && sbCpp.Contains("lock the taskbar") && sbCpp.Contains("taskbar settings"),
-        "winmim-shell-behavior 0.12.0 must hook NtUserTrackPopupMenuEx, filter touch keyboard, and match merged taskbar menu items by text");
+        "winmim-shell-behavior 0.13.0 must hook NtUserTrackPopupMenuEx, filter touch keyboard, and match merged taskbar menu items by text");
+    Assert(sbCpp.Contains("CleanShellItemContextMenu") && sbCpp.Contains("defender"),
+        "winmim-shell-behavior 0.13.0 must clean folder context menu clutter while preserving Microsoft Defender");
     int cleanStart = sbCpp.IndexOf("void CleanTaskbarMenu", StringComparison.Ordinal);
     int cleanEnd = sbCpp.IndexOf("BOOL WINAPI TrackPopupMenuExHook", cleanStart, StringComparison.Ordinal);
     string cleanBody = sbCpp[cleanStart..cleanEnd];
-    Assert(cleanBody.All(ch => ch <= 127), "CleanTaskbarMenu must use \\uXXXX escapes with no raw non-ASCII characters");
+    Assert(cleanBody.All(ch => ch <= 127), "CleanTaskbarMenu and CleanShellItemContextMenu must use \\uXXXX escapes with no raw non-ASCII characters");
+
+    // TaskbarBackend read/write sanity check (must handle live or StuckRects3 state cleanly).
+    string backendCs = File.ReadAllText(Path.Combine(repoRoot, "src/AeroForge.Core/DesktopBackend.cs"));
+    Assert(backendCs.Contains("TryReadStuckRectsAutoHide") && backendCs.Contains("PersistStuckRectsAutoHide") && backendCs.Contains("SyncLiveTaskbarAutoHide"),
+        "DesktopBackend must read/persist StuckRects3 auto-hide bit and sync live Shell_TrayWnd state");
+    Assert(plan.Modules.Contains("uifile-override"), "Seven profile must enable uifile-override for shellstyle UIFILE overrides");
 });
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;

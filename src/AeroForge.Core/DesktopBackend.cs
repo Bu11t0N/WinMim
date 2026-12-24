@@ -96,8 +96,17 @@ public sealed class DesktopBackend(string root,bool preserveStyleMetrics=false) 
         }
         if(change.Kind==ChangeKind.TaskbarState)
         {
-            var data=new AppBarData{Size=(uint)Marshal.SizeOf<AppBarData>()};
-            return new(){Exists=true,Kind="TaskbarState",Value=(SHAppBarMessage(4,ref data).ToUInt64()&1).ToString(System.Globalization.CultureInfo.InvariantCulture)};
+            IntPtr tray=FindWindowW("Shell_TrayWnd",null);
+            if(tray!=IntPtr.Zero)
+            {
+                var data=new AppBarData{Size=(uint)Marshal.SizeOf<AppBarData>(),Window=tray};
+                uint live=(uint)(SHAppBarMessage(4,ref data).ToUInt64()&1);
+                return new(){Exists=true,Kind="TaskbarState",Value=live.ToString(System.Globalization.CultureInfo.InvariantCulture)};
+            }
+            if(TryReadStuckRectsAutoHide(out uint persisted))
+                return new(){Exists=true,Kind="TaskbarState",Value=persisted.ToString(System.Globalization.CultureInfo.InvariantCulture)};
+            var fallbackData=new AppBarData{Size=(uint)Marshal.SizeOf<AppBarData>()};
+            return new(){Exists=true,Kind="TaskbarState",Value=(SHAppBarMessage(4,ref fallbackData).ToUInt64()&1).ToString(System.Globalization.CultureInfo.InvariantCulture)};
         }
         if (change.Kind == ChangeKind.VisualStyle)
         {
@@ -147,12 +156,21 @@ public sealed class DesktopBackend(string root,bool preserveStyleMetrics=false) 
         if(change.Kind==ChangeKind.TaskbarState)
         {
             if(!state.Exists || state.Kind!="TaskbarState" || !uint.TryParse(state.Value,out uint bits) || bits>1)throw new InvalidDataException("Invalid taskbar snapshot");
-            var data=new AppBarData{Size=(uint)Marshal.SizeOf<AppBarData>(),Window=FindWindowW("Shell_TrayWnd",null)};
-            // Only own ABS_AUTOHIDE. Modern Windows does not retain ABS_ALWAYSONTOP.
-            ulong previous=SHAppBarMessage(4,ref data).ToUInt64();
-            data.Parameter=new IntPtr((long)((previous&~1UL)|bits));
-            if(data.Window==IntPtr.Zero)throw new InvalidOperationException("Панель задач не найдена.");
-            SHAppBarMessage(10,ref data);return;
+            IntPtr tray=FindWindowW("Shell_TrayWnd",null);
+            bool persisted=PersistStuckRectsAutoHide(bits);
+            if(tray!=IntPtr.Zero)
+            {
+                var data=new AppBarData{Size=(uint)Marshal.SizeOf<AppBarData>(),Window=tray};
+                // Only own ABS_AUTOHIDE. Modern Windows does not retain ABS_ALWAYSONTOP.
+                ulong previous=SHAppBarMessage(4,ref data).ToUInt64();
+                data.Parameter=new IntPtr((long)((previous&~1UL)|bits));
+                SHAppBarMessage(10,ref data);
+            }
+            else if(!persisted)
+            {
+                throw new InvalidOperationException("Панель задач не найдена.");
+            }
+            return;
         }
         if (change.Kind == ChangeKind.VisualStyle)
         {
@@ -208,6 +226,64 @@ public sealed class DesktopBackend(string root,bool preserveStyleMetrics=false) 
             return;
         }
         filesAndRegistry.Write(change,state);
+    }
+    private const string StuckRects3SubKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3";
+    internal static bool TryReadStuckRectsAutoHide(out uint bit)
+    {
+        bit = 0;
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(StuckRects3SubKey, false);
+            if (key?.GetValue("Settings") is byte[] bytes && bytes.Length >= 9)
+            {
+                bit = (uint)(bytes[8] & 1);
+                return true;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            WinMimLog.Warn("DesktopBackend", "Could not read StuckRects3 taskbar auto-hide state.", ex);
+        }
+        return false;
+    }
+    internal static bool PersistStuckRectsAutoHide(uint bit)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(StuckRects3SubKey, true);
+            if (key?.GetValue("Settings") is byte[] bytes && bytes.Length >= 9)
+            {
+                byte updated = (byte)((bytes[8] & ~1) | ((int)bit & 1));
+                if (bytes[8] != updated)
+                {
+                    bytes[8] = updated;
+                    key.SetValue("Settings", bytes, RegistryValueKind.Binary);
+                }
+                return true;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            WinMimLog.Warn("DesktopBackend", "Could not persist StuckRects3 taskbar auto-hide state.", ex);
+        }
+        return false;
+    }
+    public static bool SyncLiveTaskbarAutoHide(bool autoHide)
+    {
+        uint desired = autoHide ? 1u : 0u;
+        bool persisted = PersistStuckRectsAutoHide(desired);
+        IntPtr tray = FindWindowW("Shell_TrayWnd", null);
+        if (tray == IntPtr.Zero)
+            return persisted;
+        var data = new AppBarData { Size = (uint)Marshal.SizeOf<AppBarData>(), Window = tray };
+        ulong current = SHAppBarMessage(4, ref data).ToUInt64();
+        if ((current & 1UL) != desired)
+        {
+            data.Parameter = new IntPtr((long)((current & ~1UL) | desired));
+            SHAppBarMessage(10, ref data);
+            WinMimLog.Info("DesktopBackend", $"Synced live taskbar auto-hide state from {current & 1UL} to {desired}.");
+        }
+        return true;
     }
     public static void NotifySettingsChanged()
     {

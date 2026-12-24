@@ -133,6 +133,9 @@ public sealed class DesktopController
         if (target.Equals(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", StringComparison.OrdinalIgnoreCase)
             && change.ValueName is "EnableTransparency" or "AppsUseLightTheme" or "SystemUsesLightTheme")
             return true;
+        if (target.Equals(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes", StringComparison.OrdinalIgnoreCase)
+            && change.ValueName.Equals("CurrentTheme", StringComparison.OrdinalIgnoreCase))
+            return true;
         if (target.Equals(DesktopRegistryPolicy.Advanced, StringComparison.OrdinalIgnoreCase)
             && change.ValueName is "ShowStatusBar" or "ShowTaskViewButton" or "TaskbarSmallIcons" or "TaskbarGlomLevel" or "MMTaskbarGlomLevel" or "TaskbarSizeMove" or "DisablePreviewDesktop" or "LaunchTo")
             return true;
