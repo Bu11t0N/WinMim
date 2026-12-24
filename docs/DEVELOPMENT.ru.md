@@ -19,9 +19,9 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 - **CLI:** `build/cli/AeroForge.Cli.exe`
 - **Единый `.exe`-установщик (WiX Burn + загрузчик .NET 10):**
   ```powershell
-  .\tools\build-installer.ps1 -Wix путь\к\wix.exe -Output build\installer\WinMim-Preview-0.3.6-x64-Setup.exe
+  .\tools\build-installer.ps1 -Wix путь\к\wix.exe -Output build\installer\WinMim-Preview-0.3.7-x64-Setup.exe
   ```
-  Релизы WinMim выпускаются только в формате единого `.exe`-установщика (`WinMim-Preview-<Версия>-x64-Setup.exe`): он содержит внутренний пакет установки без публикации отдельного `.msi`, задаёт `ARPPRODUCTICON` (`assets/branding/WinMim.ico`), при необходимости сам ставит .NET 10 Desktop Runtime (x64), чисто обновляет предыдущую версию (`MajorUpgrade`) и перед удалением запускает `WinMim.exe --uninstall-restore`. Пакеты ресурсов (`content/xp/pack-source.json`, `content/seven/pack-source.json`) собираются скриптами `tools/pack_xp_theme.py` и `tools/pack_seven_theme.py`.
+  Релизы WinMim выпускаются только в формате единого `.exe`-установщика (`WinMim-Preview-<Версия>-x64-Setup.exe`): он содержит внутренний пакет установки без публикации отдельного `.msi`, использует локализованную тему RU/EN (`installer/WinMimBundleTheme.xml`, `WinMimBundleTheme*.wxl`), добавляет двуязычный дисклеймер и инструкцию по точке восстановления в `LICENSE.rtf`, задаёт `ARPPRODUCTICON` (`assets/branding/WinMim.ico`), предлагает флажки **«Создать ярлык на рабочем столе»** и **«Запускать WinMim при старте Windows»**, при необходимости сам ставит .NET 10 Desktop Runtime (x64), чисто обновляет предыдущую версию (`MajorUpgrade`) и перед удалением запускает `WinMim.exe --uninstall-restore --ui-level [WINMIM_BUNDLE_UI]` (возвращает оформление и предлагает удалить сторонние программы и файлы после освобождения `_MSIExecute`). Пакеты ресурсов (`content/xp/pack-source.json`, `content/seven/pack-source.json`) собираются скриптами `tools/pack_xp_theme.py` и `tools/pack_seven_theme.py`.
 
 ## Структура проекта
 

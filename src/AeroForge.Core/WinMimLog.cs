@@ -29,6 +29,8 @@ public static class WinMimLog
 
     public static string InstallerMirrorDirectory => Path.Combine(UserDirectory, "Installer");
 
+    public static string SystemMirrorDirectory => Path.Combine(UserDirectory, "System");
+
     public static string ActiveDirectory
     {
         get
@@ -243,23 +245,31 @@ public static class WinMimLog
 
     public static int MirrorRecentInstallerLogs(string? tempDirectory = null, string? mirrorDirectory = null)
     {
+        return MirrorLogPattern(tempDirectory ?? Path.GetTempPath(), mirrorDirectory ?? InstallerMirrorDirectory, "WinMim-Setup*.log");
+    }
+
+    public static int MirrorRecentMachineLogs(string? machineDirectory = null, string? mirrorDirectory = null)
+    {
+        return MirrorLogPattern(machineDirectory ?? MachineDirectory, mirrorDirectory ?? SystemMirrorDirectory, "cli-*.log");
+    }
+
+    private static int MirrorLogPattern(string sourceDir, string destDir, string pattern)
+    {
         int copied = 0;
         try
         {
-            string temp = tempDirectory ?? Path.GetTempPath();
-            if (!Directory.Exists(temp)) return 0;
-            string dest = mirrorDirectory ?? InstallerMirrorDirectory;
+            if (!Directory.Exists(sourceDir)) return 0;
             DateTime cutoff = DateTime.UtcNow.AddDays(-7);
             const long maxLogBytes = 4L * 1024 * 1024;
-            foreach (string file in Directory.EnumerateFiles(temp, "WinMim-Setup*.log"))
+            foreach (string file in Directory.EnumerateFiles(sourceDir, pattern))
             {
                 try
                 {
                     var info = new FileInfo(file);
                     if (!info.Exists || info.Length == 0 || info.Length > maxLogBytes || info.LastWriteTimeUtc < cutoff)
                         continue;
-                    Directory.CreateDirectory(dest);
-                    string target = Path.Combine(dest, info.Name);
+                    Directory.CreateDirectory(destDir);
+                    string target = Path.Combine(destDir, info.Name);
                     if (File.Exists(target))
                     {
                         var targetInfo = new FileInfo(target);

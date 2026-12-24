@@ -2,11 +2,11 @@
 
 [Русский](SEVEN-IMPLEMENTATION.ru.md) · [Windows XP Mode](XP-IMPLEMENTATION.md) · [WinMim on GitHub](https://github.com/Bu11t0N/WinMim)
 
-The Windows 7 mode in **WinMim 0.3.6 Preview** transforms Windows 10 x64 (19041–19045) into an authentic **Windows 7 Aero** desktop out of the box in a single **Select Theme → Apply** workflow. Following WinMim's **native-first** architecture, it combines Windhawk shell hooks (including WinMim's original **`winmim-seven-taskbar` `0.5.0`** and **`winmim-shell-behavior` `0.11.0`**), signed **OpenGlass** DWM Aero glass blur, **SecureUxTheme**, **Open-Shell** (`Win7` style with custom glossy Orb and translucent taskbar), and the curated **Windows 7 Aero Resource Pack (`WinMim-Seven-Pack-0.3.1.zip`)**, with full WAL transaction logging, end-to-end diagnostic logs, and one-click recovery.
+The Windows 7 mode in **WinMim 0.3.7 Preview** transforms Windows 10 x64 (19041–19045) into an authentic **Windows 7 Aero** desktop out of the box in a single **Select Theme → Apply** workflow. Following WinMim's **native-first** architecture, it combines Windhawk shell hooks (including WinMim's original **`winmim-seven-taskbar` `0.5.0`** and **`winmim-shell-behavior` `0.11.0`**), signed **OpenGlass** DWM Aero glass blur, **SecureUxTheme**, **Open-Shell** (`Win7` style with custom glossy Orb and translucent taskbar), and the curated **Windows 7 Aero Resource Pack (`WinMim-Seven-Pack-0.3.1.zip`)**, with full WAL transaction logging, end-to-end diagnostic logs, and one-click recovery.
 
 ## Quick Start (One-Click Flow)
 
-1. Install WinMim using **`WinMim-Preview-0.3.6-x64-Setup.exe`** (automatically installs **Microsoft .NET 10 Desktop Runtime (x64)** if missing and upgrades cleanly in-place).
+1. Install WinMim using **`WinMim-Preview-0.3.7-x64-Setup.exe`** (automatically installs **Microsoft .NET 10 Desktop Runtime (x64)** if missing and upgrades cleanly in-place).
 2. Launch WinMim **as a standard user (not elevated)**.
 3. Select **Windows 7** and click **Apply** — WinMim automatically:
    - Restores any previously active conflicting WinMim theme (if switching from XP/Classic)

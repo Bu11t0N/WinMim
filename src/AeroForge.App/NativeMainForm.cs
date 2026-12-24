@@ -34,6 +34,7 @@ public sealed class NativeMainForm : F.Form
     private readonly F.Button sevenComponents = Button(UiText.Get("NativeMainForm.Windows7COmponents"));
     private readonly F.Button retroFiles = Button(UiText.Get("NativeMainForm.WinMimFiles"));
     private readonly List<F.TabPage> extraPages = [];
+    private F.TabPage settingsPage = null!;
     private F.Button advanced = null!;
     private bool showAdvanced;
     private readonly F.ListView modules=List(UiText.Get("NativeMainForm.Module"),280,UiText.Get("NativeMainForm.Category"),150,UiText.Get("NativeMainForm.Version"),90,UiText.Get("NativeMainForm.Status2"),200);
@@ -58,8 +59,10 @@ public sealed class NativeMainForm : F.Form
     {
         Text=ProductTitle;Icon=D.Icon.ExtractAssociatedIcon(Environment.ProcessPath!)??D.SystemIcons.Application;AutoScaleMode=F.AutoScaleMode.Font;
         Font=D.SystemFonts.MessageBoxFont;StartPosition=F.FormStartPosition.CenterScreen;
-        Size=new(960,720);MinimumSize=new(720,540);
-        var area=F.Screen.PrimaryScreen!.WorkingArea;Size=new(Math.Min(Width,area.Width),Math.Min(Height,area.Height));
+        Size=new(920,660);MinimumSize=new(680,480);
+        var area=F.Screen.PrimaryScreen!.WorkingArea;
+        MinimumSize=new(Math.Min(MinimumSize.Width,area.Width),Math.Min(MinimumSize.Height,area.Height));
+        Size=new(Math.Min(Width,Math.Max(MinimumSize.Width,area.Width-24)),Math.Min(Height,Math.Max(MinimumSize.Height,area.Height-48)));
         catalog=store.Load();profile=catalog.Profiles.First(p=>p.Id=="seven");
         string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"AeroForge");
         host=new(Path.Combine(root,"Host"),catalog);
@@ -130,7 +133,7 @@ public sealed class NativeMainForm : F.Form
         advanced = Button(UiText.Get("NativeMainForm.AdVanced"));
         advanced.Click += (_, _) => SetAdvanced(tabs.TabCount == 1);
         var settings = Button(UiText.Get("Language.Tab"));
-        settings.Click += (_, _) => SelectPage(7);
+        settings.Click += (_, _) => { SetAdvanced(true); tabs.SelectedTab = settingsPage; };
         var checkUpdates = Button(UiText.Get("Updater.Button"));
         checkUpdates.Click += async (_, _) => await CheckAndInstallUpdateAsync();
         actions.Controls.AddRange([applyTheme, restoreTheme, prepare, check, checkUpdates, settings, advanced]);
@@ -557,6 +560,8 @@ public sealed class NativeMainForm : F.Form
         var desktopUndo=Button(UiText.Get("NativeMainForm.RestoreAppearance"));desktopUndo.Click+=async(_,_)=>await Run(async(_,progress)=>{await host.WithDesktopStoppedAsync(host.StopAsync);var result=await Task.Run(()=>desktop.Restore(progress));status.Text=UiText.Get("NativeMainForm.AppearanceRecovery")+result.Status+UiText.Get("NativeMainForm.ExternalComponentsAreStillInstalled");});actions.Controls.Add(desktopUndo);
         var machineUndo=Button(UiText.Get("NativeMainForm.RestoreSevenSystemSettings"));machineUndo.Click+=async(_,_)=>await Run(async(_,_)=>{await new MachineSeven().RestoreElevatedAsync();status.Text=UiText.Get("NativeMainForm.SevenSystemSettingsRestored");});actions.Controls.Add(machineUndo);
         var openLogs=Button(UiText.Get("NativeMainForm.OpenLogs"));openLogs.Click+=(_,_)=>OpenLogsFolder();actions.Controls.Add(openLogs);
+        var restorePointBtn=Button(UiText.Get("Recovery.CreateRestorePoint"));restorePointBtn.Click+=(_,_)=>ShowDisclaimerDialog();actions.Controls.Add(restorePointBtn);
+        var cleanupBtn=Button(UiText.Get("Recovery.CleanupComponents"));cleanupBtn.Click+=async(_,_)=>await RunInAppCleanupAsync();actions.Controls.Add(cleanupBtn);
         history.SelectedIndexChanged+=(_,_)=>Try(()=>{if(history.SelectedItems.Count>0 && history.SelectedItems[0].Tag is Receipt r)detail.Text=r.FilePath+Environment.NewLine+r.Error+Environment.NewLine+string.Join(Environment.NewLine,transactions.ReadErrors(r.FilePath));});
         page.Controls.Add(history);page.Controls.Add(detail);page.Controls.Add(actions);
     }
@@ -644,6 +649,7 @@ public sealed class NativeMainForm : F.Form
     private void LanguagePage()
     {
         var page = Page(UiText.Get("Language.Tab"));
+        settingsPage = page;
         var settings = Flow(true);
         settings.Controls.Add(Label(UiText.Get("Language.Label")));
         var choice = new F.ComboBox { DropDownStyle = F.ComboBoxStyle.DropDownList, Width = 180 };
@@ -655,11 +661,101 @@ public sealed class NativeMainForm : F.Form
         var save = Button(UiText.Get("Language.Save"));
         save.Click += (_, _) => Try(() =>
         {
-            UiText.SaveLanguage(choice.SelectedIndex == 1 ? "en" : "ru");
+            string chosen = choice.SelectedIndex == 1 ? "en" : "ru";
+            bool changed = !string.Equals(chosen, UiText.Language, StringComparison.OrdinalIgnoreCase);
+            UiText.SaveLanguage(chosen);
             status.Text = UiText.Get("Language.Saved");
+            if (changed && F.MessageBox.Show(this, UiText.Get("Language.RestartNowPrompt"), "WinMim", F.MessageBoxButtons.YesNo, F.MessageBoxIcon.Question) == F.DialogResult.Yes)
+            {
+                Process.Start(new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = true })?.Dispose();
+                Close();
+            }
         });
         settings.Controls.Add(save);
+
+        var autostartCheck = Check(UiText.Get("Autostart.CheckboxLabel"), AppAutostart.IsEnabled());
+        autostartCheck.Margin = new F.Padding(3, 18, 3, 2);
+        autostartCheck.CheckedChanged += (_, _) => Try(() =>
+        {
+            AppAutostart.SetEnabled(autostartCheck.Checked);
+            status.Text = UiText.Get(autostartCheck.Checked ? "Autostart.EnabledStatus" : "Autostart.DisabledStatus");
+        });
+        settings.Controls.Add(autostartCheck);
+        settings.Controls.Add(Label(UiText.Get("Autostart.Hint")));
+
+        var maintenance = Flow();
+        maintenance.Margin = new F.Padding(0, 14, 0, 0);
+        var cleanup = Button(UiText.Get("Cleanup.OpenButton"));
+        cleanup.Click += async (_, _) => await RunInAppCleanupAsync();
+        var restoreGuide = Button(UiText.Get("Recovery.CreateRestorePoint"));
+        restoreGuide.Click += (_, _) => ShowDisclaimerDialog();
+        maintenance.Controls.Add(cleanup);
+        maintenance.Controls.Add(restoreGuide);
+        settings.Controls.Add(maintenance);
+
         page.Controls.Add(settings);
+    }
+
+    private void ShowDisclaimerDialog()
+    {
+        using var dialog = new FirstRunDisclaimerForm(requireAcceptance: false);
+        dialog.ShowDialog(this);
+    }
+
+    private async Task RunInAppCleanupAsync()
+    {
+        CleanupInventory inventory;
+        try { inventory = ComponentCleanup.Inspect(); }
+        catch (Exception ex) { Error(ex); return; }
+        bool hasActive = HasAnyRecoveryWork();
+        using var dialog = new UninstallOptionsForm(UninstallOptionsMode.InAppCleanup, inventory, hasActive);
+        if (dialog.ShowDialog(this) != F.DialogResult.OK) return;
+        var selection = dialog.Selection;
+        if (!selection.AnySelected)
+        {
+            status.Text = UiText.Get("Cleanup.NothingSelected");
+            return;
+        }
+        CleanupReport? report = null;
+        await Run(async (_, progress) =>
+        {
+            progress.Report(UiText.Get("Cleanup.InProgress"));
+            if (selection.RequiresElevation)
+            {
+                string cli = DesktopController.FindHelper() ?? throw new FileNotFoundException(UiText.Get("MachineSeven.TheWinMimCLIIsMissingFromThe"));
+                var start = new ProcessStartInfo(cli) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
+                start.ArgumentList.Add("cleanup-components");
+                if (selection.RemoveOpenShell) start.ArgumentList.Add("--remove-openshell");
+                if (selection.RemoveSecureUxTheme) start.ArgumentList.Add("--remove-secureuxtheme");
+                if (selection.RemoveOpenGlass) start.ArgumentList.Add("--remove-openglass");
+                if (selection.RemoveDownloadedFiles) start.ArgumentList.Add("--remove-files");
+                if (selection.RemoveAppData) start.ArgumentList.Add("--remove-data");
+                start.ArgumentList.Add("--user-data");
+                start.ArgumentList.Add(ComponentCleanup.DefaultUserDataDirectory);
+                start.ArgumentList.Add("--accept-experimental");
+                using var proc = Process.Start(start) ?? throw new IOException(UiText.Get("MachineSeven.CouldNotStartTheSystemAdapter"));
+                await proc.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(5));
+                if (proc.ExitCode != 0)
+                    throw new IOException($"cleanup-components exited with code {proc.ExitCode}.");
+                report = new CleanupReport([], [], RebootRecommended: selection.RemoveSecureUxTheme);
+            }
+            else
+            {
+                report = await Task.Run(() => ComponentCleanup.ExecuteInProcessAsync(selection, progress));
+            }
+        }, cancellable: false);
+
+        if (report is not null && !IsDisposed)
+        {
+            string message = UiText.Get("Cleanup.DoneMessage");
+            if (report.Errors.Length > 0)
+                message += Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, report.Errors);
+            if (report.RebootRecommended)
+                message += Environment.NewLine + Environment.NewLine + UiText.Get("Cleanup.RebootNote");
+            F.MessageBox.Show(this, message, UiText.Get("Cleanup.DoneTitle"), F.MessageBoxButtons.OK,
+                report.Errors.Length == 0 ? F.MessageBoxIcon.Information : F.MessageBoxIcon.Warning);
+            status.Text = UiText.Get("Cleanup.DoneTitle");
+        }
     }
 
     private void AboutPage()
@@ -669,18 +765,24 @@ public sealed class NativeMainForm : F.Form
         body.Controls.Add(Label(UiText.Get("NativeMainForm.WinMimCodeIsGPL30Third")));
         body.Controls.Add(Label(UiText.Get("NativeMainForm.WinMimUsesStandardWindowsControlsAndThe")));
         body.Controls.Add(Label(WindowsBackend.Inspect().Summary));
-        var repoLink=new F.LinkLabel{AutoSize=true,Text=UiText.Get("NativeMainForm.RepositoryLinkLabel")+" "+AppUpdater.RepositoryUrl,Margin=new F.Padding(3,6,3,8)};
+        var repoLink=new F.LinkLabel{AutoSize=true,Text=UiText.Get("NativeMainForm.RepositoryLinkLabel")+" "+AppUpdater.RepositoryUrl,Margin=new F.Padding(3,6,3,4)};
         repoLink.Links.Add(repoLink.Text.IndexOf(AppUpdater.RepositoryUrl,StringComparison.Ordinal),AppUpdater.RepositoryUrl.Length,AppUpdater.RepositoryUrl);
         repoLink.LinkClicked+=(_,_)=>Try(()=>Process.Start(new ProcessStartInfo(AppUpdater.RepositoryUrl){UseShellExecute=true}));
         body.Controls.Add(repoLink);
+        var issuesLink=new F.LinkLabel{AutoSize=true,Text=UiText.Get("About.ReportBug")+" "+AppUpdater.IssuesUrl,Margin=new F.Padding(3,2,3,8)};
+        issuesLink.Links.Add(issuesLink.Text.IndexOf(AppUpdater.IssuesUrl,StringComparison.Ordinal),AppUpdater.IssuesUrl.Length,AppUpdater.IssuesUrl);
+        issuesLink.LinkClicked+=(_,_)=>Try(()=>Process.Start(new ProcessStartInfo(AppUpdater.IssuesUrl){UseShellExecute=true}));
+        body.Controls.Add(issuesLink);
         var verify=Button(UiText.Get("NativeMainForm.VerifyFiles"));verify.Click+=async(_,_)=>await Run(async(_,_)=>{var errors=await Task.Run(()=>store.VerifyAll(catalog));status.Text=errors.Length==0?UiText.Get("NativeMainForm.AllChecksumsMatch"):string.Join("; ",errors);});body.Controls.Add(verify);
         var diagnostics=Button(UiText.Get("NativeMainForm.SaveDiagnostics"));diagnostics.Click+=(_,_)=>Try(()=>{using var save=new F.SaveFileDialog{Filter="JSON|*.json",FileName="winmim-diagnostics.json"};if(save.ShowDialog(this)==F.DialogResult.OK)JsonFile.Write(save.FileName,new{version=catalog.Version,host=WindowsBackend.Inspect(),contentErrors=store.VerifyAll(catalog),receipts=transactions.History(false).Select(r=>new{r.Id,r.Status,r.Created}),logsDirectory=WinMimLog.UserDirectory,machineLogsDirectory=WinMimLog.MachineDirectory,recentLogTail=WinMimLog.ReadRecentTail(80)});});body.Controls.Add(diagnostics);
         var openLogsAbout=Button(UiText.Get("NativeMainForm.OpenLogs"));openLogsAbout.Click+=(_,_)=>OpenLogsFolder();body.Controls.Add(openLogsAbout);
+        var showDisclaimer=Button(UiText.Get("About.ShowDisclaimer"));showDisclaimer.Click+=(_,_)=>ShowDisclaimerDialog();body.Controls.Add(showDisclaimer);
         var sources=Button(UiText.Get("NativeMainForm.ModuleSourceCode"));sources.Click+=(_,_)=>Try(()=>Process.Start(new ProcessStartInfo("https://github.com/ramensoftware/windhawk-mods/tree/"+catalog.SourceCommit){UseShellExecute=true}));body.Controls.Add(sources);page.Controls.Add(body);
     }
     private void OpenLogsFolder()=>Try(()=>
     {
         WinMimLog.MirrorRecentInstallerLogs();
+        WinMimLog.MirrorRecentMachineLogs();
         Directory.CreateDirectory(WinMimLog.UserDirectory);
         Process.Start(new ProcessStartInfo("explorer.exe"){Arguments=$"\"{WinMimLog.UserDirectory}\"",UseShellExecute=true})?.Dispose();
     });

@@ -2,6 +2,15 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.3.7 Preview
+
+- **Installer & Uninstaller Overhaul, First-Run Disclaimer, Autostart, In-App Cleanup & Bug Fixes:**
+  - **Optional Component & File Removal in Uninstaller & App (`ComponentCleanup.cs`, `UninstallOptionsForm.cs`, `AeroForge.Cli cleanup-components`):** Interactive uninstall now presents a dialog to optionally remove **Open-Shell**, **SecureUxTheme**, **OpenGlass** (stopping `OpenGlassHost` and cleaning `Configure OpenGlass.lnk`), downloaded theme packs/updates/cache, and WinMim settings/logs. Post-MSI cleanup runs in a detached self-deleting script that waits for `Global\_MSIExecute` to avoid Windows Installer `ERROR 1618`. The same cleanup dialog is available inside **Settings** and **Recovery**.
+  - **First-Run Disclaimer & Windows Restore Point Guide (`FirstRunDisclaimerForm.cs`, `AppSettings.cs`, `tools/build-installer.ps1`):** Added a bilingual disclaimer in the installer RTF (Unicode-escaped for clean Cyrillic rendering) and a one-time first-run dialog explaining Preview risks, recommending a VM or Windows Restore Point, providing a 4-step `SystemPropertiesProtection.exe` guide with a launch button, and linking directly to GitHub Issues (`https://github.com/Bu11t0N/WinMim/issues`).
+  - **Localized WiX 6 Burn Installer Options (`WinMimBundle.wxs`, `WinMimBundleTheme.xml`, `WinMimBundleTheme*.wxl`, `WinMim.wxs`):** Added custom Russian/English Burn theme with the 64×64 WinMim logo, **Create a Desktop shortcut** (checked by default), **Start WinMim when Windows starts** (unchecked by default), **Launch** button after setup, and uninstall explanation on the Modify page.
+  - **App Autostart Toggle (`AppAutostart.cs`, `NativeMainForm.cs`, `App.xaml.cs`):** Stores `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\WinMimApp` separately from `AeroForge` (`--resume-shell`), automatically cleared on uninstall.
+  - **UX & Bug Fixes:** Fixed premature `HttpClient`/`SocketsHttpHandler` disposal during streaming downloads via `WinMimHttp.OwnedHttpResponse`; avoided disposing `SslStream`'s `X509Certificate2` in `CaptureTlsDiagnostic`; added `WinMimLog.MirrorRecentMachineLogs()` so **Open logs folder** mirrors `cli-*.log` into `Logs\System\`; added `--sync-xp-theme` error logging; clamped main window height/width on `1024×768` screens; replaced hardcoded `SelectPage(7)` with `settingsPage`; added immediate restart prompt after language change; added **Report a bug (GitHub Issues)** link and disclaimer button on **About**. Reuses **`WinMim-Seven-Pack-0.3.1.zip`** and **`WinMim-XP-Pack-0.2.9.zip`** unchanged.
+
 ## 0.3.6 Preview
 
 - **P0 Restore `"Access Denied"` Fix, Visual Style Verification Retry, XP-Only `ThemeWatcher` & Exclusive Log Appends (`DesktopController.cs`, `DesktopBackend.cs`, `WinMimLog.cs`, `winmim-shell-behavior.wh.cpp` `0.11.0`):**

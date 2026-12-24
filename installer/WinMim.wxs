@@ -6,6 +6,9 @@
            Scope="perMachine">
     <MajorUpgrade DowngradeErrorMessage="A newer version of WinMim Preview is already installed." />
     <MediaTemplate EmbedCab="yes" />
+    <Property Id="INSTALLDESKTOPSHORTCUT" Value="1" Secure="yes" />
+    <Property Id="ENABLEAPPAUTOSTART" Value="0" Secure="yes" />
+    <Property Id="WINMIM_BUNDLE_UI" Value="0" Secure="yes" />
     <Property Id="WINMIMWINDOWSMAJOR" Secure="yes">
       <RegistrySearch Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
                       Name="CurrentMajorVersionNumber" Type="raw" Bitness="always64" />
@@ -21,6 +24,15 @@
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/Bu11t0N/WinMim" />
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="WinMim" />
+    </StandardDirectory>
+    <StandardDirectory Id="DesktopFolder">
+      <Component Id="DesktopShortcut" Guid="{9F43C2B8-1748-4C0E-B39C-6F21A920E5D7}"
+                 Condition='INSTALLDESKTOPSHORTCUT = "1"'>
+        <Shortcut Id="WinMimDesktopShortcut" Name="WinMim Preview" Target="[INSTALLFOLDER]WinMim.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKLM" Key="Software\WinMim" Name="DesktopShortcutInstalled"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
       <Directory Id="WINMIMMENU" Name="WinMim Preview">
@@ -39,17 +51,26 @@
     </StandardDirectory>
     <Feature Id="WinMim" Title="WinMim Preview" Level="1">
       <ComponentRef Id="StartShortcuts" />
+      <ComponentRef Id="DesktopShortcut" />
       <Files Directory="INSTALLFOLDER" Include="$(var.Payload)\**" />
     </Feature>
     <CustomAction Id="WinMimRestoreOnUninstall"
                   Directory="INSTALLFOLDER"
-                  ExeCommand='"[INSTALLFOLDER]WinMim.exe" --uninstall-restore'
+                  ExeCommand='"[INSTALLFOLDER]WinMim.exe" --uninstall-restore --ui-level [WINMIM_BUNDLE_UI]'
+                  Execute="immediate"
+                  Return="ignore" />
+    <CustomAction Id="WinMimSetAutostartOnInstall"
+                  Directory="INSTALLFOLDER"
+                  ExeCommand='"[INSTALLFOLDER]WinMim.exe" --set-autostart 1'
                   Execute="immediate"
                   Return="ignore" />
     <InstallExecuteSequence>
       <Custom Action="WinMimRestoreOnUninstall"
               Before="InstallValidate"
               Condition='REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE' />
+      <Custom Action="WinMimSetAutostartOnInstall"
+              After="InstallFinalize"
+              Condition='ENABLEAPPAUTOSTART = "1" AND NOT Installed AND NOT REMOVE' />
     </InstallExecuteSequence>
     <ui:WixUI Id="WixUI_Minimal" />
     <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />

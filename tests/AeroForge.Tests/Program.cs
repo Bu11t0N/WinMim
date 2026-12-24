@@ -2005,6 +2005,107 @@ Test("WinMim 0.3.6 Restore Access Denied fix, visual style verification retry, X
         WinMimLog.Configure("winmim");
     }
 });
+Test("WinMim 0.3.7 disclaimer settings, autostart isolation, component cleanup, HTTP ownership, and installer options", () =>
+{
+    string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+
+    // 1. AppSettings persists disclaimer acceptance and tolerates corrupt JSON.
+    string settingsPath = Path.Combine(NewState(), "app-settings.json");
+    Assert(!AppSettings.IsDisclaimerAccepted(settingsPath));
+    AppSettings.MarkDisclaimerAccepted(settingsPath, "0.3.7");
+    var loadedSettings = AppSettings.Load(settingsPath);
+    Assert(loadedSettings.DisclaimerAccepted && loadedSettings.DisclaimerAcceptedVersion == "0.3.7");
+    File.WriteAllText(settingsPath, "{not valid json");
+    Assert(!AppSettings.IsDisclaimerAccepted(settingsPath), "Corrupt app-settings.json must safely fall back to unaccepted");
+
+    // 2. AppAutostart uses HKCU WinMimApp inside an isolated test key and never touches AeroForge.
+    string testRunKey = @"Software\WinMimUnitTest\Run-" + Guid.NewGuid().ToString("N");
+    try
+    {
+        Assert(!AppAutostart.IsEnabled(testRunKey));
+        AppAutostart.SetEnabled(true, @"C:\Program Files\WinMim\WinMim.exe", testRunKey);
+        Assert(AppAutostart.IsEnabled(testRunKey));
+        Assert(AppAutostart.ReadCommand(testRunKey) == "\"C:\\Program Files\\WinMim\\WinMim.exe\"");
+        AppAutostart.SetEnabled(false, registrySubKey: testRunKey);
+        Assert(!AppAutostart.IsEnabled(testRunKey));
+        Assert(AppAutostart.ValueName != "AeroForge", "AppAutostart must stay distinct from AeroForge resume-shell key");
+    }
+    finally
+    {
+        Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(@"Software\WinMimUnitTest", throwOnMissingSubKey: false);
+    }
+
+    // 3. ComponentCleanup validates MSI GUIDs, cleans temp downloaded folders, and generates safe post-MSI script.
+    Assert(ComponentCleanup.IsValidProductCode("{12345678-1234-1234-1234-1234567890AB}"));
+    Assert(!ComponentCleanup.IsValidProductCode("not-a-guid"));
+    Assert(!ComponentCleanup.IsValidProductCode("{12345678-1234-1234-1234-1234567890AB}; calc.exe"));
+
+    string fakeUser = Path.Combine(NewState(), "LocalAeroForge");
+    string fakeMachine = Path.Combine(NewState(), "ProgramDataWinMim");
+    Directory.CreateDirectory(Path.Combine(fakeUser, "Updates"));
+    Directory.CreateDirectory(Path.Combine(fakeUser, "Preparation"));
+    Directory.CreateDirectory(Path.Combine(fakeUser, "Downloads"));
+    Directory.CreateDirectory(Path.Combine(fakeMachine, "Packs"));
+    File.WriteAllBytes(Path.Combine(fakeUser, "Updates", "old.exe"), new byte[1024]);
+    File.WriteAllBytes(Path.Combine(fakeMachine, "Packs", "pack.zip"), new byte[2048]);
+    File.WriteAllText(Path.Combine(fakeUser, "app-settings.json"), "{}");
+
+    var inv = ComponentCleanup.Inspect(fakeUser, fakeMachine);
+    Assert(inv.HasDownloadedFiles && inv.DownloadedFilesBytes >= 3072 && inv.HasAppData);
+
+    var report = ComponentCleanup.ExecuteInProcessAsync(
+        new CleanupSelection(RemoveDownloadedFiles: true),
+        userDataDir: fakeUser,
+        machineDataDir: fakeMachine).GetAwaiter().GetResult();
+    Assert(report.Errors.Length == 0 && !Directory.Exists(Path.Combine(fakeUser, "Updates")) && !Directory.Exists(Path.Combine(fakeMachine, "Packs")));
+    Assert(File.Exists(Path.Combine(fakeUser, "app-settings.json")), "RemoveDownloadedFiles must preserve app-settings.json");
+
+    var fakeInv = new CleanupInventory(
+        new InstalledThirdParty("open-shell", "Open-Shell", "4.4.198", "{11111111-2222-3333-4444-555555555555}", null),
+        new InstalledThirdParty("secureuxtheme", "SecureUxTheme", "4.0.0", "{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}", null),
+        new InstalledThirdParty("openglass", "OpenGlass", "3.0.2", null, @"C:\Program Files\OpenGlass\unins000.exe"),
+        100, 100, true, true);
+    string script = ComponentCleanup.BuildPostMsiCleanupScript(
+        new CleanupSelection(true, true, true, true, true), fakeInv, fakeUser, fakeMachine, interactive: true);
+    Assert(script.Contains("Global\\_MSIExecute"), "Post-MSI cleanup must wait for _MSIExecute to avoid ERROR 1618");
+    Assert(script.Contains("{11111111-2222-3333-4444-555555555555}") && script.Contains("{AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE}"));
+    Assert(script.Contains("unins000.exe") && script.Contains("OpenGlassHost"));
+    Assert(script.Contains("$PSCommandPath"), "Post-MSI cleanup script must delete itself");
+
+    // 4. WinMimHttp returns OwnedHttpResponse and does not dispose SslStream's X509Certificate2.
+    string httpCs = File.ReadAllText(Path.Combine(repoRoot, "src/AeroForge.Core/WinMimHttp.cs"));
+    Assert(httpCs.Contains("public sealed class OwnedHttpResponse") && httpCs.Contains("Task<OwnedHttpResponse> SendWithRetriesAsync"));
+    Assert(httpCs.Contains("if (certificate is X509Certificate2 existingCert2)"), "Must not dispose SslStream-owned X509Certificate2");
+
+    // 5. WinMimLog mirrors machine logs (cli-*.log).
+    string srcMachine = Path.Combine(NewState(), "MachineLogs");
+    string dstMirror = Path.Combine(NewState(), "MirrorLogs");
+    Directory.CreateDirectory(srcMachine);
+    File.WriteAllText(Path.Combine(srcMachine, "cli-2026-12-24.log"), "sample cli log");
+    Assert(WinMimLog.MirrorRecentMachineLogs(srcMachine, dstMirror) == 1);
+    Assert(File.Exists(Path.Combine(dstMirror, "cli-2026-12-24.log")));
+
+    // 6. WiX 6 installer options, custom theme, WXL localization, and RU/EN key parity.
+    string bundleWxs = File.ReadAllText(Path.Combine(repoRoot, "installer/WinMimBundle.wxs"));
+    string msiWxs = File.ReadAllText(Path.Combine(repoRoot, "installer/WinMim.wxs"));
+    string themeXml = File.ReadAllText(Path.Combine(repoRoot, "installer/WinMimBundleTheme.xml"));
+    string enWxl = File.ReadAllText(Path.Combine(repoRoot, "installer/WinMimBundleTheme.wxl"));
+    string ruWxl = File.ReadAllText(Path.Combine(repoRoot, "installer/WinMimBundleTheme.ru.wxl"));
+    Assert(bundleWxs.Contains("InstallDesktopShortcut") && bundleWxs.Contains("EnableAppAutostart") && bundleWxs.Contains("1049\\thm.wxl"));
+    Assert(msiWxs.Contains("DesktopShortcut") && msiWxs.Contains("WinMimSetAutostartOnInstall") && msiWxs.Contains("--ui-level [WINMIM_BUNDLE_UI]"));
+    Assert(themeXml.Contains("Name=\"InstallDesktopShortcut\"") && themeXml.Contains("Name=\"EnableAppAutostart\""));
+    Assert(enWxl.Contains("InstallDesktopShortcutCheckbox") && ruWxl.Contains("InstallDesktopShortcutCheckbox"));
+    string buildInstallerPs1 = File.ReadAllText(Path.Combine(repoRoot, "tools/build-installer.ps1"));
+    Assert(!buildInstallerPs1.Contains("\\u$signed?") && buildInstallerPs1.Contains("'\\u' + $signed + '?'"),
+        "build-installer.ps1 must concatenate RTF \\u escape without $signed? variable parsing bug");
+
+    var ruLoc = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(repoRoot, "src/AeroForge.Core/Localization/ru.json")))!;
+    var enLoc = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(repoRoot, "src/AeroForge.Core/Localization/en.json")))!;
+    Assert(ruLoc.Keys.Except(enLoc.Keys).Count() == 0 && enLoc.Keys.Except(ruLoc.Keys).Count() == 0,
+        "RU and EN localization keys must have 1:1 parity");
+    foreach (string key in new[] { "Disclaimer.Title", "Disclaimer.OpenSystemProtection", "Cleanup.UninstallTitle", "Autostart.CheckboxLabel", "Language.RestartNowPrompt", "About.ReportBug" })
+        Assert(ruLoc.ContainsKey(key) && enLoc.ContainsKey(key), $"Missing 0.3.7 localization key: {key}");
+});
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;
 

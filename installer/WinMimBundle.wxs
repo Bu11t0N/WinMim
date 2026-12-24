@@ -8,12 +8,19 @@
           IconSourceFile="$(var.IconPath)"
           AboutUrl="https://github.com/Bu11t0N/WinMim">
     <Log PathVariable="WixBundleLog" Prefix="WinMim-Setup" Extension=".log" />
+    <Variable Name="InstallDesktopShortcut" Type="numeric" Value="1" bal:Overridable="yes" />
+    <Variable Name="EnableAppAutostart" Type="numeric" Value="0" bal:Overridable="yes" />
     <BootstrapperApplication>
       <bal:WixStandardBootstrapperApplication
         LicenseFile="$(var.LicenseRtf)"
         Theme="rtfLicense"
+        ThemeFile="installer\WinMimBundleTheme.xml"
+        LocalizationFile="installer\WinMimBundleTheme.wxl"
+        LogoFile="$(var.LogoPng)"
+        LaunchTarget="[ProgramFiles64Folder]WinMim\WinMim.exe"
         ShowVersion="yes"
         SuppressOptionsUI="yes" />
+      <Payload Name="1049\thm.wxl" SourceFile="installer\WinMimBundleTheme.ru.wxl" />
     </BootstrapperApplication>
 
     <netfx:DotNetCoreSearch
@@ -43,7 +50,11 @@
       <MsiPackage Id="WinMimMsi"
                   SourceFile="$(var.MsiPath)"
                   Vital="yes"
-                  Visible="no" />
+                  Visible="no">
+        <MsiProperty Name="INSTALLDESKTOPSHORTCUT" Value="[InstallDesktopShortcut]" />
+        <MsiProperty Name="ENABLEAPPAUTOSTART" Value="[EnableAppAutostart]" />
+        <MsiProperty Name="WINMIM_BUNDLE_UI" Value="[WixBundleUILevel]" />
+      </MsiPackage>
     </Chain>
   </Bundle>
 </Wix>

@@ -1,0 +1,66 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<WixLocalization Culture="ru-ru" Language="1049" xmlns="http://wixtoolset.org/schemas/v4/wxl">
+  <String Id="Caption" Value="Установка [WixBundleName]" />
+  <String Id="Title" Value="[WixBundleName]" />
+  <String Id="CheckingForUpdatesLabel" Value="Проверка обновлений" />
+  <String Id="UpdateButton" Value="Обновить до версии [WixStdBAUpdateAvailable]" />
+  <String Id="InstallVersion" Value="Версия [WixBundleVersion]" />
+  <String Id="ConfirmCancelMessage" Value="Вы уверены, что хотите отменить установку?" />
+  <String Id="ExecuteUpgradeRelatedBundleMessage" Value="Предыдущая версия" />
+  <String Id="HelpHeader" Value="Справка по установке" />
+  <String Id="HelpText" Value="/install | /repair | /uninstall | /layout [папка] — установка, восстановление, удаление или&#xA;   создание локальной копии пакета. По умолчанию выполняется установка.&#xA;&#xA;/passive | /quiet — минимальный интерфейс или полностью тихий режим без запросов.&#xA;&#xA;/norestart — не перезагружать компьютер автоматически.&#xA;/log log.txt — сохранить журнал установки в указанный файл (по умолчанию %TEMP%)." />
+  <String Id="HelpCloseButton" Value="Закрыть" />
+  <String Id="InstallDesktopShortcutCheckbox" Value="Создать ярлык на рабочем столе" />
+  <String Id="EnableAppAutostartCheckbox" Value="Запускать WinMim при старте Windows" />
+  <String Id="InstallAcceptCheckbox" Value="Я ознакомился с предупреждением и принимаю условия лицензии" />
+  <String Id="InstallOptionsButton" Value="Параметры" />
+  <String Id="InstallInstallButton" Value="Установить" />
+  <String Id="InstallCancelButton" Value="Отмена" />
+  <String Id="OptionsHeader" Value="Параметры установки" />
+  <String Id="OptionsLocationLabel" Value="Папка установки:" />
+  <String Id="OptionsBrowseButton" Value="Обзор…" />
+  <String Id="OptionsOkButton" Value="ОК" />
+  <String Id="OptionsCancelButton" Value="Отмена" />
+  <String Id="ProgressHeader" Value="Ход установки" />
+  <String Id="ProgressLabel" Value="Выполняется:" />
+  <String Id="OverallProgressPackageText" Value="Инициализация…" />
+  <String Id="ProgressCancelButton" Value="Отмена" />
+  <String Id="ModifyHeader" Value="Изменение установки" />
+  <String Id="ModifyUninstallHint" Value="При нажатии «Удалить» WinMim автоматически вернёт стандартное оформление Windows и предложит удалить скачанные сторонние программы (Open-Shell, SecureUxTheme, OpenGlass), пакеты тем, кэш и логи." />
+  <String Id="ModifyRepairButton" Value="Восстановить" />
+  <String Id="ModifyUninstallButton" Value="Удалить" />
+  <String Id="ModifyCancelButton" Value="Отмена" />
+  <String Id="SuccessHeader" Value="Операция выполнена" />
+  <String Id="SuccessCacheHeader" Value="Кэширование завершено" />
+  <String Id="SuccessInstallHeader" Value="Установка успешно завершена" />
+  <String Id="SuccessLayoutHeader" Value="Создание копии завершено" />
+  <String Id="SuccessModifyHeader" Value="Изменение успешно завершено" />
+  <String Id="SuccessRepairHeader" Value="Восстановление завершено" />
+  <String Id="SuccessUninstallHeader" Value="Удаление успешно завершено" />
+  <String Id="SuccessUnsafeUninstallHeader" Value="Удаление успешно завершено" />
+  <String Id="SuccessLaunchButton" Value="Запустить" />
+  <String Id="SuccessRestartText" Value="Для начала работы необходимо перезагрузить компьютер." />
+  <String Id="SuccessUninstallRestartText" Value="Для завершения удаления необходимо перезагрузить компьютер." />
+  <String Id="SuccessRestartButton" Value="Перезагрузить" />
+  <String Id="SuccessCloseButton" Value="Закрыть" />
+  <String Id="FailureHeader" Value="Сбой установки" />
+  <String Id="FailureCacheHeader" Value="Сбой кэширования" />
+  <String Id="FailureInstallHeader" Value="Сбой установки" />
+  <String Id="FailureLayoutHeader" Value="Сбой создания копии" />
+  <String Id="FailureModifyHeader" Value="Сбой изменения" />
+  <String Id="FailureRepairHeader" Value="Сбой восстановления" />
+  <String Id="FailureUninstallHeader" Value="Сбой удаления" />
+  <String Id="FailureUnsafeUninstallHeader" Value="Сбой удаления" />
+  <String Id="FailureHyperlinkLogText" Value="Во время установки произошла ошибка. Подробности записаны в &lt;a href=&quot;#&quot;&gt;файл журнала&lt;/a&gt;." />
+  <String Id="FailureRestartText" Value="Для завершения отката необходимо перезагрузить компьютер." />
+  <String Id="FailureRestartButton" Value="Перезагрузить" />
+  <String Id="FailureCloseButton" Value="Закрыть" />
+  <String Id="FilesInUseTitle" Value="Используемые файлы" />
+  <String Id="FilesInUseLabel" Value="Следующие приложения используют файлы, требующие обновления:" />
+  <String Id="FilesInUseNetfxCloseRadioButton" Value="Закрыть приложения." />
+  <String Id="FilesInUseCloseRadioButton" Value="Закрыть приложения и попытаться перезапустить их." />
+  <String Id="FilesInUseDontCloseRadioButton" Value="Не закрывать приложения (потребуется перезагрузка)." />
+  <String Id="FilesInUseRetryButton" Value="Повторить" />
+  <String Id="FilesInUseIgnoreButton" Value="Пропустить" />
+  <String Id="FilesInUseExitButton" Value="Выход" />
+</WixLocalization>

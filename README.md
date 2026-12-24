@@ -4,11 +4,11 @@
 
 WinMim brings back the authentic look and desktop behavior of classic Windows versions — featuring full **Windows XP Luna** and **Windows 7 Aero** modes — on modern Windows 10 x64, with transactional rollback and clean one-click recovery.
 
-## Preview 0.3.6
+## Preview 0.3.7
 
-[Download Preview 0.3.6 (`Setup.exe`)](https://github.com/Bu11t0N/WinMim/releases/tag/v0.3.6) · [Changelog](CHANGELOG.md) · [Windows 7 Mode](docs/SEVEN-IMPLEMENTATION.md) · [Windows XP Mode](docs/XP-IMPLEMENTATION.md) · [Build & Development](docs/DEVELOPMENT.md)
+[Download Preview 0.3.7 (`Setup.exe`)](https://github.com/Bu11t0N/WinMim/releases/tag/v0.3.7) · [Changelog](CHANGELOG.md) · [Windows 7 Mode](docs/SEVEN-IMPLEMENTATION.md) · [Windows XP Mode](docs/XP-IMPLEMENTATION.md) · [Build & Development](docs/DEVELOPMENT.md)
 
-The x64 **`.exe` installer** (`WinMim-Preview-0.3.6-x64-Setup.exe`) automatically downloads and installs **.NET 10 Desktop Runtime (x64)** if it is missing, cleanly upgrades and replaces any previous WinMim version in-place, **automatically restores default Windows appearance when uninstalling WinMim**, writes **full installer and runtime logs** (`%LOCALAPPDATA%\AeroForge\Logs`), displays the **4-era Windows logo application icon**, and includes a hardened **Check for updates** updater with TLS 1.2 retry fallback, actionable SSL diagnostics, and SHA-256 verification. Installing WinMim does not modify your desktop until you click **Apply**.
+The x64 **`.exe` installer** (`WinMim-Preview-0.3.7-x64-Setup.exe`) features a **Russian/English setup UI**, **Preview disclaimer & Windows Restore Point instructions** (both in the installer and on first launch), checkboxes for **Create a Desktop shortcut** and **Start WinMim when Windows starts**, automatic **.NET 10 Desktop Runtime (x64)** installation, clean in-place upgrades, and an **interactive uninstaller** that restores default Windows appearance and lets you optionally remove **Open-Shell**, **SecureUxTheme**, **OpenGlass**, downloaded packs/cache, and logs/settings. Installing WinMim does not modify your desktop until you click **Apply**.
 
 > **Safety note:** Both Windows 7 Aero and Windows XP Luna modes work on Windows 10 x64 (19041–19045) without lab-VM locks, and every change is tracked in a WAL transaction journal. Because this is still a preview, testing in a VM or creating a restore point first is strongly recommended. Windows 11 is not yet a supported host.
 

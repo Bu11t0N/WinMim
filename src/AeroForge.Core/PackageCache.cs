@@ -25,13 +25,14 @@ public sealed class PackageCache(string directory, HttpMessageHandler? transport
         try
         {
             WinMimLog.Info("PackageCache", $"Downloading {dependency.Name} from {uri}");
-            using var response = await WinMimHttp.SendWithRetriesAsync(
+            using var lease = await WinMimHttp.SendWithRetriesAsync(
                 uri,
                 "PackageCache",
                 transport: transport,
                 timeout: TimeSpan.FromMinutes(2),
                 allowedHosts: DownloadHosts,
                 token: cancellationToken);
+            var response = lease.Response;
             response.EnsureSuccessStatusCode();
             const long limit = 512L * 1024 * 1024;
             if (response.Content.Headers.ContentLength > limit) throw new IOException("Package exceeds 512 MiB");

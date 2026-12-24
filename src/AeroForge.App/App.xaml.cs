@@ -34,10 +34,58 @@ public partial class App : Application
         };
         try
         {
+            if (e.Args.FirstOrDefault() == "--set-autostart")
+            {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                try
+                {
+                    bool enable = e.Args.Length > 1 && e.Args[1] is "1" or "true" or "on";
+                    AppAutostart.SetEnabled(enable);
+                    Shutdown(0);
+                }
+                catch (Exception ex)
+                {
+                    WinMimLog.Error("Autostart", "Failed to apply --set-autostart.", ex);
+                    Shutdown(1);
+                }
+                return;
+            }
             if (e.Args.FirstOrDefault() == "--uninstall-restore")
             {
                 ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 WinMimLog.DualInfo("UninstallRestore", "Starting --uninstall-restore.");
+                int uiLevel = 0;
+                int uiIdx = Array.IndexOf(e.Args, "--ui-level");
+                if (uiIdx >= 0 && uiIdx + 1 < e.Args.Length)
+                    int.TryParse(e.Args[uiIdx + 1], out uiLevel);
+                bool hasExplicitFlags = e.Args.Any(a => a is "--remove-openshell" or "--remove-secureuxtheme" or "--remove-openglass" or "--remove-files" or "--remove-data");
+                var cleanupSelection = new CleanupSelection(
+                    RemoveOpenShell: e.Args.Contains("--remove-openshell"),
+                    RemoveSecureUxTheme: e.Args.Contains("--remove-secureuxtheme"),
+                    RemoveOpenGlass: e.Args.Contains("--remove-openglass"),
+                    RemoveDownloadedFiles: e.Args.Contains("--remove-files"),
+                    RemoveAppData: e.Args.Contains("--remove-data"));
+                CleanupInventory? inventory = null;
+                try { AppAutostart.SetEnabled(false); } catch { }
+                if (!hasExplicitFlags && uiLevel >= 4)
+                {
+                    try
+                    {
+                        inventory = ComponentCleanup.Inspect();
+                        bool anyOptional = inventory.OpenShell is not null || inventory.SecureUxTheme is not null
+                            || inventory.OpenGlass is not null || inventory.HasDownloadedFiles || inventory.HasAppData;
+                        if (anyOptional)
+                        {
+                            using var optionsForm = new UninstallOptionsForm(UninstallOptionsMode.Uninstall, inventory, hasActiveAppearance: false);
+                            if (optionsForm.ShowDialog() == System.Windows.Forms.DialogResult.OK)
+                                cleanupSelection = optionsForm.Selection;
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        WinMimLog.DualError("UninstallRestore", "Could not show optional cleanup dialog.", ex);
+                    }
+                }
                 string errFile = Path.Combine(Classic95Setup.Data, "uninstall-restore-error.txt");
                 var errors = new List<string>();
                 try
@@ -91,6 +139,18 @@ public partial class App : Application
                     try { new WindowsBackend(Path.Combine(Classic95Setup.Data, "Host")).CleanupRetiredModules(); } catch { }
                     try { new WindowsBackend(Path.Combine(Classic95Setup.Data, "Classic95")).CleanupRetiredModules(); } catch { }
                     try { new WindowsBackend(new DesktopController().Root).CleanupRetiredModules(); } catch { }
+                    if (cleanupSelection.AnySelected)
+                    {
+                        try
+                        {
+                            inventory ??= ComponentCleanup.Inspect();
+                            ComponentCleanup.SchedulePostMsiCleanup(cleanupSelection, inventory, interactive: uiLevel >= 4);
+                        }
+                        catch (Exception ex)
+                        {
+                            WinMimLog.DualError("UninstallRestore", "Failed to schedule post-MSI cleanup.", ex);
+                        }
+                    }
                     if (errors.Count == 0)
                     {
                         if (File.Exists(errFile)) File.Delete(errFile);
@@ -156,6 +216,7 @@ public partial class App : Application
                 }
                 catch(Exception error)
                 {
+                    WinMimLog.Warn("XpSync", "Failed to sync active XP theme.", error);
                     try{Directory.CreateDirectory(Path.GetDirectoryName(errFile)!);File.WriteAllText(errFile,error.ToString());}catch{}
                 }
                 Shutdown();return;
@@ -283,6 +344,18 @@ public partial class App : Application
             }
             if(e.Args.FirstOrDefault()=="--native-ui-smoke" && e.Args.Length==2)
             {window.Smoke(e.Args[1]);Shutdown();return;}
+            if (!AppSettings.IsDisclaimerAccepted())
+            {
+                using var disclaimer = new FirstRunDisclaimerForm(requireAcceptance: true);
+                if (disclaimer.ShowDialog() != System.Windows.Forms.DialogResult.OK)
+                {
+                    WinMimLog.Info("Disclaimer", "User declined first-run disclaimer; exiting.");
+                    Shutdown(0);
+                    return;
+                }
+                AppSettings.MarkDisclaimerAccepted();
+                WinMimLog.Info("Disclaimer", "User accepted first-run disclaimer.");
+            }
             if(e.Args.FirstOrDefault()=="--advanced")window.SelectPage(1);
             System.Windows.Forms.Application.Run(window);
             Shutdown();

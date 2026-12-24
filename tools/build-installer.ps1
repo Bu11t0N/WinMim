@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$Wix = 'wix',
     [string]$UiExtension = 'WixToolset.UI.wixext',
@@ -84,18 +84,89 @@ try {
     & (Join-Path $payload 'cli/AeroForge.Cli.exe') verify --content (Join-Path $payload 'content')
     if ($LASTEXITCODE -ne 0) { throw 'Staged WinMim catalog verification failed' }
 
+    function ConvertTo-RtfUnicode([string]$Text) {
+        $sb = New-Object System.Text.StringBuilder
+        $normalized = $Text -replace "`r`n", "`n" -replace "`r", "`n"
+        foreach ($ch in $normalized.ToCharArray()) {
+            $code = [int][char]$ch
+            if ($ch -eq '\') { [void]$sb.Append('\\') }
+            elseif ($ch -eq '{') { [void]$sb.Append('\{') }
+            elseif ($ch -eq '}') { [void]$sb.Append('\}') }
+            elseif ($ch -eq "`n") { [void]$sb.Append('\par ') }
+            elseif ($code -gt 127) {
+                $signed = if ($code -gt 32767) { $code - 65536 } else { $code }
+                [void]$sb.Append('\u' + $signed + '?')
+            }
+            else { [void]$sb.Append($ch) }
+        }
+        return $sb.ToString()
+    }
+
+    $disclaimerRu = @"
+ВАЖНО — ПРЕДУПРЕЖДЕНИЕ (WinMim $Version Preview)
+WinMim находится в активной разработке. Мы не можем гарантировать, что всё сработает идеально и что на вашем ПК не возникнут сбои или нежелательные изменения интерфейса/системы.
+Рекомендуем запускать WinMim в виртуальной машине или как минимум создать точку восстановления Windows перед первым применением темы.
+
+Как создать точку восстановления Windows:
+1. Нажмите Win+R, введите SystemPropertiesProtection.exe и нажмите Enter.
+2. Выберите системный диск (обычно C:) -> «Настроить…» -> включите защиту системы, если она отключена.
+3. Нажмите «Создать…», укажите имя (например, «До WinMim») и дождитесь завершения.
+4. Для отката откройте то же окно -> «Восстановление системы…» и выберите созданную точку.
+
+Нашли баг? Сообщите о нём на GitHub Issues: https://github.com/Bu11t0N/WinMim/issues
+"@
+
+    $disclaimerEn = @"
+IMPORTANT — DISCLAIMER (WinMim $Version Preview)
+WinMim is actively in development. We cannot guarantee that everything will work cleanly or that no issues or unintended visual/system changes will occur on your PC.
+We recommend running WinMim in a virtual machine, or at least creating a Windows Restore Point before applying any theme.
+
+How to create a Windows Restore Point:
+1. Press Win+R, run SystemPropertiesProtection.exe.
+2. Select your system drive (usually C:) -> Configure... -> enable system protection if disabled.
+3. Click Create..., enter a name (e.g. "Before WinMim"), and wait for completion.
+4. To roll back later, open the same window -> System Restore... and pick your saved point.
+
+Found a bug? Please report it on GitHub Issues: https://github.com/Bu11t0N/WinMim/issues
+"@
+
     $licenseRtf = Join-Path $staging 'LICENSE.rtf'
-    $licenseText = (Get-Content -LiteralPath LICENSE -Raw).Replace('\', '\\').Replace('{', '\{').Replace('}', '\}')
-    $licenseText = $licenseText -replace '\r?\n', '\par '
-    $rtf = '{\rtf1\ansi\deff0{\fonttbl{\f0 Segoe UI;}}\fs20 Preview for Windows 10/11 x64. Requires the x64 .NET 10 Desktop Runtime.\par\par ' + $licenseText + '}'
+    $licenseRaw = Get-Content -LiteralPath LICENSE -Raw
+    $rtf = '{\rtf1\ansi\ansicpg1251\deff0{\fonttbl{\f0 Segoe UI;}}\uc1\fs19\b ' +
+        (ConvertTo-RtfUnicode "WinMim $Version Preview — Disclaimer / Предупреждение") +
+        '\b0\par\par ' +
+        (ConvertTo-RtfUnicode $disclaimerRu) +
+        '\par\par ' +
+        (ConvertTo-RtfUnicode $disclaimerEn) +
+        '\par\par\b ' +
+        (ConvertTo-RtfUnicode "License / Лицензия (GNU GPL-3.0)") +
+        '\b0\par\par ' +
+        (ConvertTo-RtfUnicode $licenseRaw) + '}'
     Set-Content -LiteralPath $licenseRtf -Value $rtf -Encoding ascii
     New-Item -ItemType Directory -Path (Split-Path -Parent $BundleOutput) -Force | Out-Null
+
+    Add-Type -AssemblyName System.Drawing
+    $logoPng = Join-Path $staging 'logo-64.png'
+    $srcPng = [System.Drawing.Image]::FromFile((Join-Path $root 'assets/branding/WinMim.png'))
+    try {
+        $bmp = New-Object System.Drawing.Bitmap 64, 64
+        try {
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            try {
+                $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+                $g.Clear([System.Drawing.Color]::Transparent)
+                $g.DrawImage($srcPng, 0, 0, 64, 64)
+            } finally { $g.Dispose() }
+            $bmp.Save($logoPng, [System.Drawing.Imaging.ImageFormat]::Png)
+        } finally { $bmp.Dispose() }
+    } finally { $srcPng.Dispose() }
 
     $iconPath = Join-Path $root 'assets/branding/WinMim.ico'
     & $Wix build installer/WinMim.wxs -arch x64 -ext $UiExtension -ext $NetFxExtension -d "Version=$Version" -d "Payload=$payload" -d "LicenseRtf=$licenseRtf" -d "IconPath=$iconPath" -pdbtype none -out $internalMsi
     if ($LASTEXITCODE -ne 0) { throw 'WiX embedded MSI build failed' }
 
-    & $Wix build installer/WinMimBundle.wxs -arch x64 -ext $BalExtension -ext $NetFxExtension -d "Version=$Version" -d "MsiPath=$internalMsi" -d "LicenseRtf=$licenseRtf" -d "IconPath=$iconPath" -pdbtype none -out $BundleOutput
+    & $Wix build installer/WinMimBundle.wxs -arch x64 -ext $BalExtension -ext $NetFxExtension -d "Version=$Version" -d "MsiPath=$internalMsi" -d "LicenseRtf=$licenseRtf" -d "IconPath=$iconPath" -d "LogoPng=$logoPng" -pdbtype none -out $BundleOutput
     if ($LASTEXITCODE -ne 0) { throw 'WiX Setup.exe build failed' }
     Get-FileHash -LiteralPath $BundleOutput -Algorithm SHA256
 }

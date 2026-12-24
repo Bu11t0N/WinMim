@@ -164,6 +164,21 @@ try
         var preferences=JsonFile.Read<TaskbarPreferences>(Path.GetFullPath(Get("--preferences")));
         Console.WriteLine(JsonSerializer.Serialize(new DesktopController().SetTaskbar(preferences),JsonFile.Options));return 0;
     }
+    if (command == "cleanup-components")
+    {
+        if (!args.Contains("--accept-experimental"))
+            throw new InvalidOperationException("cleanup-components requires --accept-experimental");
+        var selection = new CleanupSelection(
+            RemoveOpenShell: args.Contains("--remove-openshell"),
+            RemoveSecureUxTheme: args.Contains("--remove-secureuxtheme"),
+            RemoveOpenGlass: args.Contains("--remove-openglass"),
+            RemoveDownloadedFiles: args.Contains("--remove-files"),
+            RemoveAppData: args.Contains("--remove-data"));
+        string? userData = args.Contains("--user-data") ? Get("--user-data") : null;
+        var report = await ComponentCleanup.ExecuteInProcessAsync(selection, new Progress<string>(Console.Error.WriteLine), userDataDir: userData);
+        Console.WriteLine(JsonSerializer.Serialize(report, JsonFile.Options));
+        return report.Errors.Length == 0 ? 0 : 3;
+    }
     if (command == "diagnose")
     { Console.WriteLine(JsonSerializer.Serialize(WindowsBackend.Inspect(), JsonFile.Options)); return 0; }
     if (command == "help")
@@ -182,6 +197,7 @@ try
         Console.WriteLine("Authorized resource ZIPs: prepare-resource --package FILE [--archive FILE]; clear-resource-cache --package FILE");
         Console.WriteLine("Descriptor fields: id, version, source (local:LABEL or the approved GitHub release ZIP URL), sha256, approved.");
         Console.WriteLine("Private lab components: private-extras-inspect, private-extras-install / private-extras-remove --ids games,gadgets,media-center --accept-experimental (elevated)");
+        Console.WriteLine("Cleanup: cleanup-components [--remove-openshell] [--remove-secureuxtheme] [--remove-openglass] [--remove-files] [--remove-data] [--user-data DIR] --accept-experimental");
         return 0;
     }
     if(command is "seven-check" or "seven-apply" or "seven-restore")

@@ -21,6 +21,7 @@ public sealed record UpdateCheckResult(
 public static class AppUpdater
 {
     public const string RepositoryUrl = "https://github.com/Bu11t0N/WinMim";
+    public const string IssuesUrl = RepositoryUrl + "/issues";
     public const string ReleasesApiUrl = "https://api.github.com/repos/Bu11t0N/WinMim/releases?per_page=30";
     public const string LatestReleaseApiUrl = ReleasesApiUrl;
     private const string AllowedDownloadPrefix = "https://github.com/Bu11t0N/WinMim/releases/download/";
@@ -182,13 +183,14 @@ public static class AppUpdater
         var current = Normalize(currentOverride ?? CurrentVersion);
         Uri apiUri = new(apiUrlOverride ?? LatestReleaseApiUrl);
         WinMimLog.Info("Updater", $"Checking for updates (current={current.ToString(3)}, url={apiUri})");
-        using var response = await WinMimHttp.SendWithRetriesAsync(
+        using var lease = await WinMimHttp.SendWithRetriesAsync(
             apiUri,
             "Updater",
             transport: transport,
             timeout: TimeSpan.FromSeconds(20),
             acceptHeader: "application/vnd.github+json",
             token: token);
+        var response = lease.Response;
         if (!response.IsSuccessStatusCode)
         {
             WinMimLog.Warn("Updater", $"GitHub releases check returned HTTP {(int)response.StatusCode} ({response.ReasonPhrase}).");
@@ -314,13 +316,14 @@ public static class AppUpdater
         try
         {
             WinMimLog.Info("Updater", $"Downloading installer {safeName} from {update.DownloadUrl}");
-            using var response = await WinMimHttp.SendWithRetriesAsync(
+            using var lease = await WinMimHttp.SendWithRetriesAsync(
                 new Uri(update.DownloadUrl),
                 "Updater",
                 transport: transport,
                 timeout: TimeSpan.FromMinutes(10),
                 acceptHeader: "application/octet-stream",
                 token: token);
+            var response = lease.Response;
             response.EnsureSuccessStatusCode();
 
             long? exactLength = response.Content.Headers.ContentLength;

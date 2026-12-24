@@ -18,6 +18,28 @@ public sealed record TlsDiagnostic(
     SslPolicyErrors PolicyErrors,
     string[] ChainStatuses);
 
+public sealed class OwnedHttpResponse : IDisposable
+{
+    private readonly HttpClient? _client;
+    private readonly HttpMessageHandler? _handler;
+
+    public HttpResponseMessage Response { get; }
+
+    public OwnedHttpResponse(HttpResponseMessage response, HttpClient? client = null, HttpMessageHandler? handler = null)
+    {
+        Response = response;
+        _client = client;
+        _handler = handler;
+    }
+
+    public void Dispose()
+    {
+        Response.Dispose();
+        _client?.Dispose();
+        _handler?.Dispose();
+    }
+}
+
 public static class WinMimHttp
 {
     public static readonly HashSet<string> AllowedHosts = new(StringComparer.OrdinalIgnoreCase)
@@ -44,7 +66,7 @@ public static class WinMimHttp
             throw new IOException(UiText.Get("PackageCache.TheOfficialSourceRedirectedToAnUnapproved"));
     }
 
-    public static async Task<HttpResponseMessage> SendWithRetriesAsync(
+    public static async Task<OwnedHttpResponse> SendWithRetriesAsync(
         Uri initialUri,
         string component,
         HttpMessageHandler? transport = null,
@@ -59,8 +81,17 @@ public static class WinMimHttp
 
         if (transport is not null)
         {
-            using var client = CreateClient(transport, timeout ?? TimeSpan.FromSeconds(20), userAgent, acceptHeader);
-            return await SendFollowingRedirectsAsync(client, initialUri, component, hosts, forceHttp11: false, tlsHolder: null, token);
+            var client = CreateClient(transport, timeout ?? TimeSpan.FromSeconds(20), userAgent, acceptHeader);
+            try
+            {
+                var response = await SendFollowingRedirectsAsync(client, initialUri, component, hosts, forceHttp11: false, tlsHolder: null, token);
+                return new OwnedHttpResponse(response, client);
+            }
+            catch
+            {
+                client.Dispose();
+                throw;
+            }
         }
 
         Exception? lastError = null;
@@ -71,19 +102,24 @@ public static class WinMimHttp
                 await Task.Delay(profile.DelayBeforeMs, token);
 
             var tlsHolder = new TlsDiagnosticHolder();
-            using var handler = CreateLiveHandler(profile.Protocols, tlsHolder);
-            using var client = CreateClient(handler, timeout ?? TimeSpan.FromSeconds(25), userAgent, acceptHeader, disposeHandler: false);
+            var handler = CreateLiveHandler(profile.Protocols, tlsHolder);
+            var client = CreateClient(handler, timeout ?? TimeSpan.FromSeconds(25), userAgent, acceptHeader, disposeHandler: false);
             try
             {
                 WinMimLog.Info(component, $"HTTPS request ({profile.Name}): {initialUri}");
-                return await SendFollowingRedirectsAsync(client, initialUri, component, hosts, profile.ForceHttp11, tlsHolder, token);
+                var response = await SendFollowingRedirectsAsync(client, initialUri, component, hosts, profile.ForceHttp11, tlsHolder, token);
+                return new OwnedHttpResponse(response, client, handler);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
+                client.Dispose();
+                handler.Dispose();
                 throw;
             }
             catch (Exception ex) when (IsRetryableNetworkFailure(ex))
             {
+                client.Dispose();
+                handler.Dispose();
                 lastError = ex;
                 lastTls = tlsHolder.Last ?? lastTls;
                 string tlsNote = lastTls is null ? "" : $" | TLS={DescribeTls(lastTls)}";
@@ -92,6 +128,12 @@ public static class WinMimHttp
                 // Deterministic clock/untrusted-root failures won't recover on HTTP/1.1 retry after TLS 1.2 already failed.
                 if (profile.Name == "Tls12" && lastTls is not null && IsDeterministicCertFailure(lastTls))
                     break;
+            }
+            catch
+            {
+                client.Dispose();
+                handler.Dispose();
+                throw;
             }
         }
 
@@ -176,9 +218,16 @@ public static class WinMimHttp
         string issuer = "";
         DateTimeOffset? notBefore = null;
         DateTimeOffset? notAfter = null;
-        if (certificate is not null)
+        if (certificate is X509Certificate2 existingCert2)
         {
-            using var cert2 = certificate as X509Certificate2 ?? new X509Certificate2(certificate);
+            subject = existingCert2.Subject;
+            issuer = existingCert2.Issuer;
+            notBefore = existingCert2.NotBefore.ToUniversalTime();
+            notAfter = existingCert2.NotAfter.ToUniversalTime();
+        }
+        else if (certificate is not null)
+        {
+            using var cert2 = new X509Certificate2(certificate);
             subject = cert2.Subject;
             issuer = cert2.Issuer;
             notBefore = cert2.NotBefore.ToUniversalTime();
