@@ -2,6 +2,14 @@
 
 [English](CHANGELOG.md)
 
+## 0.3.8 Preview
+
+- **Исправления P1 по итогам сравнительного VM-аудита Windows 7 (панель задач, трей, меню «Пуск» и стекло Aero):**
+  - **Восстановлена ссылка «Настроить…» / `Customize...` и отступ окна скрытых значков (`winmim-seven-taskbar` `0.6.0`):** `DrawThemeTextEx_hook` теперь снимает `DTT_COMPOSITED` для `FLYOUT_LINK` (`iPartId == 4`; раньше проверялся только `FLYOUT_LABEL == 3`), благодаря чему штатная синяя ссылка `aero-tray` стала чёткой и кликабельной. Добавлен `WM_WINDOWPOSCHANGING` с ограничением по `mi.rcWork` и видимому `Shell_TrayWnd` (работает и при включённом автоскрытии панели задач).
+  - **Устойчивая к смещению ID очистка контекстного меню панели задач (`winmim-shell-behavior` `0.12.0`):** добавлен перехват `win32u.dll!NtUserTrackPopupMenuEx` вместе с `TrackPopupMenu`/`TrackPopupMenuEx`, проверка `IsTaskbarContextMenu` расширена дополнительными ID и резервным распознаванием по тексту (на случай сдвига `idCmdFirst` в `Shell_MergeMenus`), добавлена фильтрация сенсорной клавиатуры и «Провести собрание», вся кириллица в `CleanTaskbarMenu` переведена на `\uXXXX`, убрана рекурсия в подменю «Панели», а пункты `413` / «Параметры панели задач» и `420` / «Диспетчер задач» переименовываются по позиции в **«Свойства»** и **«Запустить диспетчер задач»**.
+  - **Светлые миниатюры и Jump List + единая настройка OpenGlass DWM (`DesktopProfile.cs`, `MachineSeven.cs`):** добавлен WAL-журналируемый `SystemUsesLightTheme=1` (убирает тёмный фон карточек предпросмотра и Jump List); общие параметры DWM вынесены в `OpenGlassDwmDefaults` для `HKCU` и `HKLM`; `ColorizationGlassReflectionIntensity` снижен со `100` до `15` для более мягкого Aero Peek; осветлена правая колонка меню «Пуск» Open-Shell (`GlassColor=0xE8C89E`, `GlassOpacity=18`, `MinMainHeight=24`) и смягчена альфа `TaskbarTexture()`; сохраняется безопасное исходное имя файла обоев (например, `Assets/Harmony.jpg`).
+  - **Чистота профиля Windows 10 и диагностика (`ProfilePlanner.cs`):** модуль для Windows 11 `taskbar-show-desktop-button-aero-peek` автоматически исключается на сборках Windows 10 (`< 22000`), добавлен флаг среды `WINMIM_WINDHAWK_DEBUG=1` для включения `LoggingEnabled=1`. Пакеты **`WinMim-Seven-Pack-0.3.1.zip`** и **`WinMim-XP-Pack-0.2.9.zip`** используются без изменений.
+
 ## 0.3.7 Preview
 
 - **Обновление установщика/деинсталлятора, дисклеймер при первом запуске, автозагрузка, очистка компонентов и исправления багов:**

@@ -28,6 +28,8 @@ using TrackPopupMenuExFn=BOOL(WINAPI*)(HMENU,UINT,int,int,HWND,LPTPMPARAMS);
 TrackPopupMenuExFn originalTrackPopupMenuEx=nullptr;
 using TrackPopupMenuFn=BOOL(WINAPI*)(HMENU,UINT,int,int,int,HWND,const RECT*);
 TrackPopupMenuFn originalTrackPopupMenu=nullptr;
+using NtUserTrackPopupMenuExFn=BOOL(WINAPI*)(HMENU,UINT,int,int,HWND,LPTPMPARAMS);
+NtUserTrackPopupMenuExFn originalNtUserTrackPopupMenuEx=nullptr;
 using CreateWindowExWFn=HWND(WINAPI*)(DWORD,LPCWSTR,LPCWSTR,DWORD,int,int,int,int,HWND,HMENU,HINSTANCE,LPVOID);
 CreateWindowExWFn originalCreateWindowExW=nullptr;
 
@@ -463,39 +465,85 @@ std::wstring LowerUnicode(const wchar_t* s) {
 }
 
 bool IsTaskbarContextMenu(HMENU menu) {
-    return menu!=nullptr
-        && GetMenuState(menu,413,MF_BYCOMMAND)!=static_cast<UINT>(-1)
-        && (GetMenuState(menu,420,MF_BYCOMMAND)!=static_cast<UINT>(-1)
-            || GetMenuState(menu,424,MF_BYCOMMAND)!=static_cast<UINT>(-1));
+    if(!menu)return false;
+    if(GetMenuState(menu,413,MF_BYCOMMAND)!=static_cast<UINT>(-1)) {
+        const UINT siblingIds[]={420,424,403,404,405,407};
+        for(UINT id:siblingIds) {
+            if(GetMenuState(menu,id,MF_BYCOMMAND)!=static_cast<UINT>(-1))return true;
+        }
+    }
+    // Fallback when explorer merges menu resource 205 via Shell_MergeMenus with a non-zero idCmdFirst offset.
+    bool hasLock=false;
+    bool hasAnchor=false;
+    int count=GetMenuItemCount(menu);
+    for(int pos=0;pos<count;++pos) {
+        wchar_t label[256]{};MENUITEMINFOW item{sizeof(item)};
+        item.fMask=MIIM_STRING;item.dwTypeData=label;item.cch=256;
+        if(!GetMenuItemInfoW(menu,pos,TRUE,&item) || !label[0])continue;
+        std::wstring stripped;
+        for(wchar_t c:std::wstring(label))if(c!=L'&')stripped+=c;
+        std::wstring text=LowerUnicode(stripped.c_str());
+        if(text==L"lock the taskbar" || text==L"lock all taskbars"
+            || text==L"\u0437\u0430\u043a\u0440\u0435\u043f\u0438\u0442\u044c \u043f\u0430\u043d\u0435\u043b\u044c \u0437\u0430\u0434\u0430\u0447")
+            hasLock=true;
+        if(text==L"taskbar settings"
+            || text==L"\u043f\u0430\u0440\u0430\u043c\u0435\u0442\u0440\u044b \u043f\u0430\u043d\u0435\u043b\u0438 \u0437\u0430\u0434\u0430\u0447"
+            || text==L"task manager"
+            || text==L"\u0434\u0438\u0441\u043f\u0435\u0442\u0447\u0435\u0440 \u0437\u0430\u0434\u0430\u0447"
+            || text==L"properties"
+            || text==L"\u0441\u0432\u043e\u0439\u0441\u0442\u0432\u0430")
+            hasAnchor=true;
+        if(hasLock && hasAnchor)return true;
+    }
+    return false;
 }
 
 void CleanTaskbarMenu(HMENU menu) {
     const UINT modernIds[]={449,430,435,437,436,438,26128};
     for(UINT id:modernIds)DeleteMenu(menu,id,MF_BYCOMMAND);
 
+    int removed=0;
+    bool renamed413=false;
+    bool renamed420=false;
     for(int position=GetMenuItemCount(menu)-1;position>=0;--position) {
         wchar_t label[256]{};MENUITEMINFOW item{sizeof(item)};
-        item.fMask=MIIM_ID|MIIM_STRING|MIIM_SUBMENU;item.dwTypeData=label;item.cch=256;
+        item.fMask=MIIM_ID|MIIM_STRING;item.dwTypeData=label;item.cch=256;
         if(!GetMenuItemInfoW(menu,position,TRUE,&item))continue;
         std::wstring stripped;
         for(wchar_t c:std::wstring(label))if(c!=L'&')stripped+=c;
         std::wstring text=LowerUnicode(stripped.c_str());
-        bool modern=text==L"search" || text==L"поиск" || text.find(L"cortana")!=std::wstring::npos
-            || text.find(L"кортана")!=std::wstring::npos || text.find(L"task view")!=std::wstring::npos
-            || text.find(L"просмотр задач")!=std::wstring::npos || text.find(L"просмотра задач")!=std::wstring::npos
+        bool modern=text==L"search" || text==L"\u043f\u043e\u0438\u0441\u043a"
+            || text.find(L"cortana")!=std::wstring::npos
+            || text.find(L"\u043a\u043e\u0440\u0442\u0430\u043d")!=std::wstring::npos
+            || text.find(L"task view")!=std::wstring::npos
+            || text.find(L"\u043f\u0440\u043e\u0441\u043c\u043e\u0442\u0440")!=std::wstring::npos
             || text.find(L"windows ink")!=std::wstring::npos
-            || text.find(L"people")!=std::wstring::npos || text.find(L"люди")!=std::wstring::npos || text.find(L"людей")!=std::wstring::npos
-            || text.find(L"news and interests")!=std::wstring::npos || text.find(L"новости и интересы")!=std::wstring::npos
-            || text.find(L"copilot")!=std::wstring::npos;
-        if(modern){DeleteMenu(menu,position,MF_BYPOSITION);continue;}
-        if(item.wID==413) {
+            || text.find(L"touch keyboard")!=std::wstring::npos
+            || text.find(L"\u0441\u0435\u043d\u0441\u043e\u0440\u043d\u043e\u0439 \u043a\u043b\u0430\u0432\u0438\u0430\u0442\u0443\u0440")!=std::wstring::npos
+            || text.find(L"\u0441\u0435\u043d\u0441\u043e\u0440\u043d\u0443\u044e \u043a\u043b\u0430\u0432\u0438\u0430\u0442\u0443\u0440")!=std::wstring::npos
+            || text.find(L"people")!=std::wstring::npos
+            || text.find(L"\u043b\u044e\u0434\u0438")!=std::wstring::npos
+            || text.find(L"\u043b\u044e\u0434\u0435\u0439")!=std::wstring::npos
+            || text.find(L"news and interests")!=std::wstring::npos
+            || text.find(L"\u043d\u043e\u0432\u043e\u0441\u0442\u0438 \u0438 \u0438\u043d\u0442\u0435\u0440\u0435\u0441\u044b")!=std::wstring::npos
+            || text.find(L"copilot")!=std::wstring::npos
+            || text.find(L"meet now")!=std::wstring::npos
+            || text.find(L"\u043f\u0440\u043e\u0432\u0435\u0441\u0442\u0438 \u0441\u043e\u0431\u0440\u0430\u043d\u0438\u0435")!=std::wstring::npos;
+        if(modern){DeleteMenu(menu,position,MF_BYPOSITION);++removed;continue;}
+        if(item.wID==413 || text==L"taskbar settings" || text==L"\u043f\u0430\u0440\u0430\u043c\u0435\u0442\u0440\u044b \u043f\u0430\u043d\u0435\u043b\u0438 \u0437\u0430\u0434\u0430\u0447") {
             // Rename BY POSITION (fByPosition=TRUE): eradicate-immersive-menus swallows SetMenuItemInfoW when !fByPosition && item==413.
-            wchar_t russian[]=L"Свойства",english[]=L"Properties";
+            wchar_t russian[]=L"\u0421\u0432\u043e\u0439\u0441\u0442\u0432\u0430",english[]=L"Properties";
             MENUITEMINFOW replacement{sizeof(replacement)};replacement.fMask=MIIM_STRING;
             replacement.dwTypeData=UseRussianLabels()?russian:english;
             SetMenuItemInfoW(menu,position,TRUE,&replacement);
+            renamed413=true;
+        } else if(item.wID==420 || text==L"task manager" || text==L"\u0434\u0438\u0441\u043f\u0435\u0442\u0447\u0435\u0440 \u0437\u0430\u0434\u0430\u0447") {
+            wchar_t russian[]=L"\u0417\u0430\u043f\u0443\u0441\u0442\u0438\u0442\u044c \u0434\u0438\u0441\u043f\u0435\u0442\u0447\u0435\u0440 \u0437\u0430\u0434\u0430\u0447",english[]=L"Start Task Manager";
+            MENUITEMINFOW replacement{sizeof(replacement)};replacement.fMask=MIIM_STRING;
+            replacement.dwTypeData=UseRussianLabels()?russian:english;
+            SetMenuItemInfoW(menu,position,TRUE,&replacement);
+            renamed420=true;
         }
-        if(item.hSubMenu)CleanTaskbarMenu(item.hSubMenu);
     }
     bool previousSeparator=true;
     for(int position=0;position<GetMenuItemCount(menu);) {
@@ -505,6 +553,8 @@ void CleanTaskbarMenu(HMENU menu) {
         if(separator && (previousSeparator || position==GetMenuItemCount(menu)-1)){DeleteMenu(menu,position,MF_BYPOSITION);continue;}
         previousSeparator=separator;++position;
     }
+    Wh_Log(L"CleanTaskbarMenu: removed=%d renamed413=%d renamed420=%d remaining=%d",
+        removed,renamed413?1:0,renamed420?1:0,GetMenuItemCount(menu));
 }
 
 BOOL WINAPI TrackPopupMenuExHook(HMENU menu,UINT flags,int x,int y,HWND hwnd,LPTPMPARAMS params) {
@@ -517,6 +567,12 @@ BOOL WINAPI TrackPopupMenuHook(HMENU menu,UINT flags,int x,int y,int reserved,HW
     if(menu && IsTaskbarContextMenu(menu))
         CleanTaskbarMenu(menu);
     return originalTrackPopupMenu(menu,flags,x,y,reserved,hwnd,prcRect);
+}
+
+BOOL WINAPI NtUserTrackPopupMenuExHook(HMENU menu,UINT flags,int x,int y,HWND hwnd,LPTPMPARAMS params) {
+    if(menu && IsTaskbarContextMenu(menu))
+        CleanTaskbarMenu(menu);
+    return originalNtUserTrackPopupMenuEx(menu,flags,x,y,hwnd,params);
 }
 
 bool IsUnassociatedRegularFile(const std::wstring& rawPath) {
@@ -677,6 +733,14 @@ BOOL Wh_ModInit() {
         auto pTrackPopupMenu=user32?GetProcAddress(user32,"TrackPopupMenu"):nullptr;
         if(ok && pTrackPopupMenu)
             ok = Wh_SetFunctionHook(reinterpret_cast<void*>(pTrackPopupMenu),reinterpret_cast<void*>(TrackPopupMenuHook),reinterpret_cast<void**>(&originalTrackPopupMenu));
+        bool hookedWin32u=false;
+        if(auto win32u=GetModuleHandleW(L"win32u.dll")) {
+            if(auto pNtTrack=GetProcAddress(win32u,"NtUserTrackPopupMenuEx")) {
+                hookedWin32u = Wh_SetFunctionHook(reinterpret_cast<void*>(pNtTrack),reinterpret_cast<void*>(NtUserTrackPopupMenuExHook),reinterpret_cast<void**>(&originalNtUserTrackPopupMenuEx))!=0;
+            }
+        }
+        Wh_Log(L"winmim-shell-behavior init explorer: tpmEx=%d tpm=%d ntUserTpmEx=%d lang=%s",
+            originalTrackPopupMenuEx?1:0,originalTrackPopupMenu?1:0,hookedWin32u?1:0,uiLanguage.c_str());
     }
     if(ok && enableXpStartFooter && IsStartMenuHostProcess()) {
         InitializeCriticalSection(&footerLock);

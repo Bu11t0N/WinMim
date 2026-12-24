@@ -6,6 +6,26 @@ using System.Diagnostics;
 
 namespace AeroForge.Core;
 
+internal static class OpenGlassDwmDefaults
+{
+    public static readonly (string Name, int Value, string Description)[] Values =
+    [
+        ("GlassType", 1, "OpenGlass 3.0.2 Aero glass renderer"),
+        ("BlurDeviation", 30, "OpenGlass 3.0.2 blur radius (decodes to 9.0f)"),
+        ("RoundRectRadius", 12, "Windows 7 Aero rounded window corners"),
+        ("GlassOpacity", 49, "Windows 7 Aero frame opacity"),
+        ("CaptionButtons", 2, "Windows 7 Aero caption button geometry"),
+        ("TextGlowMode", 1, "Windows 7 Aero title bar text glow"),
+        ("ColorizationGlassReflectionIntensity", 15, "Windows 7 Aero glass diagonal reflection"),
+        ("ColorizationGlassReflectionParallaxIntensity", 10, "Windows 7 Aero reflection parallax"),
+        ("ColorizationOpaqueBlend", 0, "Transparent Aero glass blend"),
+        ("GlassOverrideAccent", 1, "Use Windows 7 Aero colorization instead of Windows 10 accent"),
+        ("DisableModernBorders", 1, "Disable flat Windows 10 DWM border strokes"),
+        ("DisableGlassOnBattery", 0, "Keep Aero glass enabled on battery power"),
+        ("ColorizationColorCaption", 0, "Keep classic Aero caption text contrast")
+    ];
+}
+
 // Separate elevated adapter: the ordinary profile backend still cannot write HKLM.
 [SupportedOSPlatform("windows")]
 public sealed class MachineSeven
@@ -18,24 +38,7 @@ public sealed class MachineSeven
     public const string PoliciesExplorer=@"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer";
     public const string Dwm=@"HKLM\SOFTWARE\Microsoft\Windows\DWM";
 
-    private static readonly (string Name, int Value, string Description)[] OpenGlassMachineValues =
-    [
-        ("GlassType", 1, "OpenGlass 3.0.2 Aero glass renderer"),
-        ("BlurDeviation", 30, "OpenGlass 3.0.2 blur radius (decodes to 9.0f)"),
-        ("RoundRectRadius", 12, "Windows 7 Aero rounded window corners"),
-        ("GlassOpacity", 49, "Windows 7 Aero frame opacity"),
-        ("CaptionButtons", 2, "Windows 7 Aero caption button geometry"),
-        ("TextGlowMode", 1, "Windows 7 Aero title bar text glow"),
-        ("ColorizationGlassReflectionIntensity", 100, "Windows 7 Aero glass diagonal reflection"),
-        ("ColorizationGlassReflectionParallaxIntensity", 10, "Windows 7 Aero reflection parallax"),
-        ("ColorizationOpaqueBlend", 0, "Transparent Aero glass blend"),
-        ("GlassOverrideAccent", 1, "Use Windows 7 Aero colorization instead of Windows 10 accent"),
-        ("DisableModernBorders", 1, "Disable flat Windows 10 DWM border strokes"),
-        ("DisableGlassOnBattery", 0, "Keep Aero glass enabled on battery power"),
-        ("ColorizationColorCaption", 0, "Keep classic Aero caption text contrast")
-    ];
-
-    private static readonly HashSet<string> AllowedOpenGlassNames = new(OpenGlassMachineValues.Select(v => v.Name), StringComparer.OrdinalIgnoreCase);
+    private static readonly HashSet<string> AllowedOpenGlassNames = new(OpenGlassDwmDefaults.Values.Select(v => v.Name), StringComparer.OrdinalIgnoreCase);
 
     private readonly IChangeBackend backend;
     private readonly TransactionManager transactions;
@@ -70,7 +73,7 @@ public sealed class MachineSeven
         if (id == DefaultProfileId)
         {
             changes.Add(new() { Kind = ChangeKind.Registry, Target = PoliciesExplorer, ValueName = "HideSCAMeetNow", ValueKind = "DWord", Value = "1", Description = "Hide Windows 10 Meet Now taskbar button" });
-            foreach (var (name, value, description) in OpenGlassMachineValues)
+            foreach (var (name, value, description) in OpenGlassDwmDefaults.Values)
                 changes.Add(new() { Kind = ChangeKind.Registry, Target = Dwm, ValueName = name, ValueKind = "DWord", Value = value.ToString(CultureInfo.InvariantCulture), Description = description });
         }
         return new()

@@ -83,7 +83,9 @@ public static class DesktopProfile
         FileAsset(taskbarTarget,taskbar);
         string wallpaperExtension = Path.GetExtension(wallpaperPath).ToLowerInvariant();
         if (wallpaperExtension is not (".png" or ".jpg" or ".jpeg" or ".bmp")) throw new InvalidDataException("Unsupported wallpaper format");
-        string wallpaperTarget = "Assets/wallpaper" + wallpaperExtension;
+        string rawWallpaperName = Path.GetFileNameWithoutExtension(wallpaperPath);
+        bool safeWallpaperName = rawWallpaperName.Length is > 0 and <= 48 && rawWallpaperName.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+        string wallpaperTarget = "Assets/" + (safeWallpaperName ? rawWallpaperName : "wallpaper") + wallpaperExtension;
         byte[] wallpaper = File.ReadAllBytes(wallpaperPath);
         if (wallpaper.Length > 32 * 1024 * 1024) throw new InvalidDataException("Wallpaper exceeds 32 MiB");
         FileAsset(wallpaperTarget, wallpaper);
@@ -106,11 +108,11 @@ public static class DesktopProfile
         Setting(DesktopRegistryPolicy.Shell, "TaskbarTexture", SafePath.Under(root,taskbarTarget), "String");
         Setting(DesktopRegistryPolicy.Shell, "TaskbarBordersV", "2,0", "String");
         Number(DesktopRegistryPolicy.Shell,"ProgramsWidth",50);
-        Number(DesktopRegistryPolicy.Shell,"MinMainHeight",21);
+        Number(DesktopRegistryPolicy.Shell,"MinMainHeight",24);
         Number(DesktopRegistryPolicy.Shell,"GlassOverride",1);
         Number(DesktopRegistryPolicy.Shell,"EnableGlass",1);
-        Number(DesktopRegistryPolicy.Shell,"GlassColor",0x93652F);
-        Number(DesktopRegistryPolicy.Shell,"GlassOpacity",25);
+        Number(DesktopRegistryPolicy.Shell,"GlassColor",0xE8C89E);
+        Number(DesktopRegistryPolicy.Shell,"GlassOpacity",18);
         Number(DesktopRegistryPolicy.Shell,"StartScreenShortcut",0);
         Number(DesktopRegistryPolicy.Shell,"RecentMetroApps",0);
         Number(DesktopRegistryPolicy.Shell,"AutoStart",1);
@@ -160,16 +162,10 @@ public static class DesktopProfile
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec", 0);
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", 1);
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);
+        Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 1);
+        foreach (var (name, value, _) in OpenGlassDwmDefaults.Values)
+            Number(DesktopRegistryPolicy.Dwm, name, value);
         foreach (var (name, value) in new (string, int)[] {
-            ("GlassType",1),
-            ("CaptionButtons",2),
-            ("RoundRectRadius",12),
-            ("TextGlowMode",1),
-            ("BlurDeviation",30),
-            ("GlassOpacity",49),
-            ("GlassOverrideAccent",1),
-            ("ColorizationGlassReflectionIntensity",100),
-            ("ColorizationGlassReflectionParallaxIntensity",10),
             ("ColorizationColor",unchecked((int)0xC474B8FC)),
             ("ColorizationAfterglow",unchecked((int)0xC474B8FC)),
             ("ColorizationColorBalance",8),
@@ -178,12 +174,8 @@ public static class DesktopProfile
             ("ColorizationAfterglowBalanceOverride",43),
             ("ColorizationBlurBalance",49),
             ("ColorizationBlurBalanceOverride",49),
-            ("ColorizationOpaqueBlend",0),
             ("ColorPrevalence",0),
-            ("EnableWindowColorization",1),
-            ("DisableModernBorders",1),
-            ("DisableGlassOnBattery",0),
-            ("ColorizationColorCaption",0) })
+            ("EnableWindowColorization",1) })
             Number(DesktopRegistryPolicy.Dwm, name, value);
         if (hostExecutable != null)
         {
@@ -222,12 +214,12 @@ public static class DesktopProfile
                     else if (y<20)
                     {
                         int t=y-2;
-                        zip.Write([(byte)(160-55*t/17),(byte)(210-45*t/17),(byte)(245-40*t/17),(byte)(95-27*t/17)]);
+                        zip.Write([(byte)(172-46*t/17),(byte)(218-38*t/17),(byte)(248-34*t/17),(byte)(78-28*t/17)]);
                     }
                     else
                     {
                         int t=y-20;
-                        zip.Write([(byte)(62-20*t/19),(byte)(120-28*t/19),(byte)(162-32*t/19),(byte)(86+29*t/19)]);
+                        zip.Write([(byte)(76-20*t/19),(byte)(132-24*t/19),(byte)(174-28*t/19),(byte)(62+26*t/19)]);
                     }
                 }
             }

@@ -14,6 +14,8 @@ public sealed class ProfilePlanner(ContentStore store, Catalog catalog)
             ids.Remove("win7-display-control-panel-restorer");
         if (selected is null && profile.Id == "seven" && (!OperatingSystem.IsWindows() || Environment.OSVersion.Version.Build < 22631))
             ids.Remove("control-panel-revival");
+        if (selected is null && profile.Id == "seven" && (!OperatingSystem.IsWindows() || Environment.OSVersion.Version.Build < 22000))
+            ids.Remove("taskbar-show-desktop-button-aero-peek");
         byte[]? displayProvider=ids.Contains("win7-display-control-panel-restorer")&&privateDisplayProvider!=null?ExternalDisplayProvider.Read(privateDisplayProvider):null;
         Dictionary<string,string>? iconSettings=null;
         void EnsureClonedProfile() => profile = new Profile
@@ -136,8 +138,9 @@ public sealed class ProfilePlanner(ContentStore store, Catalog catalog)
         var excludes=module.Excludes.Concat(controllers).Concat(new[]{"vmtoolsd.exe","vm3dservice.exe","VGAuthService.exe","vmwaretray.exe","vmwareuser.exe",
             "dwm.exe","winlogon.exe","consent.exe","LogonUI.exe","csrss.exe","smss.exe","services.exe","lsass.exe","svchost.exe","fontdrvhost.exe","smartscreen.exe","RuntimeBroker.exe"}).Distinct(StringComparer.OrdinalIgnoreCase);
         var includes=module.Includes;
+        bool debugLog = string.Equals(Environment.GetEnvironmentVariable("WINMIM_WINDHAWK_DEBUG"), "1", StringComparison.Ordinal);
         var lines = new List<string> { "[Mod]", "LibraryFileName=" + (dll ?? "missing.dll"),
-            "Disabled=" + (enabled ? "0" : "1"), "LoggingEnabled=0", "DebugLoggingEnabled=0",
+            "Disabled=" + (enabled ? "0" : "1"), "LoggingEnabled=" + (debugLog ? "1" : "0"), "DebugLoggingEnabled=0",
             "Include=" + string.Join('|', includes), "Exclude=" + string.Join('|', excludes),
             "Architecture=" + string.Join('|', module.Architecture), "Version=" + module.Version,
             "SettingsChangeTime=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds(), "", "[Settings]" };

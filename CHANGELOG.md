@@ -2,6 +2,14 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 0.3.8 Preview
+
+- **Windows 7 Comparative VM Audit P1 Fixes (Taskbar, Tray Overflow, Start Menu & Aero Glass):**
+  - **Fixed Invisible `Customize...` / `Настроить...` Link & Taskbar Clearance in Tray Overflow (`winmim-seven-taskbar` `0.6.0`):** `DrawThemeTextEx_hook` now strips `DTT_COMPOSITED` for `FLYOUT_LINK` (`iPartId == 4`; previously only checked `FLYOUT_LABEL == 3`) on non-DIB `OBJ_DC` window DCs, making `aero-tray`'s native blue link visible and clickable. Added `WM_WINDOWPOSCHANGING` clamping above both `mi.rcWork` and visible `Shell_TrayWnd` (so clearance holds even when taskbar auto-hide is enabled).
+  - **ID-Shift-Proof Taskbar Context Menu Cleanup (`winmim-shell-behavior` `0.12.0`):** Added `win32u.dll!NtUserTrackPopupMenuEx` hook alongside `TrackPopupMenu`/`TrackPopupMenuEx`, expanded `IsTaskbarContextMenu` with sibling IDs and normalized-text fallback (handling `Shell_MergeMenus` non-zero `idCmdFirst` offsets), filtered Touch Keyboard / Meet Now items, converted all Russian literals in `CleanTaskbarMenu` to `\uXXXX` escapes, skipped recursing into the `Toolbars` submenu, and renamed both `413` / `Taskbar settings` → **`Properties` / `Свойства`** and `420` / `Task Manager` → **`Start Task Manager` / `Запустить диспетчер задач`** by position.
+  - **Light Taskbar Previews & Jump Lists + Shared OpenGlass DWM Tuning (`DesktopProfile.cs`, `MachineSeven.cs`):** Added WAL-journaled `SystemUsesLightTheme=1` so hover thumbnails and Jump Lists render light instead of dark charcoal; extracted shared `OpenGlassDwmDefaults` for both `HKCU` and `HKLM` so settings never drift; lowered `ColorizationGlassReflectionIntensity` from `100` to `15` to soften Aero Peek streaks; lightened Open-Shell `Win7` Start Menu (`GlassColor=0xE8C89E`, `GlassOpacity=18`, `MinMainHeight=24`) and softened `TaskbarTexture()` alpha; preserved safe original wallpaper filenames (e.g. `Assets/Harmony.jpg` instead of `wallpaper.jpg`).
+  - **Windows 10 Cleanliness & Diagnostics (`ProfilePlanner.cs`):** Automatically excludes Windows 11-only `taskbar-show-desktop-button-aero-peek` on Windows 10 builds (`< 22000`) and adds `WINMIM_WINDHAWK_DEBUG=1` env var support for toggling `LoggingEnabled=1`. Reuses **`WinMim-Seven-Pack-0.3.1.zip`** and **`WinMim-XP-Pack-0.2.9.zip`** unchanged.
+
 ## 0.3.7 Preview
 
 - **Installer & Uninstaller Overhaul, First-Run Disclaimer, Autostart, In-App Cleanup & Bug Fixes:**

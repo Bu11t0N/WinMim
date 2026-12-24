@@ -2,7 +2,7 @@
 // @id              winmim-seven-taskbar
 // @name            WinMim: Windows 7 Aero taskbar buttons
 // @description     Renders Windows 7 Aero glossy taskbar buttons using TaskBand2Composited, fixes thumbnail close-bar overlap, applies Aero glass frame and fallback Customize link to tray overflow.
-// @version         0.5.0
+// @version         0.6.0
 // @author          WinMim contributors
 // @license         GPL-3.0
 // @include         explorer.exe
@@ -163,10 +163,10 @@ static HRESULT WINAPI DrawThemeTextEx_hook(
     HTHEME hTheme, HDC hdc, int iPartId, int iStateId, LPCWSTR pszText, int cchText,
     DWORD dwTextFlags, LPRECT pRect, const DTTOPTS* pOptions)
 {
-    // aero-tray passes DTT_COMPOSITED for FLYOUT_LINK (part 3) even onto non-DIB window DCs,
+    // aero-tray passes DTT_COMPOSITED for FLYOUT_LINK (part 4; FLYOUT_LABEL is 3) even onto non-DIB window DCs,
     // which causes uxtheme to leave the "Customize..." / "Настроить..." link invisible.
     if (!g_unloading && pOptions && (pOptions->dwFlags & DTT_COMPOSITED) &&
-        iPartId == 3 && hdc && GetObjectType(hdc) == OBJ_DC)
+        (iPartId == 3 || iPartId == 4) && hdc && GetObjectType(hdc) == OBJ_DC)
     {
         DTTOPTS fixed = *pOptions;
         fixed.dwFlags &= ~DTT_COMPOSITED;
@@ -266,7 +266,86 @@ static void PaintOverflowCustomizeLink(HWND hWnd, HDC hdc)
 static LRESULT CALLBACK AeroPopupSubclassProc(
     HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, DWORD_PTR)
 {
-    if (uMsg == WM_NCHITTEST)
+    if (uMsg == WM_WINDOWPOSCHANGING)
+    {
+        auto* wp = reinterpret_cast<WINDOWPOS*>(lParam);
+        if (!g_unloading && wp && (!(wp->flags & SWP_NOMOVE) || !(wp->flags & SWP_NOSIZE)))
+        {
+            RECT rcCurrent{};
+            GetWindowRect(hWnd, &rcCurrent);
+            const int curW = rcCurrent.right - rcCurrent.left;
+            const int curH = rcCurrent.bottom - rcCurrent.top;
+            const int x = (wp->flags & SWP_NOMOVE) ? rcCurrent.left : wp->x;
+            const int y = (wp->flags & SWP_NOMOVE) ? rcCurrent.top : wp->y;
+            const int w = (wp->flags & SWP_NOSIZE) ? curW : wp->cx;
+            const int h = (wp->flags & SWP_NOSIZE) ? curH : wp->cy;
+            if (w > 0 && h > 0)
+            {
+                HMONITOR hm = MonitorFromWindow(hWnd, MONITOR_DEFAULTTONEAREST);
+                MONITORINFO mi{ sizeof(mi) };
+                if (GetMonitorInfoW(hm, &mi))
+                {
+                    const int gap = MulDiv(8, static_cast<int>(GetWindowDpiSafe(hWnd)), 96);
+                    RECT rcSafe = mi.rcWork;
+                    HWND hTray = FindWindowW(L"Shell_TrayWnd", nullptr);
+                    RECT rcTray{};
+                    if (hTray && IsWindowVisible(hTray) && GetWindowRect(hTray, &rcTray) &&
+                        MonitorFromWindow(hTray, MONITOR_DEFAULTTONEAREST) == hm)
+                    {
+                        const int trayW = rcTray.right - rcTray.left;
+                        const int trayH = rcTray.bottom - rcTray.top;
+                        if (trayW > trayH)
+                        {
+                            if (rcTray.top > mi.rcMonitor.top + (mi.rcMonitor.bottom - mi.rcMonitor.top) / 2 && rcTray.top < rcSafe.bottom)
+                                rcSafe.bottom = rcTray.top;
+                            else if (rcTray.bottom < mi.rcMonitor.top + (mi.rcMonitor.bottom - mi.rcMonitor.top) / 2 && rcTray.bottom > rcSafe.top)
+                                rcSafe.top = rcTray.bottom;
+                        }
+                        else
+                        {
+                            if (rcTray.left > mi.rcMonitor.left + (mi.rcMonitor.right - mi.rcMonitor.left) / 2 && rcTray.left < rcSafe.right)
+                                rcSafe.right = rcTray.left;
+                            else if (rcTray.right < mi.rcMonitor.left + (mi.rcMonitor.right - mi.rcMonitor.left) / 2 && rcTray.right > rcSafe.left)
+                                rcSafe.left = rcTray.right;
+                        }
+                    }
+                    int nx = x;
+                    int ny = y;
+                    if (rcSafe.bottom < mi.rcMonitor.bottom && ny + h > rcSafe.bottom - gap)
+                    {
+                        ny = rcSafe.bottom - gap - h;
+                        if (ny < rcSafe.top)
+                            ny = rcSafe.top;
+                    }
+                    else if (rcSafe.top > mi.rcMonitor.top && ny < rcSafe.top + gap)
+                    {
+                        ny = rcSafe.top + gap;
+                        if (ny + h > rcSafe.bottom)
+                            ny = rcSafe.bottom - h;
+                    }
+                    if (rcSafe.right < mi.rcMonitor.right && nx + w > rcSafe.right - gap)
+                    {
+                        nx = rcSafe.right - gap - w;
+                        if (nx < rcSafe.left)
+                            nx = rcSafe.left;
+                    }
+                    else if (rcSafe.left > mi.rcMonitor.left && nx < rcSafe.left + gap)
+                    {
+                        nx = rcSafe.left + gap;
+                        if (nx + w > rcSafe.right)
+                            nx = rcSafe.right - w;
+                    }
+                    if (nx != x || ny != y)
+                    {
+                        wp->x = nx;
+                        wp->y = ny;
+                        wp->flags &= ~SWP_NOMOVE;
+                    }
+                }
+            }
+        }
+    }
+    else if (uMsg == WM_NCHITTEST)
     {
         LRESULT lr = DefSubclassProc(hWnd, uMsg, wParam, lParam);
         switch (lr)

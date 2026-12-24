@@ -1699,7 +1699,7 @@ Test("WinMim 0.3.2 Windows 7 taskbar module, OpenGlass HKLM plan, and Aero profi
     Assert(xpMachinePlan.Changes.All(c => !c.Target.Equals(MachineSeven.Dwm, StringComparison.OrdinalIgnoreCase)), "XP machine plan must not include HKLM DWM keys");
     foreach (var (name, expected) in new (string, string)[] {
         ("GlassType", "1"), ("BlurDeviation", "30"), ("RoundRectRadius", "12"), ("GlassOpacity", "49"),
-        ("CaptionButtons", "2"), ("TextGlowMode", "1"), ("ColorizationGlassReflectionIntensity", "100"),
+        ("CaptionButtons", "2"), ("TextGlowMode", "1"), ("ColorizationGlassReflectionIntensity", "15"),
         ("GlassOverrideAccent", "1"), ("DisableModernBorders", "1")
     })
     {
@@ -1812,9 +1812,9 @@ Test("WinMim 0.3.4 Catch-22 deadlock fix, error surfacing, Win7 Control Panel re
     var plan = planner.Build("seven");
 
     var w7Mod = catalog.Modules.Single(m => m.Id == "winmim-seven-taskbar");
-    Assert(w7Mod.Version == "0.5.0", "winmim-seven-taskbar must be upgraded to 0.5.0");
+    Assert(w7Mod.Version == "0.6.0", "winmim-seven-taskbar must be upgraded to 0.6.0");
     var sbMod = catalog.Modules.Single(m => m.Id == "winmim-shell-behavior");
-    Assert(sbMod.Version == "0.11.0", "winmim-shell-behavior must be upgraded to 0.11.0");
+    Assert(sbMod.Version == "0.12.0", "winmim-shell-behavior must be upgraded to 0.12.0");
     Assert(store.VerifyAll(catalog).Length == 0, "All catalog modules must verify cleanly");
 
     string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
@@ -2105,6 +2105,67 @@ Test("WinMim 0.3.7 disclaimer settings, autostart isolation, component cleanup, 
         "RU and EN localization keys must have 1:1 parity");
     foreach (string key in new[] { "Disclaimer.Title", "Disclaimer.OpenSystemProtection", "Cleanup.UninstallTitle", "Autostart.CheckboxLabel", "Language.RestartNowPrompt", "About.ReportBug" })
         Assert(ruLoc.ContainsKey(key) && enLoc.ContainsKey(key), $"Missing 0.3.7 localization key: {key}");
+});
+Test("WinMim 0.3.8 Seven audit P1 fixes: FLYOUT_LINK, NtUserTrackPopupMenuEx, SystemUsesLightTheme, Harmony name, shared DWM, and Win10 peek gate", () =>
+{
+    string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+    string content = Path.Combine(repoRoot, "content");
+    var store = new ContentStore(content);
+    var catalog = store.Load();
+    var planner = new ProfilePlanner(store, catalog);
+
+    var plan = planner.Build("seven");
+    if (!OperatingSystem.IsWindows() || Environment.OSVersion.Version.Build < 22000)
+        Assert(!plan.Modules.Contains("taskbar-show-desktop-button-aero-peek"),
+            "Win11-only taskbar-show-desktop-button-aero-peek must be omitted on Windows 10");
+
+    string prevDebug = Environment.GetEnvironmentVariable("WINMIM_WINDHAWK_DEBUG") ?? "";
+    try
+    {
+        Environment.SetEnvironmentVariable("WINMIM_WINDHAWK_DEBUG", "1");
+        string debugIni = ProfilePlanner.Ini(catalog.Modules.Single(m => m.Id == "winmim-shell-behavior"), true, catalog.Profiles.Single(p => p.Id == "seven"));
+        Assert(debugIni.Contains("LoggingEnabled=1"), "WINMIM_WINDHAWK_DEBUG=1 must enable Windhawk mod logging");
+        Environment.SetEnvironmentVariable("WINMIM_WINDHAWK_DEBUG", null);
+        string normalIni = ProfilePlanner.Ini(catalog.Modules.Single(m => m.Id == "winmim-shell-behavior"), true, catalog.Profiles.Single(p => p.Id == "seven"));
+        Assert(normalIni.Contains("LoggingEnabled=0"), "Default Windhawk mod logging must remain disabled");
+    }
+    finally
+    {
+        Environment.SetEnvironmentVariable("WINMIM_WINDHAWK_DEBUG", string.IsNullOrEmpty(prevDebug) ? null : prevDebug);
+    }
+
+    string root = NewState();
+    string assets = Path.Combine(root, "assets");
+    Directory.CreateDirectory(assets);
+    string style = Path.Combine(assets, "style.msstyles"); File.WriteAllBytes(style, [0]);
+    string wallpaper = Path.Combine(assets, "Harmony.jpg"); File.WriteAllBytes(wallpaper, [0xFF, 0xD8, 0xFF, 0xD9]);
+    var desktopPlan = DesktopProfile.BuildSeven(root, style, wallpaper);
+    Assert(desktopPlan.Changes.Any(c => c.Kind == ChangeKind.Registry && c.Target.EndsWith(@"\Personalize", StringComparison.OrdinalIgnoreCase) && c.ValueName == "SystemUsesLightTheme" && c.Value == "1"),
+        "Seven desktop plan must set SystemUsesLightTheme=1 for light thumbnails and Jump Lists");
+    Assert(desktopPlan.Changes.Any(c => c.Kind == ChangeKind.File && c.Target == "Assets/Harmony.jpg"),
+        "Seven desktop plan must preserve safe original wallpaper filename Harmony.jpg");
+    Assert(desktopPlan.Changes.Single(c => c.Kind == ChangeKind.Wallpaper).Value!.EndsWith(@"\ASSETS\HARMONY.JPG", StringComparison.OrdinalIgnoreCase));
+
+    // Shared OpenGlass DWM defaults must match identically between HKCU (DesktopProfile) and HKLM (MachineSeven).
+    var machinePlan = MachineSeven.Plan(MachineSeven.DefaultProfileId);
+    foreach (var dwm in machinePlan.Changes.Where(c => c.Target == MachineSeven.Dwm))
+    {
+        var userDwm = desktopPlan.Changes.Single(c => c.Target == DesktopRegistryPolicy.Dwm && c.ValueName == dwm.ValueName);
+        Assert(userDwm.Value == dwm.Value, $"DWM drift for {dwm.ValueName}: HKLM={dwm.Value} vs HKCU={userDwm.Value}");
+    }
+
+    // Native source assertions for 0.3.8 fixes.
+    string w7Cpp = File.ReadAllText(Path.Combine(repoRoot, "src/WinMim.Native/winmim-seven-taskbar.wh.cpp"));
+    Assert(w7Cpp.Contains("iPartId == 3 || iPartId == 4"), "winmim-seven-taskbar must handle FLYOUT_LINK (4) in DrawThemeTextEx_hook");
+    Assert(w7Cpp.Contains("WM_WINDOWPOSCHANGING"), "winmim-seven-taskbar must clamp NotifyIconOverflowWindow above taskbar");
+
+    string sbCpp = File.ReadAllText(Path.Combine(repoRoot, "src/WinMim.Native/winmim-shell-behavior.wh.cpp"));
+    Assert(sbCpp.Contains("NtUserTrackPopupMenuExHook") && sbCpp.Contains("touch keyboard") && sbCpp.Contains("lock the taskbar") && sbCpp.Contains("taskbar settings"),
+        "winmim-shell-behavior 0.12.0 must hook NtUserTrackPopupMenuEx, filter touch keyboard, and match merged taskbar menu items by text");
+    int cleanStart = sbCpp.IndexOf("void CleanTaskbarMenu", StringComparison.Ordinal);
+    int cleanEnd = sbCpp.IndexOf("BOOL WINAPI TrackPopupMenuExHook", cleanStart, StringComparison.Ordinal);
+    string cleanBody = sbCpp[cleanStart..cleanEnd];
+    Assert(cleanBody.All(ch => ch <= 127), "CleanTaskbarMenu must use \\uXXXX escapes with no raw non-ASCII characters");
 });
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;
