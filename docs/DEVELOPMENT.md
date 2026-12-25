@@ -19,7 +19,7 @@ python -m unittest discover -s tests -p 'test_*.py' -v
 - **CLI:** `build/cli/AeroForge.Cli.exe`
 - **Unified `.exe` Installer (Burn bundle + .NET 10 bootstrapper):**
   ```powershell
-  .\tools\build-installer.ps1 -Wix path\to\wix.exe -Output build\installer\WinMim-Preview-0.3.7-x64-Setup.exe
+  .\tools\build-installer.ps1 -Wix path\to\wix.exe -Output build\installer\WinMim-Preview-4.0.400-x64-Setup.exe
   ```
   WinMim distributes releases exclusively as a signed/verified `.exe` Burn setup bundle (`WinMim-Preview-<Version>-x64-Setup.exe`), which embeds the internal installer, uses a custom localized RU/EN Burn theme (`installer/WinMimBundleTheme.xml`, `WinMimBundleTheme*.wxl`), prepends a bilingual Preview disclaimer + Restore Point guide to `LICENSE.rtf`, sets `ARPPRODUCTICON` to `assets/branding/WinMim.ico`, offers **Create a Desktop shortcut** and **Start WinMim when Windows starts** checkboxes, auto-installs .NET 10 Desktop Runtime (x64) if missing, handles `MajorUpgrade` cleanly, and invokes `WinMim.exe --uninstall-restore --ui-level [WINMIM_BUNDLE_UI]` before uninstalling (which restores Windows appearance and optionally schedules post-MSI removal of third-party components and files). No standalone `.msi` is distributed. Note: resource packs (`content/xp/pack-source.json` and `content/seven/pack-source.json`) can be assembled with `tools/pack_xp_theme.py` and `tools/pack_seven_theme.py`.
 

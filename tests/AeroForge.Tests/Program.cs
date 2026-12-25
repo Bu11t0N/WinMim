@@ -2197,6 +2197,126 @@ Test("WinMim 0.3.8 Seven audit P1 fixes: FLYOUT_LINK, NtUserTrackPopupMenuEx, Sy
         "DesktopBackend must read/persist StuckRects3 auto-hide bit and sync live Shell_TrayWnd state");
     Assert(plan.Modules.Contains("uifile-override"), "Seven profile must enable uifile-override for shellstyle UIFILE overrides");
 });
+
+Test("Release 4.0.400 versioning, branding assets and UpgradeCode preservation", () =>
+{
+    string repoDir = AppContext.BaseDirectory;
+    while (!File.Exists(Path.Combine(repoDir, "Directory.Build.props")))
+        repoDir = Directory.GetParent(repoDir)?.FullName ?? throw new DirectoryNotFoundException("Repo root not found");
+
+    // 1. Version parsing and updater comparison: 0.3.9 < 4.0.400
+    Assert(AppUpdater.TryParseReleaseVersion("v4.0.400", out var v400) && v400 == new Version(4, 0, 400),
+        "TryParseReleaseVersion must parse v4.0.400");
+    Assert(AppUpdater.TryParseReleaseVersion("0.3.9", out var v039) && v039 < v400,
+        "0.3.9 must sort strictly lower than 4.0.400");
+    Assert(AppUpdater.CurrentVersion == new Version(4, 0, 400),
+        $"Expected AppUpdater.CurrentVersion 4.0.400, got {AppUpdater.CurrentVersion}");
+
+    string release400Json = """
+        [
+          {"tag_name":"v4.0.400","draft":false,"prerelease":true,"name":"WinMim 4.0 Preview (Build 400)","html_url":"https://github.com/Bu11t0N/WinMim/releases/tag/v4.0.400","assets":[{"name":"WinMim-Preview-4.0.400-x64-Setup.exe","size":20000000,"browser_download_url":"https://github.com/Bu11t0N/WinMim/releases/download/v4.0.400/WinMim-Preview-4.0.400-x64-Setup.exe"}]},
+          {"tag_name":"v0.3.9","draft":false,"prerelease":true,"html_url":"https://github.com/Bu11t0N/WinMim/releases/tag/v0.3.9","assets":[{"name":"WinMim-Preview-0.3.9-x64-Setup.exe","size":20000000,"browser_download_url":"https://github.com/Bu11t0N/WinMim/releases/download/v0.3.9/WinMim-Preview-0.3.9-x64-Setup.exe"}]}
+        ]
+        """;
+    var check = AppUpdater.CheckForUpdateAsync(new StatusHandler(System.Net.HttpStatusCode.OK, Encoding.UTF8.GetBytes(release400Json)), currentOverride: new Version(0, 3, 9)).GetAwaiter().GetResult();
+    Assert(check.UpdateAvailable && check.LatestVersion == new Version(4, 0, 400) && check.AssetName == "WinMim-Preview-4.0.400-x64-Setup.exe",
+        "0.3.9 client must detect v4.0.400 prerelease update");
+
+    // 2. Metadata alignment: catalog.json, sbom.cdx.json, Directory.Build.props
+    using var catalogDoc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(repoDir, "content/catalog.json")));
+    Assert(catalogDoc.RootElement.GetProperty("version").GetString() == "4.0.400", "catalog.json top-level version must be 4.0.400");
+    using var sbomDoc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(repoDir, "sbom.cdx.json")));
+    Assert(sbomDoc.RootElement.GetProperty("metadata").GetProperty("component").GetProperty("version").GetString() == "4.0.400",
+        "sbom.cdx.json metadata.component.version must be 4.0.400");
+    Assert(File.ReadAllText(Path.Combine(repoDir, "Directory.Build.props")).Contains("<Version>4.0.400</Version>"),
+        "Directory.Build.props must declare Version 4.0.400");
+
+    // 3. Preserved WiX UpgradeCode GUIDs for seamless upgrade from 0.3.x
+    Assert(File.ReadAllText(Path.Combine(repoDir, "installer/WinMim.wxs")).Contains("{FB77EEDA-1925-4838-8EEF-A3E609BD779E}"),
+        "WinMim.wxs UpgradeCode must be preserved");
+    Assert(File.ReadAllText(Path.Combine(repoDir, "installer/WinMimBundle.wxs")).Contains("{9E82B41A-6B9F-4C2E-8F7A-3D4A5E61B208}"),
+        "WinMimBundle.wxs UpgradeCode must be preserved");
+
+    // 4. Clean-room 04B branding assets: 6-frame ICO + 1024/256 PNGs with exact 1px gap at 256
+    string brandDir = Path.Combine(repoDir, "assets/branding");
+    byte[] ico = File.ReadAllBytes(Path.Combine(brandDir, "WinMim.ico"));
+    Assert(ico.Length > 6 && BitConverter.ToUInt16(ico, 2) == 1 && BitConverter.ToUInt16(ico, 4) == 6,
+        "WinMim.ico must be a valid 6-frame icon");
+    int[] expectedSizes = [16, 32, 48, 64, 128, 256];
+    for (int i = 0; i < 6; i++)
+    {
+        int w = ico[6 + 16 * i] == 0 ? 256 : ico[6 + 16 * i];
+        int h = ico[7 + 16 * i] == 0 ? 256 : ico[7 + 16 * i];
+        Assert(w == expectedSizes[i] && h == expectedSizes[i], $"ICO frame {i} must be {expectedSizes[i]}x{expectedSizes[i]}, got {w}x{h}");
+    }
+
+    (int W, int H, byte[] IdAt) ReadPngHeaderAndIdat(string path)
+    {
+        byte[] b = File.ReadAllBytes(path);
+        Assert(b.Length > 33 && b[0] == 0x89 && b[1] == (byte)'P' && b[2] == (byte)'N' && b[3] == (byte)'G', $"Invalid PNG: {path}");
+        int w = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(16, 4));
+        int h = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(20, 4));
+        Assert(b[24] == 8 && b[25] == 6, $"Expected 8-bit RGBA PNG: {path}");
+        using var idat = new MemoryStream();
+        int off = 8;
+        while (off + 8 <= b.Length)
+        {
+            int len = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(b.AsSpan(off, 4));
+            string kind = Encoding.ASCII.GetString(b, off + 4, 4);
+            if (kind == "IDAT") idat.Write(b, off + 8, len);
+            off += 12 + len;
+            if (kind == "IEND") break;
+        }
+        return (w, h, idat.ToArray());
+    }
+
+    var p1024 = ReadPngHeaderAndIdat(Path.Combine(brandDir, "WinMim.png"));
+    Assert(p1024.W == 1024 && p1024.H == 1024, "WinMim.png must be 1024x1024");
+    var p256 = ReadPngHeaderAndIdat(Path.Combine(brandDir, "WinMim-256.png"));
+    Assert(p256.W == 256 && p256.H == 256, "WinMim-256.png must be 256x256");
+
+    // Decode 256x256 RGBA scanlines and assert row 127 & col 127 are strictly transparent (A == 0).
+    using var ms = new MemoryStream(p256.IdAt);
+    using var zlib = new System.IO.Compression.ZLibStream(ms, System.IO.Compression.CompressionMode.Decompress);
+    using var raw = new MemoryStream();
+    zlib.CopyTo(raw);
+    byte[] scan = raw.ToArray();
+    int stride = 256 * 4;
+    byte[] pixels = new byte[256 * stride];
+    static byte Paeth(byte a, byte b, byte c)
+    {
+        int p = a + b - c;
+        int pa = Math.Abs(p - a), pb = Math.Abs(p - b), pc = Math.Abs(p - c);
+        return (pa <= pb && pa <= pc) ? a : (pb <= pc ? b : c);
+    }
+    for (int y = 0; y < 256; y++)
+    {
+        byte filter = scan[y * (stride + 1)];
+        int srcRow = y * (stride + 1) + 1;
+        int dstRow = y * stride;
+        for (int x = 0; x < stride; x++)
+        {
+            byte val = scan[srcRow + x];
+            byte a = x >= 4 ? pixels[dstRow + x - 4] : (byte)0;
+            byte b = y > 0 ? pixels[dstRow - stride + x] : (byte)0;
+            byte c = (x >= 4 && y > 0) ? pixels[dstRow - stride + x - 4] : (byte)0;
+            pixels[dstRow + x] = filter switch
+            {
+                0 => val,
+                1 => (byte)(val + a),
+                2 => (byte)(val + b),
+                3 => (byte)(val + ((a + b) >> 1)),
+                4 => (byte)(val + Paeth(a, b, c)),
+                _ => throw new InvalidDataException($"Unsupported PNG filter {filter}")
+            };
+        }
+    }
+    for (int p = 0; p < 256; p++)
+    {
+        Assert(pixels[p * stride + 127 * 4 + 3] == 0, $"WinMim-256.png column 127 must be transparent at y={p}");
+        Assert(pixels[127 * stride + p * 4 + 3] == 0, $"WinMim-256.png row 127 must be transparent at x={p}");
+    }
+});
 Console.WriteLine($"{passed} passed, {failed} failed. Scratch: {scratch}");
 return failed == 0 ? 0 : 1;
 

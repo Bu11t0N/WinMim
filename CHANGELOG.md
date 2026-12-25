@@ -2,6 +2,22 @@
 
 [Русский](CHANGELOG.ru.md)
 
+## 4.0.400 Preview (WinMim 4.0 Preview, Build 400)
+
+WinMim 4.0 marks a change in our versioning scheme, not four skipped major releases. It continues the fourth development cycle (previously planned as 0.4.x) using Major.Minor.Build with a continuously increasing build number. Preview status remains unchanged. This release introduces the refreshed visual identity and updated documentation.
+
+- **New `Major.Minor.Build` Versioning Scheme (`Directory.Build.props`, `content/catalog.json`, `sbom.cdx.json`, `NativeMainForm.cs`):**
+  - Switched product version from `0.3.9` to **`4.0.400`** (`Version 4.0 (Build 400)` in About, `WinMim 4.0 Preview` window title, `WinMim-Preview-4.0.400-x64-Setup.exe` installer).
+  - Aligned stale top-level version metadata in `content/catalog.json` and `sbom.cdx.json` (`0.1.4` → `4.0.400`) while keeping schema, module, and pack versions intact.
+  - Preserved WiX `UpgradeCode` GUIDs (`WinMim.wxs`, `WinMimBundle.wxs`) so existing `0.3.x` installations upgrade seamlessly in-place and `AppUpdater` cleanly detects `4.0.400` as newer than `0.3.9`.
+- **Refreshed `04B` Multi-Era Visual Identity (`assets/branding/WinMim.png`, `WinMim-256.png`, `WinMim.ico`):**
+  - Replaced branding assets with the approved `04B` 4-era window mark featuring an exact **`1 px` transparent cross gap at `256×256`** (`4 px` at `1024×1024`) and a 6-frame `WinMim.ico` (`16`, `32`, `48`, `64`, `128`, `256`).
+  - Built using four AI-generated interior color fills paired with clean-room procedural window frames rendered from measured geometry — no extracted Microsoft OS bitmaps are redistributed.
+- **Full Bilingual Documentation & Release Hygiene:**
+  - Updated paired EN/RU `README`, `CHANGELOG`, `docs/USER-GUIDE`, `docs/SEVEN-IMPLEMENTATION`, `docs/XP-IMPLEMENTATION`, `docs/DEVELOPMENT`, and `docs/RECOVERY-AND-TROUBLESHOOTING` to `4.0.400 Preview` with verified community links (Website, GitHub, Discord, Telegram), accurate OS support status, and a concise summary of local classic-frame research (no raw research assets published).
+  - Added automated release tests in `tests/AeroForge.Tests/Program.cs` covering `4.0.400` parsing, `0.3.9 → 4.0.400` update detection, `catalog.json`/`sbom.cdx.json` alignment, preserved `UpgradeCode` GUIDs, 6-frame `WinMim.ico`, and the `1 px` transparent gap at `256×256`.
+  - Reuses **`WinMim-Seven-Pack-0.3.1.zip`** and **`WinMim-XP-Pack-0.2.9.zip`** unchanged.
+
 ## 0.3.9 Preview
 
 - **Restored Genuine Aero Glass Transparency & Fixed Taskbar Auto-Hide Regression (`DesktopProfile.cs`, `DesktopBackend.cs`, `SevenSetup.cs`):**

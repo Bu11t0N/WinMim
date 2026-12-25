@@ -67,11 +67,11 @@ WinMim stores write-ahead journals in:
 
 ### “XP requires Windows 10 x64 (builds 19041–19045)”
 - **Cause:** You are running Windows 11, 32-bit Windows, or an older Windows 10 build (< 19041).
-- **Fix:** WinMim 0.1.7 supports 64-bit Windows 10 builds `19041–19045` (2004, 20H2, 21H1, 21H2, LTSC 2021, 22H2).
+- **Fix:** WinMim 4.0 Preview (Build 400) supports 64-bit Windows 10 builds `19041–19045` (2004, 20H2, 21H1, 21H2, LTSC 2021, 22H2).
 
 ### “Restart Windows, then check requirements” after SecureUxTheme
 - **Cause:** `SecureUxTheme 4.0.0` requires a full Windows restart before `UxTheme` accepts third-party `.msstyles` files.
-- **Fix:** Perform a full **Restart** (not Shut Down with Fast Startup, which hibernates the kernel). In 0.1.7, WinMim checks the actual NT boot timestamp (`SystemTimeOfDayInformation`), so a genuine Restart clears the check automatically.
+- **Fix:** Perform a full **Restart** (not Shut Down with Fast Startup, which hibernates the kernel). WinMim checks the actual NT boot timestamp (`SystemTimeOfDayInformation`), so a genuine Restart clears the check automatically.
 
 ### “Windows rejected the visual style (0x…)”
 - **Cause:** `SecureUxTheme` is not active yet (reboot pending or Fast Startup used), or the `.msstyles` file is incompatible with Windows 10 (for example, an original Windows XP `luna.msstyles` instead of a Windows 10 port like Luna10).

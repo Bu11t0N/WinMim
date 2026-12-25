@@ -538,6 +538,7 @@
   "Language.RestartNowPrompt": "Язык сохранён. Перезапустить WinMim сейчас, чтобы применить новый язык?",
   "About.ReportBug": "Сообщить о баге (GitHub Issues):",
   "About.ShowDisclaimer": "Предупреждение и точка восстановления…",
+  "About.VersionBuildFormat": "Версия {0}.{1} (сборка {2})",
   "Recovery.CreateRestorePoint": "Создать точку восстановления…",
   "Recovery.CleanupComponents": "Удалить компоненты и кэш…"
 }

@@ -10,7 +10,13 @@ namespace AeroForge.App;
 // Windows renders the controls using the active system visual style.
 public sealed class NativeMainForm : F.Form
 {
-    private static string ProductTitle => $"WinMim {typeof(NativeMainForm).Assembly.GetName().Version!.ToString(3)} Preview";
+    private static readonly Version AppVersion = typeof(NativeMainForm).Assembly.GetName().Version!;
+    private static string ProductTitle => AppVersion.Major >= 4
+        ? $"WinMim {AppVersion.Major}.{AppVersion.Minor} Preview"
+        : $"WinMim {AppVersion.ToString(3)} Preview";
+    private static string ProductVersionLine => AppVersion.Major >= 4
+        ? string.Format(System.Globalization.CultureInfo.InvariantCulture, UiText.Get("About.VersionBuildFormat"), AppVersion.Major, AppVersion.Minor, AppVersion.Build)
+        : ProductTitle;
     private readonly ContentStore store = new(MainWindow.FindContent());
     private readonly Catalog catalog;
     private readonly ShellHost host;
@@ -761,7 +767,9 @@ public sealed class NativeMainForm : F.Form
     private void AboutPage()
     {
         var page=Page(UiText.Get("NativeMainForm.About"));var body=Flow(true);
-        body.Controls.Add(Label(ProductTitle));body.Controls.Add(Label(UiText.Get("NativeMainForm.WinMimRecreatesTheLookAndBehaviorOf")));
+        body.Controls.Add(Label(ProductTitle));
+        if (AppVersion.Major >= 4) body.Controls.Add(Label(ProductVersionLine));
+        body.Controls.Add(Label(UiText.Get("NativeMainForm.WinMimRecreatesTheLookAndBehaviorOf")));
         body.Controls.Add(Label(UiText.Get("NativeMainForm.WinMimCodeIsGPL30Third")));
         body.Controls.Add(Label(UiText.Get("NativeMainForm.WinMimUsesStandardWindowsControlsAndThe")));
         body.Controls.Add(Label(WindowsBackend.Inspect().Summary));

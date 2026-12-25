@@ -2,11 +2,11 @@
 
 [Русский](XP-IMPLEMENTATION.ru.md) · [WinMim on GitHub](https://github.com/Bu11t0N/WinMim)
 
-The Windows XP mode in **WinMim 0.3.0 Preview** transforms Windows 10 x64 (19041–19045) into an authentic Windows XP environment out of the box, following WinMim's **native-first** architecture: transforming native Windows components (`control.exe`, Explorer, Desktop, Open-Shell, RetroBar, SecureUxTheme) with full transactional WAL journaling and one-click recovery.
+The Windows XP mode in **WinMim 4.0 Preview (Build 400 — `4.0.400`)** transforms Windows 10 x64 (19041–19045) into an authentic Windows XP environment out of the box, following WinMim's **native-first** architecture: transforming native Windows components (`control.exe`, Explorer, Desktop, Open-Shell, RetroBar, SecureUxTheme) with full transactional WAL journaling and one-click recovery.
 
 ## Quick Start (Zero Manual Setup)
 
-1. Install WinMim using **`WinMim-Preview-0.3.0-x64-Setup.exe`** (automatically downloads and installs **Microsoft .NET 10 Desktop Runtime (x64)** if missing, upgrades any older WinMim version cleanly in-place, and restores default Windows appearance before uninstalling).
+1. Install WinMim using **`WinMim-Preview-4.0.400-x64-Setup.exe`** (automatically downloads and installs **Microsoft .NET 10 Desktop Runtime (x64)** if missing, upgrades any older `0.3.x` WinMim version cleanly in-place, and restores default Windows appearance before uninstalling).
 2. Launch WinMim **as a standard user (not elevated)**.
 3. Select **Windows XP** and click **Prepare Theme**:
    - Downloads and installs **Open-Shell 4.4.198** (`StartMenu` + `ClassicExplorer`, SHA-256 verified)
@@ -26,10 +26,10 @@ The Windows XP mode in **WinMim 0.3.0 Preview** transforms Windows 10 x64 (19041
 - **File Explorer**: `aerexplorer` (no Ribbon, classic title bar, Up button, classic drive grouping, old search, hidden Quick Access / extra This PC folders), `classic-explorer-treeview`, `syslistview32-enabler`, `old-this-pc-commands`, `legacy-file-copy`, `classic-file-picker-dialog` (XP Open/Save dialogs), hidden-by-default modern Navigation Pane (`PageSpaceControlSizer`, toggled natively by **Folders**), user-controlled status bar (`View → Status Bar`), classic menu bar (`AlwaysShowMenus=1`), XP `Other Places` task pane (`UIFILE 3`/`6`/`19`/`20`), and Open-Shell **Standard Buttons** toolbar with authentic XP SP3 `shell32.dll` icons.
 - **Desktop & system icons**: `classic-desktop-icons` (XP selection rectangle & `32×32` grid), `icon-resource-redirect` (`allResourceRedirect=1` with `.mun` redirection for `imageres.dll`, `shell32.dll`, `pnidui.dll`, `SndVolSSO.dll`, `stobject.dll`, `basebrd.dll`), My Computer / My Documents / My Network Places / Recycle Bin icons, Bliss wallpaper, XP cursors, and XP sound scheme.
 - **Taskbar & system tray**: `RetroBar` (`Windows XP Blue` / `Olive Green` / `Silver`), `win32-tray-clock-experience`, genuine XP SP3 tray icons, classic Win32 volume slider (`EnableMtcUvc=0`), Win10 Action Center disabled (`DisableNotificationCenter=1`), hidden Search box, Task View button, and People band.
-- **Start Menu**: `Open-Shell 4.4.198` two-column XP menu (`Classic2`, `WinMim XP.skin`, RU/EN localization) extended by `winmim-shell-behavior` v0.8.0 to render the `42px` glossy Luna footer bar with `24×24` **Log Off** (`--xp-logoff`) and **Turn Off Computer** (`--xp-shutdown`) buttons, `Set Program Access and Defaults`, genuine XP SP3 icons, and auto-pinned real default browser & e-mail client.
-- **Dialogs & system routing**: native Windows XP `Alt+Tab` (`AltTabSettings=1`), `msg-box-font-fix` (`style=xp`), `eradicate-immersive-menus`, `win7-open-with-dialog`, `winmim-classic-winver`, `settings-to-control-panel`, `win7-legacy-applet-restorer`, authentic 5-tab **Display Properties** (`--display-properties`), and `winmim-shell-behavior` v0.8.0 (`ms-settings:` routing to native `control.exe` applets).
+- **Start Menu**: `Open-Shell 4.4.198` two-column XP menu (`Classic2`, `WinMim XP.skin`, RU/EN localization) extended by `winmim-shell-behavior` `0.13.0` to render the `42px` glossy Luna footer bar with `24×24` **Log Off** (`--xp-logoff`) and **Turn Off Computer** (`--xp-shutdown`) buttons, `Set Program Access and Defaults`, genuine XP SP3 icons, and auto-pinned real default browser & e-mail client.
+- **Dialogs & system routing**: native Windows XP `Alt+Tab` (`AltTabSettings=1`), `msg-box-font-fix` (`style=xp`), `eradicate-immersive-menus`, `win7-open-with-dialog`, `winmim-classic-winver`, `settings-to-control-panel`, `win7-legacy-applet-restorer`, authentic 5-tab **Display Properties** (`--display-properties`), and `winmim-shell-behavior` `0.13.0` (`ms-settings:` routing to native `control.exe` applets).
 
-## Transactional Rollback & Recovery (`0.3.0`)
+## Transactional Rollback & Recovery (`4.0.400`)
 
 WinMim records before/after snapshots for every file, registry value, visual style, wallpaper, font metric, and elevated `HKLM` / `%SystemRoot%\Resources\Themes\WinMimXP` mirror change in WAL journals under `%LOCALAPPDATA%\AeroForge` and `%ProgramData%\WinMim`:
 

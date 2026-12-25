@@ -1,91 +1,75 @@
 # WinMim User Guide
 
-[Русский](USER-GUIDE.ru.md) · [Home](../README.md) · [Windows XP Guide](XP-IMPLEMENTATION.md) · [Recovery & Troubleshooting](RECOVERY-AND-TROUBLESHOOTING.md)
+[Русский](USER-GUIDE.ru.md) · [Home](../README.md) · [Windows 7 Guide](SEVEN-IMPLEMENTATION.md) · [Windows XP Guide](XP-IMPLEMENTATION.md) · [Recovery & Troubleshooting](RECOVERY-AND-TROUBLESHOOTING.md)
 
-This guide explains how to install WinMim 0.1.7 Preview, prepare dependencies, apply a theme profile, use built-in utilities, and cleanly restore or uninstall WinMim.
+This guide explains how to install **WinMim 4.0 Preview (Build 400 — `4.0.400`)**, apply **Windows 7 Aero** or **Windows XP Luna** in one click, update cleanly, use built-in utilities, and restore or uninstall WinMim.
 
 ---
 
 ## 1. Before You Start
 
-- **Supported Windows:** 64-bit **Windows 10**, builds **19041–19045** (2004, 20H2, 21H1, 21H2, LTSC 2021, 22H2).
-- **Backup first:** WinMim modifies Explorer hooks, registry appearance settings, and visual styles. Take a VM snapshot or create a Windows System Restore Point before applying a profile.
+- **Supported Windows:** 64-bit **Windows 10**, builds **19041–19045** (2004, 20H2, 21H1, 21H2, LTSC 2021, 22H2). Windows 11 is not yet supported, and Windows 8 is not a ready mode.
+- **Backup first:** WinMim modifies Explorer hooks, registry appearance settings, and visual styles. Take a VM snapshot or create a Windows Restore Point before applying a profile (WinMim also shows a disclaimer and 4-step Restore Point guide in the installer and on first launch).
 - **Stop conflicting tools:** Before applying a profile, exit any separate installation of **Windhawk** or **RetroBar** so WinMim’s isolated runtime does not conflict with them.
 
 ---
 
-## 2. Installation
+## 2. Installation (`.exe` Setup Bundle)
 
-1. Download and install the **[.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0)**.
-   - The MSI installer checks for the x64 Desktop Runtime and refuses to proceed if it is missing.
-2. Download `WinMim-Preview-0.1.7-x64.msi` from the [GitHub Releases](https://github.com/Bu11t0N/WinMim/releases) page and run it.
-   - Because preview installers are currently unsigned, Windows SmartScreen may show a warning; verify the published SHA-256 checksum from the release page before proceeding.
-3. Installation places WinMim in `C:\Program Files\WinMim\` and adds three shortcuts under **Start → WinMim Preview**:
-   - **WinMim Preview** — main configuration window.
+1. Download **`WinMim-Preview-4.0.400-x64-Setup.exe`** from the [v4.0.400 Preview release page](https://github.com/Bu11t0N/WinMim/releases/tag/v4.0.400) and run it.
+   - The installer **automatically downloads and installs `.NET 10 Desktop Runtime (x64)`** if missing — no manual runtime hunt required.
+   - Existing `0.3.x` installations are upgraded cleanly in-place (WiX `UpgradeCode` preserved).
+   - Options let you toggle **Create a Desktop shortcut** (checked by default) and **Start WinMim when Windows starts** (unchecked by default).
+   - Because preview installers are currently unsigned, Windows SmartScreen may show a warning; verify the published SHA-256 checksum on the release page before proceeding.
+2. Installation places WinMim in `C:\Program Files\WinMim\` and adds shortcuts under **Start → WinMim Preview**:
+   - **WinMim Preview** — main window.
    - **WinMim Files** — standalone classic-style Win32 file browser (`--retro-files`).
    - **WinMim Restore Desktop** — emergency recovery shortcut (`--restore-theme`).
 
-Installing WinMim makes **no changes** to your theme, taskbar, or Explorer.
+Installing WinMim makes **no changes** to your theme, taskbar, or Explorer until you click **Apply**.
 
 ---
 
-## 3. Navigating the Interface
+## 3. One-Click Apply Flow
 
-Open **WinMim Preview** from Start as a **standard user** (do **not** right-click → *Run as administrator*).
+Open **WinMim Preview** from Start as a **standard user** (do **not** right-click → *Run as administrator* — WinMim requests UAC itself only when needed).
 
-WinMim intentionally uses standard Windows Forms controls without custom skinning, so the application automatically adapts to whatever Windows visual style is currently active.
+1. Select **Windows 7** or **Windows XP** in the list.
+2. Click **Apply**. WinMim automatically:
+   - restores any previously active conflicting WinMim theme when switching modes,
+   - installs pinned dependencies (**Open-Shell 4.4.198**, **SecureUxTheme 4.0.0**, and **OpenGlass 3.0.2.3749** for Windows 7),
+   - downloads and verifies the official resource pack (**`WinMim-Seven-Pack-0.3.1.zip`** or **`WinMim-XP-Pack-0.2.9.zip`**),
+   - commits every change to the WAL transaction journal and applies the desktop appearance.
+3. If `SecureUxTheme` was just installed for the first time, perform a full **Restart** when prompted, then click **Apply** again.
 
-### Appearances Tab (Main Screen)
-
-- **Profile list:** Select any Windows target to inspect its status and missing requirements.
-- **Prepare Theme:** Downloads (with SHA-256 verification) and installs required external components:
-  - *Classic profiles (Windows 95–2000):* **Open-Shell 4.4.198** (RetroBar v1.22.122 is bundled with WinMim for NT4/98/Me/2000).
-  - *Windows XP:* **Open-Shell 4.4.198** + **SecureUxTheme 4.0.0** (requires a Windows reboot after SecureUxTheme is installed).
-  - *Windows 7:* **Open-Shell 4.4.198** + **SecureUxTheme 4.0.0** (OpenGlass and visual theme assets are supplied separately).
-  - *Prepare Theme never applies a visual style on its own.*
-- **Apply:** Stages the verified shell runtime, commits registry/desktop/theme settings to the write-ahead journal, and restarts Explorer briefly. Some steps trigger a UAC prompt.
-- **Restore previous appearance:** Rolls back the active profile and restores your original Windows 10 settings.
-- **Check requirements:** Re-evaluates dependencies, reboot completion, and external packs.
-- **Settings:** Switch interface language between **English** and **Russian** (restart WinMim after changing).
-- **Advanced:** Reveals extra tabs for power users and testers:
-  - **Modules** — inspect individual Windhawk modules, search, edit module settings, export/import profiles.
-  - **Change Plan** — preview exact file and registry operations before staging.
-  - **Recovery** — inspect journal receipts, roll back specific transactions, or trigger XP/Classic/Seven/System recovery.
-  - **Components** — download and verify external installers manually.
-  - **Tools** — launch built-in WinMim utilities.
+For **Windows XP**, switch between **Blue**, **Olive Green**, and **Silver** directly in **Control Panel → Personalization** or **Display Properties**.
 
 ---
 
-## 4. Choosing & Applying a Profile
+## 4. Interface & Advanced Mode
 
-### Windows XP (Luna)
-Requires `Open-Shell 4.4.198`, `SecureUxTheme 4.0.0` (+ reboot), and a personal Luna resource pack (`.zip` or `manifest.json`). Follow the full step-by-step [Windows XP Guide](XP-IMPLEMENTATION.md).
-
-### Windows 95, NT 4.0, 98, 98 SE, Me, 2000
-1. Select the classic profile and click **Prepare Theme** to install `Open-Shell 4.4.198`.
-2. Click **Apply**. WinMim prompts for UAC approval to restrict read access to the current logon session’s `ThemeSection` (enabling native classic rendering without injecting into `winlogon.exe`), applies classic colors/metrics/fonts, configures Open-Shell, and launches RetroBar (for all profiles except Windows 95, which uses the native taskbar with classic mods).
-3. On subsequent sign-ins, WinMim’s autostart entry (`--resume-shell`) restores classic rendering and starts the shell host and RetroBar.
-
-### Windows 7 (Aero)
-Requires `Open-Shell 4.4.198`, `SecureUxTheme 4.0.0`, running `OpenGlassHost`, and externally supplied Windows 7 `.msstyles`, wallpaper, and Start button assets.
+The default screen keeps controls minimal. Click **Advanced** to reveal:
+- **Modules** — inspect individual Windhawk modules, search, edit module settings, export/import profiles.
+- **Change Plan** — preview exact file and registry operations before staging.
+- **Recovery** — inspect journal receipts, roll back specific transactions, create a Restore Point, open logs, or remove downloaded components/cache.
+- **Components** — download and verify external installers or import custom Windows 7 / XP resource packs.
+- **Tools** — launch built-in WinMim utilities (`WinMim Files`, `Taskbar Properties`, `Window Switcher`).
+- **About** — version & build (`Version 4.0 (Build 400)`), repository & GitHub Issues links, checksum verification, diagnostics export, logs folder, and disclaimer.
+- **Settings** — switch interface language (**English** / **Russian**), toggle autostart, or open component cleanup.
 
 ---
 
-## 5. Built-in Utilities
+## 5. Updating In-App
 
-WinMim includes several standalone tools you can run even without applying a desktop theme:
-- **WinMim Files** (`WinMim.exe --retro-files [folder]`): lightweight classic Win32 file manager with toolbar, address bar, search, clipboard operations, and Explorer handoff.
-- **Taskbar Properties** (`WinMim.exe --taskbar-properties`): classic taskbar settings dialog (lock, auto-hide, small icons, grouping, Aero Peek).
-- **Window Switcher** (`WinMim.exe --switcher`): classic-inspired Alt+Tab preview utility.
+Click **Check for updates** inside WinMim to check GitHub Releases (verifies SHA-256 `asset.digest` before launching). Before running the downloaded `Setup.exe`, WinMim restores the default Windows appearance automatically and cleans up superseded installer files so old versions never pile up on disk.
 
 ---
 
 ## 6. Clean Uninstallation
 
-> [!WARNING]
-> **Always restore your desktop BEFORE uninstalling WinMim.**
+Uninstall **WinMim Preview** via **Settings → Apps** or **Control Panel → Programs and Features**. The uninstaller automatically restores the default Windows appearance first and offers optional checkboxes to remove **Open-Shell**, **SecureUxTheme**, **OpenGlass**, downloaded theme packs/cache, and logs/settings.
 
-1. Click **Restore previous appearance** in WinMim (or run **WinMim Restore Desktop** from Start).
-2. Confirm that Windows 10’s default theme, taskbar, and Explorer have returned.
-3. Uninstall **WinMim Preview** via **Control Panel → Programs and Features** (or **Settings → Apps**).
-4. *(Optional)* Restoring a theme does **not** uninstall third-party dependencies (`Open-Shell`, `SecureUxTheme`, `OpenGlass`). If you no longer need them, uninstall them separately via Windows **Programs and Features** and reboot if you remove `SecureUxTheme`.
+You can also restore manually at any time via **WinMim Restore Desktop** or:
+```powershell
+"C:\Program Files\WinMim\WinMim.exe" --restore-theme
+```

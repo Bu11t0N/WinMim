@@ -538,6 +538,7 @@
   "Language.RestartNowPrompt": "Language saved. Restart WinMim now to apply the new language?",
   "About.ReportBug": "Report a bug (GitHub Issues):",
   "About.ShowDisclaimer": "Disclaimer & Restore Point guide…",
+  "About.VersionBuildFormat": "Version {0}.{1} (Build {2})",
   "Recovery.CreateRestorePoint": "Create Restore Point…",
   "Recovery.CleanupComponents": "Remove components & cache…"
 }
