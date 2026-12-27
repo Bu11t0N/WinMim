@@ -45,15 +45,31 @@ public sealed class DesktopController
         return new(Number("TaskbarSizeMove",0)==0,(uint.Parse(taskbar.Value!)&1)!=0,
             Number("TaskbarSmallIcons",0)!=0,Number("TaskbarGlomLevel",0),Number("DisablePreviewDesktop",0)==0);
     }
+    public static IReadOnlySet<string> UserPreferenceIdentities { get; } =
+        TaskbarPreferences.UserSettingIdentities.Concat(DesktopProfile.LanguageBarIdentities).ToHashSet();
+
+    public static Plan BuildTaskbarPlan(TaskbarPreferences preferences)
+    {
+        preferences.Validate();
+        // Same profile, new journal layer: removal still reaches the original settings.
+        var plan = new Plan
+        {
+            ProfileId = "desktop-seven",
+            ProfileName = UiText.Get("DesktopController.TaskbarProperties"),
+            Exclusive = true,
+            Changes = preferences.Changes().ToList(),
+            AdoptUserPreferences = UserPreferenceIdentities.ToHashSet()
+        };
+        return plan;
+    }
+
     public Receipt SetTaskbar(TaskbarPreferences preferences)
     {
-        EnsureLab();preferences.Validate();
+        EnsureLab();
         var latest=History(false).FirstOrDefault(r=>r.Status!="RolledBack");
         if(latest?.ProfileId!="desktop-seven")throw new InvalidOperationException(UiText.Get("DesktopController.ApplyAWinMimAppearanceFirst"));
-        // Same profile, new journal layer: removal still reaches the original settings.
-        var plan=new Plan{ProfileId="desktop-seven",ProfileName=UiText.Get("DesktopController.TaskbarProperties"),Exclusive=true,Changes=preferences.Changes().ToList()};
-        plan.AdoptUserPreferences=TaskbarPreferences.UserSettingIdentities.ToHashSet();
-        var receipt=transactions.Apply(plan,allowProfileUpdate:true);
+        var plan=BuildTaskbarPlan(preferences);
+        var receipt=transactions.Apply(plan,allowProfileUpdate:true,acceptCurrentState:IsSevenRuntimeMutableChange);
         DesktopBackend.NotifySettingsChanged();return receipt;
     }
     public static string OpenShellExecutable => Path.Combine(
@@ -67,7 +83,7 @@ public sealed class DesktopController
         string shell=OpenShellExecutable;
         if(!File.Exists(shell))throw new FileNotFoundException(UiText.Get("DesktopController.InstallOpenShellFirst"),shell);
         var plan=DesktopProfile.BuildSeven(Root,style,wallpaper,button,taskbarPreferences:TaskbarSettings(),privateIconPack:privateIconPack,sevenPack:sevenPack);
-        var receipt=transactions.Apply(plan,progress,cancellationToken,allowProfileUpdate:true);
+        var receipt=transactions.Apply(plan,progress,cancellationToken,allowProfileUpdate:true,acceptCurrentState:IsSevenRuntimeMutableChange);
         RefreshShell(shell,progress,startOpenShell);
         return receipt;
     }
@@ -75,16 +91,16 @@ public sealed class DesktopController
     {
         EnsureLab(allowElevated);
         var latest=History(false).FirstOrDefault(r=>r.Status!="RolledBack") ?? throw new InvalidOperationException(UiText.Get("DesktopController.ThereIsNoActiveAppearanceToRestore"));
-        var receipt=transactions.Rollback(latest.FilePath,progress,TaskbarPreferences.UserSettingIdentities,IsSevenRuntimeMutableChange);
+        var receipt=transactions.Rollback(latest.FilePath,progress,UserPreferenceIdentities,IsSevenRuntimeMutableChange);
         while(receipt.Status=="RolledBack" && History(false).FirstOrDefault(r=>r.Status!="RolledBack") is {} previous)
-            receipt=transactions.Rollback(previous.FilePath,progress,TaskbarPreferences.UserSettingIdentities,IsSevenRuntimeMutableChange);
+            receipt=transactions.Rollback(previous.FilePath,progress,UserPreferenceIdentities,IsSevenRuntimeMutableChange);
         RefreshShell(OpenShellExecutable,progress,startOpenShell:false,stopOpenShell:true);
         return receipt;
     }
     internal Receipt RollbackUpdate(string receiptPath,IProgress<string>? progress)
     {
         EnsureLab();
-        var receipt=transactions.Rollback(receiptPath,progress,TaskbarPreferences.UserSettingIdentities,IsSevenRuntimeMutableChange);
+        var receipt=transactions.Rollback(receiptPath,progress,UserPreferenceIdentities,IsSevenRuntimeMutableChange);
         RefreshShell(OpenShellExecutable,progress,startOpenShell:false,stopOpenShell:true);
         return receipt;
     }

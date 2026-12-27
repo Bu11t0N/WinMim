@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "version": "4.0.400",
+  "version": "4.0.418",
   "sourceCommit": "3f11069419fad9103a56cf78b28d293fee6c20cf",
   "modules": [
     {
@@ -51,12 +51,12 @@
         {
           "path": "modules/32/aeroforge-aerexplorer_1.8.2-winmim1.dll",
           "target": "Data/Engine/Mods/32/aeroforge-aerexplorer_1.8.2-winmim1.dll",
-          "sha256": "8672bfd0ec9490f148e1f8a8424e132ccb051112d9040f723c443b49825ca09e"
+          "sha256": "1c9de503f9d5f3e09e7d6ef53b12cde87c6f079e6c9b8d91f0a302e0303504a5"
         },
         {
           "path": "modules/64/aeroforge-aerexplorer_1.8.2-winmim1.dll",
           "target": "Data/Engine/Mods/64/aeroforge-aerexplorer_1.8.2-winmim1.dll",
-          "sha256": "1b7df1e32eb3194ddbd62119d94bd70d44edd93b67d36755729c698d09d0fdbd"
+          "sha256": "64f9c4d372907002575a07c803d7b553a3f5927034c98064ec5fb245097109e9"
         }
       ],
       "compilerOptions": "-lgdi32 -lcomctl32 -lole32 -loleaut32 -luxtheme -ldwmapi -lversion -DWINVER=0x0A00"
@@ -88,7 +88,7 @@
         {
           "path": "modules/64/aeroforge-aero-flyout-fix_1.1.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-aero-flyout-fix_1.1.0.dll",
-          "sha256": "61bb859afe10364bc36694e35d26d9e46744b88a497b771d59d48b85a7ebeb2f"
+          "sha256": "f40bbc31234781ac8568ace4587d0d7dd13dc277a8e533646df0b591e8ba98e5"
         }
       ],
       "compilerOptions": "-lgdi32 -lshell32 -luxtheme -ldwmapi"
@@ -123,7 +123,7 @@
         {
           "path": "modules/64/aeroforge-aero-tray_1.0.2.dll",
           "target": "Data/Engine/Mods/64/aeroforge-aero-tray_1.0.2.dll",
-          "sha256": "70bc3295766a85271bec9799dcc4b2b02bcd9f1813e137c6c382f89b510a5169"
+          "sha256": "c06c9cf94f0385fb610e8c2e158935a7ad436a5a82be22577860848b7a92884a"
         }
       ],
       "compilerOptions": "-lpsapi -lgdi32 -luxtheme -lshell32 -lcomctl32"
@@ -160,7 +160,7 @@
         {
           "path": "modules/64/aeroforge-basic-themer_1.1.1.dll",
           "target": "Data/Engine/Mods/64/aeroforge-basic-themer_1.1.1.dll",
-          "sha256": "69c2229c366427285fb8bda280a84c6988c5fbc01b4f7d330aa441c695a45bac"
+          "sha256": "8832c1394c49e273ce7df17407682e403677b66a594c7a619e630a69fb18f425"
         }
       ],
       "compilerOptions": "-ldwmapi -lwtsapi32"
@@ -189,12 +189,12 @@
         {
           "path": "modules/32/aeroforge-classic-explorer-statusbar_1.0.0.dll",
           "target": "Data/Engine/Mods/32/aeroforge-classic-explorer-statusbar_1.0.0.dll",
-          "sha256": "9fd373f20c8677265f51b7bd46ad79fe7861cc8749105eb5feb7db4ec10a9bac"
+          "sha256": "dd74bcccfef6c261b3c768acf1abb2cf1cf6d62a9fc4ed4a1b89d21fc00d83c4"
         },
         {
           "path": "modules/64/aeroforge-classic-explorer-statusbar_1.0.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-classic-explorer-statusbar_1.0.0.dll",
-          "sha256": "0fc5672116fddf3b2583523a7dbd7810d0f506d7bcb5ba8fe7a449d57a81437c"
+          "sha256": "2e521a7968bd69e01581f65c49b1e4c04786d045c62499339d661fcb9551a3ec"
         }
       ],
       "compilerOptions": "-lcomctl32 -lshlwapi -lole32 -loleaut32 -luuid -lgdi32"
@@ -235,7 +235,7 @@
         {
           "path": "modules/64/aeroforge-classic-explorer-treeview_1.1.3.dll",
           "target": "Data/Engine/Mods/64/aeroforge-classic-explorer-treeview_1.1.3.dll",
-          "sha256": "e8060d716d2a47be3404c9c57adcdbd8c0087b3ddf4182a65d4995d673afa343"
+          "sha256": "6671279ae80aa4e02265198194b02c594f0bf4fd4e53376da3f8feb468cbb236"
         }
       ],
       "compilerOptions": "-lcomctl32 -lgdi32 -loleaut32 -lole32 -lshlwapi -lruntimeobject -luxtheme"
@@ -266,12 +266,12 @@
         {
           "path": "modules/32/aeroforge-classic-menus_1.1.0.dll",
           "target": "Data/Engine/Mods/32/aeroforge-classic-menus_1.1.0.dll",
-          "sha256": "ddec1193b31d9f40d5df04a42aac553b177d61e84046551320b912890867a732"
+          "sha256": "ed4adda50ee276d81d088e8ed4d94d7754d04ed77bf911bc14db607639321f93"
         },
         {
           "path": "modules/64/aeroforge-classic-menus_1.1.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-classic-menus_1.1.0.dll",
-          "sha256": "e98f1fd51e24737ea9ea8e12b70b780a97d1b3d9912e9bc31474ab22664451ca"
+          "sha256": "1b15a05b7ba493a695fe720e1423998a986cadddf35925b29750df529ff7d61f"
         }
       ],
       "compilerOptions": "-luxtheme"
@@ -300,12 +300,12 @@
         {
           "path": "modules/32/aeroforge-classic-theme-enable_1.2.8.dll",
           "target": "Data/Engine/Mods/32/aeroforge-classic-theme-enable_1.2.8.dll",
-          "sha256": "40e1370ed85ef430ccabde912dde214f82ed6c10feba097b9a75409e64ec1894"
+          "sha256": "9fdd9118b4e7a0ae95ea456ce660b16651d51ca03c20514d9b348ceaf8392d43"
         },
         {
           "path": "modules/64/aeroforge-classic-theme-enable_1.2.8.dll",
           "target": "Data/Engine/Mods/64/aeroforge-classic-theme-enable_1.2.8.dll",
-          "sha256": "5456fd8d85c14caee149dbf13297c0048fb02edcee82c2723d8257e30feae252"
+          "sha256": "227ff165a474a9bac063438a8a8ba6c0b27d777218b7506f1af711066460731f"
         }
       ],
       "compilerOptions": "-lntdll"
@@ -339,7 +339,7 @@
         {
           "path": "modules/64/aeroforge-classic-uwp-fix_0.3.dll",
           "target": "Data/Engine/Mods/64/aeroforge-classic-uwp-fix_0.3.dll",
-          "sha256": "e9c38a78c88e587c82682e7485931d0eda1b997637fd37879be9bc9318d1e027"
+          "sha256": "06b0ee32ae87d58646e6840cd2ad9a8e3c2435d079f08463277bdb515798bef2"
         }
       ],
       "compilerOptions": ""
@@ -379,7 +379,7 @@
         {
           "path": "modules/64/aeroforge-control-panel-revival_1.0.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-control-panel-revival_1.0.0.dll",
-          "sha256": "317026a6bf80e71adcbcbacf7a3305164980ed3ccbd9148037d4a5b42fb1a455"
+          "sha256": "50631b59da48bd8260be154f6dc4f9f6d6b78874b57d173da5623f5a9610d8b6"
         }
       ],
       "compilerOptions": "-lcomctl32"
@@ -408,12 +408,12 @@
         {
           "path": "modules/32/aeroforge-disable-office-hotkeys_1.0.0.dll",
           "target": "Data/Engine/Mods/32/aeroforge-disable-office-hotkeys_1.0.0.dll",
-          "sha256": "dce8ee9b1702c58bb3d7e6d3d57c7f4956246fd791d174fa67b3e6610ed3caaa"
+          "sha256": "82c0401e2e59865673dd82c2ea0c6f9192d0725f0cfd0ee04ddc7878a3ebfb93"
         },
         {
           "path": "modules/64/aeroforge-disable-office-hotkeys_1.0.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-disable-office-hotkeys_1.0.0.dll",
-          "sha256": "d4b3a3668f5816cd6c72e213bddbdde10937a85cd5d9224cf2840fd59e7ce030"
+          "sha256": "0f6f0ccf55981d458d595ae10fbc3efc782436be92437cfc5caff575b6dcb379"
         }
       ],
       "compilerOptions": ""
@@ -459,12 +459,12 @@
         {
           "path": "modules/32/aeroforge-eradicate-immersive-menus_1.1.0.dll",
           "target": "Data/Engine/Mods/32/aeroforge-eradicate-immersive-menus_1.1.0.dll",
-          "sha256": "691565a83760704658024aa0decc6ad9d25a56128037ee7caf76d3833523f4b5"
+          "sha256": "a40c0ff34670f77ccee7d8a3d20982a7eb538c35c95b72285abc709030de131d"
         },
         {
           "path": "modules/64/aeroforge-eradicate-immersive-menus_1.1.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-eradicate-immersive-menus_1.1.0.dll",
-          "sha256": "2f83d01cfb92e1f0d976ebd4093a4622f7527779bd906d475e8a4784a2d7f685"
+          "sha256": "c268d6eecb2b9025de1546e62db985f3e87fd9816c4bc5c35d10f3032d4bc887"
         }
       ],
       "compilerOptions": "-luser32"
@@ -501,12 +501,12 @@
         {
           "path": "modules/32/aeroforge-icon-resource-redirect_1.3-winmim1.dll",
           "target": "Data/Engine/Mods/32/aeroforge-icon-resource-redirect_1.3-winmim1.dll",
-          "sha256": "d11e96a478d15f435cad088ae89fa35a65cd1fd53a9eedaf8d8236c786d1b428"
+          "sha256": "e4508fe9c6b8e4af8aea8b36b15c0cf31e7e8b88f6c28e8ce5b2ec07240d1779"
         },
         {
           "path": "modules/64/aeroforge-icon-resource-redirect_1.3-winmim1.dll",
           "target": "Data/Engine/Mods/64/aeroforge-icon-resource-redirect_1.3-winmim1.dll",
-          "sha256": "213cedcaed8a132ebcf3751a54a4534de388ce4f4f16d6c4f47f0c66e4655fec"
+          "sha256": "7095e2e83caa607f600af005771934f53aae3777615ab48e8aa0a5e54a979789"
         }
       ],
       "compilerOptions": "-lcomctl32 -lgdi32 -lole32 -loleaut32"
@@ -537,7 +537,7 @@
         {
           "path": "modules/64/aeroforge-legacy-file-copy_1.0.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-legacy-file-copy_1.0.0.dll",
-          "sha256": "3782e74f6c05abed987623e1edd77af23f3b5dded22aad5019e8d941cb14f558"
+          "sha256": "3272ddb95586055a60ce1253711cb7441dd2b5cd2cd4030cd21322dc7101dc57"
         }
       ],
       "compilerOptions": "-lole32 -loleaut32 -lruntimeobject -ldbghelp"
@@ -568,12 +568,12 @@
         {
           "path": "modules/32/aeroforge-msg-box-font-fix_2.3.0.dll",
           "target": "Data/Engine/Mods/32/aeroforge-msg-box-font-fix_2.3.0.dll",
-          "sha256": "c874aa4e9643445330b980a2e251e7e2f230723a9d7e064bfd31924bb3c8d336"
+          "sha256": "1d8adee50dbab7c875d12da751834fa45a93df56cd4eecdaad6189b567d181f9"
         },
         {
           "path": "modules/64/aeroforge-msg-box-font-fix_2.3.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-msg-box-font-fix_2.3.0.dll",
-          "sha256": "2781f52f4977dec5dc2f611f640eadc68386ce9807da201eb6c49b100a50efe1"
+          "sha256": "a9509abb5b928729a39c940a3af5b474f7bbbb0c76fe9ef1138f674d76b751df"
         }
       ],
       "compilerOptions": "-luser32 -lgdi32 -lcomctl32 -DWINVER=0x0A00"
@@ -604,7 +604,7 @@
         {
           "path": "modules/64/aeroforge-old-this-pc-commands_1.0.1.dll",
           "target": "Data/Engine/Mods/64/aeroforge-old-this-pc-commands_1.0.1.dll",
-          "sha256": "5aabbd5e0b404ace56515178e3925a161c6685dea79b71e62dd46ea2f478d02f"
+          "sha256": "75d664cb346fd339e62089226ed6b34fa72d51a63d928f0ab16c08da976d5e97"
         }
       ],
       "compilerOptions": "-lole32"
@@ -637,7 +637,7 @@
         {
           "path": "modules/64/aeroforge-taskbar-show-desktop-button-aero-peek_1.0.2.dll",
           "target": "Data/Engine/Mods/64/aeroforge-taskbar-show-desktop-button-aero-peek_1.0.2.dll",
-          "sha256": "8708247dd852fa4ac91fa8b778fbfac11bc7b224528548ad99bdfd029b6b40fe"
+          "sha256": "bd10431df885385ae54eefb17c6c29e42c8d37757c196b6cc64e7d3beec7407e"
         }
       ],
       "compilerOptions": "-lole32 -loleaut32 -lruntimeobject -lversion"
@@ -668,7 +668,7 @@
         {
           "path": "modules/64/aeroforge-transparent-screensaver-fix_1.0.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-transparent-screensaver-fix_1.0.0.dll",
-          "sha256": "7e7c2d794b151415bd89bed0a9520e9972468d9f943f96226bc2769469c6e3c7"
+          "sha256": "c3e6691412e3922a37077e8b137683c6b538ec2578f33a7d791886ed69fd7a6c"
         }
       ],
       "compilerOptions": ""
@@ -697,12 +697,12 @@
         {
           "path": "modules/32/aeroforge-uifile-override_1.0.3.dll",
           "target": "Data/Engine/Mods/32/aeroforge-uifile-override_1.0.3.dll",
-          "sha256": "88f7f4670ac22974b1e2e1f84d62dd79b3a600085c6714a76ac6e6854c124415"
+          "sha256": "c049fbdc7f2e2b47f90248a7503ffc5827952e585903453ac7f7b145dd86046a"
         },
         {
           "path": "modules/64/aeroforge-uifile-override_1.0.3.dll",
           "target": "Data/Engine/Mods/64/aeroforge-uifile-override_1.0.3.dll",
-          "sha256": "4b52d56ed8464e6162a900dac4e134e759c3230273debcb7452ee22f36cb5559"
+          "sha256": "dab1fe61a44b1cb3170ce6a7426bf20648bef75354567b6fa2c969eaa54c162e"
         }
       ],
       "compilerOptions": "-luxtheme -lshlwapi"
@@ -733,7 +733,7 @@
         {
           "path": "modules/64/aeroforge-win32-tray-clock-experience_1.0.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-win32-tray-clock-experience_1.0.0.dll",
-          "sha256": "f3c07c9ce85abd94ce35a64361e84b18d1c2de9cbb192c62256f4e947dabaf10"
+          "sha256": "b92a9fafec6f07a9b0f7ddbdf4a14d9f8538cef3a325b77b45b96b0ac9e35ad7"
         }
       ],
       "compilerOptions": "-lole32"
@@ -764,7 +764,7 @@
         {
           "path": "modules/64/aeroforge-win7-alttab-loader_2.1.1.dll",
           "target": "Data/Engine/Mods/64/aeroforge-win7-alttab-loader_2.1.1.dll",
-          "sha256": "ce21ab94801243d480ab920ac65358e2b5562690dd2a47e71798daf7e1487a00"
+          "sha256": "22cba8e62fe8f635b5994c1404f9e9a15fc7d6e9619efb91a06494562ca8c1d0"
         }
       ],
       "compilerOptions": "-ldwmapi -lcomctl32 -lgdi32"
@@ -795,7 +795,7 @@
         {
           "path": "modules/64/aeroforge-win7-style-uac-dim_1.0.1.dll",
           "target": "Data/Engine/Mods/64/aeroforge-win7-style-uac-dim_1.0.1.dll",
-          "sha256": "fa303220f419de566849b4bbfae5721b0aac5082d4eb35106e85d49375781756"
+          "sha256": "00fd760e233f88a148380ef4a1f6aca18404adf8e04a76b68ed6557e3d00cee4"
         }
       ],
       "compilerOptions": "-lgdi32 -lgdiplus"
@@ -826,7 +826,7 @@
         {
           "path": "modules/64/aeroforge-windows-7-clock-spacing_1.0.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-windows-7-clock-spacing_1.0.0.dll",
-          "sha256": "abaff97f8946feb85a10c43c955a012df2f9b1017eaa89e32b375ee66c36f49f"
+          "sha256": "6f60995499a4fb6688493ef6001edc1d278d1fead3adb6e1cc92d46e85349456"
         }
       ],
       "compilerOptions": "-lgdi32 -lshell32 -lcomctl32"
@@ -857,12 +857,12 @@
         {
           "path": "modules/32/aeroforge-classic-taskbar-properties_3.5.0-winmim1.dll",
           "target": "Data/Engine/Mods/32/aeroforge-classic-taskbar-properties_3.5.0-winmim1.dll",
-          "sha256": "b9053139a847ac2190702cd3a93bee211d3329d046a52b3d86d10bd908f02246"
+          "sha256": "e5c0345c2697b3649cac234624671335326deaef8ff000b365d44388a7c37d7b"
         },
         {
           "path": "modules/64/aeroforge-classic-taskbar-properties_3.5.0-winmim1.dll",
           "target": "Data/Engine/Mods/64/aeroforge-classic-taskbar-properties_3.5.0-winmim1.dll",
-          "sha256": "b88d339ac78245b007fd1cee3376fd130afd8422d233cb5cf032f79b414e9e91"
+          "sha256": "99ea781300b466dbcb91f599ba9254c0906e731bd0d32090b0bf651934fd1b8e"
         }
       ],
       "compilerOptions": "-lgdi32 -lcomctl32 -luser32 -lole32 -lshlwapi -lshell32 -luxtheme -ldwmapi -luuid -loleaut32 -lmsimg32"
@@ -903,7 +903,7 @@
         {
           "path": "modules/64/aeroforge-settings-to-control-panel_10.0.36.dll",
           "target": "Data/Engine/Mods/64/aeroforge-settings-to-control-panel_10.0.36.dll",
-          "sha256": "3630acb272c4aea8a90158bd93fa1fe6bd5e6e0f1374fec35dc79976cb52a090"
+          "sha256": "5956c3e5939d8521a19d91448b4ad8e43dd00b37cfbba288aae4c67461b033e2"
         }
       ],
       "compilerOptions": "-lcomctl32 -lpsapi -lole32"
@@ -945,7 +945,7 @@
         {
           "path": "modules/64/aeroforge-win7-action-center-recreation_2.2.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-win7-action-center-recreation_2.2.0.dll",
-          "sha256": "0c56ede2b47a33f1fbd7f0ca20958ec2de262a82adc0ffa7822053d01ff7f42b"
+          "sha256": "090ff47197f000cf65337459b6c313a347258efee224b4bf10a4554c181c625c"
         }
       ],
       "compilerOptions": "-lgdi32 -luser32 -lshell32 -lwscapi -ldwmapi -lole32 -ladvapi32 -lshlwapi -lpropsys"
@@ -999,7 +999,7 @@
         {
           "path": "modules/64/aeroforge-win7-legacy-applet-restorer_3.2.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-win7-legacy-applet-restorer_3.2.0.dll",
-          "sha256": "acafa07e02883fa182c137d106aced32bdc209f52d75d8134143ffb86a6800e0"
+          "sha256": "79e23b11849f2e1a7bf7380ba2bb7e816542acfa5e101e7e1d146cce0698e9f6"
         }
       ],
       "compilerOptions": "-lcomctl32 -lshlwapi -lole32 -lpsapi"
@@ -1040,12 +1040,12 @@
         {
           "path": "modules/32/aeroforge-win7-network-flyout-recreation_5.2.0.dll",
           "target": "Data/Engine/Mods/32/aeroforge-win7-network-flyout-recreation_5.2.0.dll",
-          "sha256": "a98d4aadf210eb1954e0a8353aa61288383087457ffd9a4cb4b216cba8809c11"
+          "sha256": "81ed1134b2434922ce46c2561585e05e841f6009c23b1644f712ae8580a6dd6d"
         },
         {
           "path": "modules/64/aeroforge-win7-network-flyout-recreation_5.2.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-win7-network-flyout-recreation_5.2.0.dll",
-          "sha256": "ab7e0aff9b662578a4299654bd6a4c884b2c4379adfa827818108b80ba1be0fc"
+          "sha256": "5f78b57d460b9dc5900ec0f1a1685d44582aaf8284ed02b5d520e81836517fdd"
         }
       ],
       "compilerOptions": "-DWIN32_LEAN_AND_MEAN -lgdi32 -ldwmapi -luxtheme -lole32 -lshell32 -luser32 -lcomctl32 -liphlpapi -lwlanapi -luuid -lshlwapi"
@@ -1085,7 +1085,7 @@
         {
           "path": "modules/64/aeroforge-win7-open-with-dialog_1.1.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-win7-open-with-dialog_1.1.0.dll",
-          "sha256": "06b783452c3750c5977226242a81420465b2bfe0414357800e2e83d60064723b"
+          "sha256": "8ece6b0126c56e40b8a0742184ffd1e85a4375aa6dfa90bf80b2d8a74b0164ee"
         }
       ],
       "compilerOptions": "-lole32 -lshell32 -lshlwapi -lversion -ladvapi32 -lcomctl32 -luxtheme -ldwmapi -luser32 -lgdi32 -luuid -lwinpthread"
@@ -1129,7 +1129,7 @@
         {
           "path": "modules/64/aeroforge-win7-display-control-panel-restorer_1.1.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-win7-display-control-panel-restorer_1.1.0.dll",
-          "sha256": "e97d0f93cdf6e3c1793a665587d39edd45d7b3257bbd8662e3dee93842284a72"
+          "sha256": "fa31b0d280eda6ef1d21f5a3bd13da0aad4c7ff775cdcf26b19b95ea6f108e0a"
         }
       ],
       "compilerOptions": "-lwininet -ladvapi32 -lole32 -luser32 -lshell32 -luuid -lwinpthread -lgdi32 -lcomctl32 -lmsimg32"
@@ -1160,12 +1160,12 @@
         {
           "path": "modules/32/aeroforge-classic-theme-explorer-lite_1.3.dll",
           "target": "Data/Engine/Mods/32/aeroforge-classic-theme-explorer-lite_1.3.dll",
-          "sha256": "7e8059c3e7fd588011806e2b495095ac2e23f611b88c09f43d8cbaca8dc4d282"
+          "sha256": "905646426dde04ada7e451c55dac357d1d4c8a7bb41e88e01d7fbeed5fabffb3"
         },
         {
           "path": "modules/64/aeroforge-classic-theme-explorer-lite_1.3.dll",
           "target": "Data/Engine/Mods/64/aeroforge-classic-theme-explorer-lite_1.3.dll",
-          "sha256": "45223e156f300ee1becf4b3de127bfa9ebc5ac5be152228a24d9d39979b64d32"
+          "sha256": "ba07fb535208ceb3305133960b500ac708685501332c6494a7e48db3985ff220"
         }
       ],
       "compilerOptions": "-luxtheme -lgdi32"
@@ -1197,12 +1197,12 @@
         {
           "path": "modules/32/aeroforge-classic-theme-transparency-fix_1.5.dll",
           "target": "Data/Engine/Mods/32/aeroforge-classic-theme-transparency-fix_1.5.dll",
-          "sha256": "daa255d372aa131ce5813449ad3581f369415bef1bf26385ac3f9afb6a987d00"
+          "sha256": "130c51b12969a8435ea69705dd538aaa093173b113b1ea66c468d04b2157d225"
         },
         {
           "path": "modules/64/aeroforge-classic-theme-transparency-fix_1.5.dll",
           "target": "Data/Engine/Mods/64/aeroforge-classic-theme-transparency-fix_1.5.dll",
-          "sha256": "0e79a5a52b79a471bc1186b42efb8e7b9ace71425ffb990a980f756a6612949f"
+          "sha256": "0fb63c00bf7c483e4dade8d40c44eb4407f4f1fc503ceb6f2b94cb8c5de4df00"
         }
       ],
       "compilerOptions": "-luxtheme"
@@ -1231,12 +1231,12 @@
         {
           "path": "modules/32/aeroforge-disable-navigation-bar_1.0.0.dll",
           "target": "Data/Engine/Mods/32/aeroforge-disable-navigation-bar_1.0.0.dll",
-          "sha256": "4651c295eb0a774569d5d84c607ad5f0417e24b351112ef512885389dece0588"
+          "sha256": "8c6ebe1aa7bfa4788e84a53206124a8a1e0236b240ca2930dde7599ee51f983e"
         },
         {
           "path": "modules/64/aeroforge-disable-navigation-bar_1.0.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-disable-navigation-bar_1.0.0.dll",
-          "sha256": "6185f17d63b8e04a04cab413e5f89ced3b2ce0023828c9d7405203d4afe18d80"
+          "sha256": "0302843d78c6d021a906a5c384b7f7c99a0bc26ce27fbe1ca696f7384ad4c011"
         }
       ],
       "compilerOptions": ""
@@ -1269,7 +1269,7 @@
         {
           "path": "modules/64/aeroforge-remove-command-bar_1.0.1.dll",
           "target": "Data/Engine/Mods/64/aeroforge-remove-command-bar_1.0.1.dll",
-          "sha256": "188da4f06f892011ecaba8fd0110ec2250dad62b56ba8916df0a87a089b0b4df"
+          "sha256": "19e816f4141bd8e3f7e6d53cae963629f945d13339963b5cdcffb73cc10299f5"
         }
       ],
       "compilerOptions": ""
@@ -1298,12 +1298,12 @@
         {
           "path": "modules/32/aeroforge-syslistview32-enabler_2.0.0.dll",
           "target": "Data/Engine/Mods/32/aeroforge-syslistview32-enabler_2.0.0.dll",
-          "sha256": "25cc6791d8090a81c7cb44608bd020dd914ef780a1579ae3c25e45924875a928"
+          "sha256": "5a7041489801cf75d66cbf2accbf8197afdc48c6daf6ffc0c0bc4c5506652496"
         },
         {
           "path": "modules/64/aeroforge-syslistview32-enabler_2.0.0.dll",
           "target": "Data/Engine/Mods/64/aeroforge-syslistview32-enabler_2.0.0.dll",
-          "sha256": "9d308996f28ecd0df177ca5364697e14d56ef11b8a5726333cf62ddb7d934744"
+          "sha256": "728a8247a8080b2745cd7a63d3cbc46529ab73e4cea1413cebb6fe148adbd4c0"
         }
       ],
       "compilerOptions": ""
@@ -1332,12 +1332,12 @@
         {
           "path": "modules/32/aeroforge-classic-taskbar-buttons-lite_1.4.dll",
           "target": "Data/Engine/Mods/32/aeroforge-classic-taskbar-buttons-lite_1.4.dll",
-          "sha256": "93f64f184567c64125fc769bdae687133a0ebb09226abf070c5eff6b7cf3f5fe"
+          "sha256": "e98474761dde4a7c090bdf0ea4c11f1b61eaecc5d29dfd16bd6d07adb1178d20"
         },
         {
           "path": "modules/64/aeroforge-classic-taskbar-buttons-lite_1.4.dll",
           "target": "Data/Engine/Mods/64/aeroforge-classic-taskbar-buttons-lite_1.4.dll",
-          "sha256": "8ae7a97533ba346608d018fd9765124bf1a32ee50c5bd1525acfd273b734cdfa"
+          "sha256": "4260d7dca11b0664b894084220defb7f07b70e415ccaaa4fe99c2655d7c09cae"
         }
       ],
       "compilerOptions": "-lcomctl32"
@@ -1373,7 +1373,7 @@
         {
           "path": "modules/64/aeroforge-taskbar-thumbnails_1.2.dll",
           "target": "Data/Engine/Mods/64/aeroforge-taskbar-thumbnails_1.2.dll",
-          "sha256": "9262cceaaeca48201041fa2d5cc6d209367291a0ca8b70ed5f9cc9123e6c75a2"
+          "sha256": "4b517959316a3590ad838dcc84f1a24b7df1e53efc797d0d28e0f8e3321a1bc0"
         }
       ],
       "compilerOptions": "-lversion"
@@ -1404,12 +1404,12 @@
         {
           "path": "modules/32/aeroforge-fix-basic-caption-text_1.1.1.dll",
           "target": "Data/Engine/Mods/32/aeroforge-fix-basic-caption-text_1.1.1.dll",
-          "sha256": "bfc7f0333e2821555db85fcf3948ba91cb85835461fdecf0b77310cd27d0f54e"
+          "sha256": "fde752de4ede54eb17d7c3dd830b78d9be71594ad9d8eed54e37669e0e42532c"
         },
         {
           "path": "modules/64/aeroforge-fix-basic-caption-text_1.1.1.dll",
           "target": "Data/Engine/Mods/64/aeroforge-fix-basic-caption-text_1.1.1.dll",
-          "sha256": "a973c634a9d711e2582742e360a91c7350ae56b1847f06bd34c921287eb21f67"
+          "sha256": "7a129500936ca9216697940884043efc47ef4cb21880e539771498f27a63c531"
         }
       ],
       "compilerOptions": "-luser32 -luxtheme"
@@ -1446,7 +1446,7 @@
         {
           "path": "modules/64/aeroforge-classic-desktop-icons_1.4.4.dll",
           "target": "Data/Engine/Mods/64/aeroforge-classic-desktop-icons_1.4.4.dll",
-          "sha256": "1dcc3eaea63468b9a69613a7ee20bd7509e892fb319014512f17b09e76e19317"
+          "sha256": "5a849192b922c49305834a7eaa842304aae16ee5ef5265d27bfd50ea7489b8cc"
         }
       ],
       "compilerOptions": "-luser32 -luxtheme -lcomctl32"
@@ -1475,12 +1475,12 @@
         {
           "path": "modules/32/aeroforge-classic-file-picker-dialog_1.1.1.dll",
           "target": "Data/Engine/Mods/32/aeroforge-classic-file-picker-dialog_1.1.1.dll",
-          "sha256": "f676ab8391bc77000c496823762d449a987109d8ea35c813e997408665e41e0f"
+          "sha256": "4da66b12999720ea7c377ee9a9c17afb2b9819487b3ff2fedd30e7071c3002ad"
         },
         {
           "path": "modules/64/aeroforge-classic-file-picker-dialog_1.1.1.dll",
           "target": "Data/Engine/Mods/64/aeroforge-classic-file-picker-dialog_1.1.1.dll",
-          "sha256": "4ed2068984c04bfa5eb366ec16952cc7eacaa462d36f3c36f2062bbd6968fd54"
+          "sha256": "d3ff60f6aaca0ddd7ee309c99b31cee6ca2f85a92c514b02d78885d9eedeccfa"
         }
       ],
       "compilerOptions": ""
@@ -1491,11 +1491,11 @@
       "description": "Свойства панели задач и классические переходы из Параметров в штатную Панель управления.",
       "category": "Поведение",
       "author": "WinMim contributors",
-      "version": "0.13.0",
+      "version": "0.13.8",
       "license": "GPL-3.0",
       "sourceUrl": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
       "sourcePath": "src/WinMim.Native/winmim-shell-behavior.wh.cpp",
-      "sourceSha256": "6e01e4f2fc308e70907fa32a4ff669363f3445c2cbaf2a5659ac9163bde116c8",
+      "sourceSha256": "68c36d80622e4169cb613e649a08e25d2800b59c496cfa1df82b72e8dfc9b84e",
       "includes": [
         "explorer.exe",
         "StartMenu.exe",
@@ -1519,24 +1519,24 @@
       "status": "built",
       "binaries": [
         {
-          "path": "modules/64/aeroforge-winmim-shell-behavior_0.13.0-6e01e4f2fc.dll",
-          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.13.0-6e01e4f2fc.dll",
-          "sha256": "dfb5e769b82d653451ebe97fdc18159d1ac77a227e9addbca376ad7ae8a862d6"
+          "path": "modules/64/aeroforge-winmim-shell-behavior_0.13.8-68c36d8062.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-shell-behavior_0.13.8-68c36d8062.dll",
+          "sha256": "5a8ea238a157559ecccd96ba54bc75a1221deadc56cd309f83826570e3f13912"
         }
       ],
-      "compilerOptions": "-lshell32 -lole32 -lgdi32 -lcomctl32 -lshlwapi"
+      "compilerOptions": "-lshell32 -lole32 -lgdi32 -lmsimg32 -lcomctl32 -lshlwapi"
     },
     {
       "id": "winmim-seven-taskbar",
       "name": "WinMim: кнопки панели задач Windows 7 Aero",
-      "description": "Рисует глянцевые кнопки панели задач Windows 7 через TaskBand2Composited, исправляет оверлей закрытия миниатюр и добавляет рамку Aero Glass и ссылку «Настроить...» для окна скрытых значков трея.",
+      "description": "Рисует глянцевые кнопки панели задач Windows 7 Aero, масштабирует крупные значки до 32px в слотах 60px, возвращает кнопку «Свернуть все окна» 15px при первом применении, исправляет оверлей закрытия миниатюр и добавляет рамку Aero Glass и ссылку «Настроить...» для окна скрытых значков трея.",
       "category": "Оформление",
       "author": "WinMim contributors",
-      "version": "0.7.0",
+      "version": "0.8.14",
       "license": "GPL-3.0",
       "sourceUrl": "src/WinMim.Native/winmim-seven-taskbar.wh.cpp",
       "sourcePath": "src/WinMim.Native/winmim-seven-taskbar.wh.cpp",
-      "sourceSha256": "20d7398701fa14be921ed47d07a15204547efb881a69323fc43db476c1010294",
+      "sourceSha256": "340b912094dbc8aab59302fbc7df6b1ac0078a18491f3bd6992012c3cc8ae9e8",
       "includes": [
         "explorer.exe"
       ],
@@ -1553,12 +1553,12 @@
       "status": "built",
       "binaries": [
         {
-          "path": "modules/64/aeroforge-winmim-seven-taskbar_0.7.0-20d7398701.dll",
-          "target": "Data/Engine/Mods/64/aeroforge-winmim-seven-taskbar_0.7.0-20d7398701.dll",
-          "sha256": "248477f03f16fdbd3b774ef837abb4edf4aaa9d70598f3ea4b8d79524e500aec"
+          "path": "modules/64/aeroforge-winmim-seven-taskbar_0.8.14-340b912094.dll",
+          "target": "Data/Engine/Mods/64/aeroforge-winmim-seven-taskbar_0.8.14-340b912094.dll",
+          "sha256": "c95b80ef8ec7df3631a232390d0218780c06efb2c59010e54197249dee51766b"
         }
       ],
-      "compilerOptions": "-luxtheme -ldwmapi -lcomctl32 -lgdi32 -luser32 -lshell32"
+      "compilerOptions": "-luxtheme -ldwmapi -lcomctl32 -lgdi32 -luser32 -lshell32 -lole32 -ladvapi32"
     },
     {
       "id": "winmim-classic-frames",
@@ -1595,12 +1595,12 @@
         {
           "path": "modules/32/aeroforge-winmim-classic-frames_0.5.0-fe1b400f2d.dll",
           "target": "Data/Engine/Mods/32/aeroforge-winmim-classic-frames_0.5.0-fe1b400f2d.dll",
-          "sha256": "5bfa66dca7b61142fb5d5e2275a88e7d4432d6c03b19845bfcf172f3dbe5b846"
+          "sha256": "7b7e4b90e493190fe8b437819aa88c140ace861f0cf6982fd05586a01c3ef157"
         },
         {
           "path": "modules/64/aeroforge-winmim-classic-frames_0.5.0-fe1b400f2d.dll",
           "target": "Data/Engine/Mods/64/aeroforge-winmim-classic-frames_0.5.0-fe1b400f2d.dll",
-          "sha256": "7a8f797de9923b68490efa25aadad67e0678d67ef6cd6eb02eb32be54af3a82d"
+          "sha256": "c026a4b7f06918017a1f0d6abc3504a5dc7a6a2aeb5738f4af1c0a3ddf5a84e8"
         }
       ],
       "compilerOptions": "-ldwmapi -luxtheme -ladvapi32"
@@ -1632,7 +1632,7 @@
         {
           "path": "modules/64/aeroforge-winmim-classic-winver_0.1.0-628fd64f8e.dll",
           "target": "Data/Engine/Mods/64/aeroforge-winmim-classic-winver_0.1.0-628fd64f8e.dll",
-          "sha256": "acbd34b5fb541119b96d601c95fe97bec96e3906fc4c3450110ed001739d58f6"
+          "sha256": "3dab41c824256d13f1e1dc841b78adb7f3a3c0f76aefb1b528a4562990f1946d"
         }
       ],
       "compilerOptions": "-lgdi32"
@@ -1643,7 +1643,7 @@
       "id": "seven",
       "name": "Seven",
       "accent": "#69BCEF",
-      "description": "Классическая оболочка Windows 7. Визуальный стиль и Aero Glass подключаются отдельно.",
+      "description": "РљР»Р°СЃСЃРёС‡РµСЃРєР°СЏ РѕР±РѕР»РѕС‡РєР° Windows 7. Р’РёР·СѓР°Р»СЊРЅС‹Р№ СЃС‚РёР»СЊ Рё Aero Glass РїРѕРґРєР»СЋС‡Р°СЋС‚СЃСЏ РѕС‚РґРµР»СЊРЅРѕ.",
       "modules": [
         "aerexplorer",
         "eradicate-immersive-menus",
@@ -1713,7 +1713,7 @@
       "id": "vista",
       "name": "Vista",
       "accent": "#7DC8B3",
-      "description": "Профиль оболочки Vista; точные темы и ресурсы ещё требуют открытого пакета.",
+      "description": "РџСЂРѕС„РёР»СЊ РѕР±РѕР»РѕС‡РєРё Vista; С‚РѕС‡РЅС‹Рµ С‚РµРјС‹ Рё СЂРµСЃСѓСЂСЃС‹ РµС‰С‘ С‚СЂРµР±СѓСЋС‚ РѕС‚РєСЂС‹С‚РѕРіРѕ РїР°РєРµС‚Р°.",
       "modules": [
         "aerexplorer",
         "eradicate-immersive-menus",
@@ -1731,7 +1731,7 @@
       "id": "basic",
       "name": "Basic",
       "accent": "#7F9BD1",
-      "description": "Экспериментальный профиль Basic. Системный модуль DWM требует отдельной проверки.",
+      "description": "Р­РєСЃРїРµСЂРёРјРµРЅС‚Р°Р»СЊРЅС‹Р№ РїСЂРѕС„РёР»СЊ Basic. РЎРёСЃС‚РµРјРЅС‹Р№ РјРѕРґСѓР»СЊ DWM С‚СЂРµР±СѓРµС‚ РѕС‚РґРµР»СЊРЅРѕР№ РїСЂРѕРІРµСЂРєРё.",
       "modules": [
         "aerexplorer",
         "eradicate-immersive-menus",
@@ -1751,7 +1751,7 @@
       "id": "classic",
       "name": "Classic",
       "accent": "#B8B9C7",
-      "description": "Экспериментальный Classic. Системный модуль winlogon требует отдельной проверки.",
+      "description": "Р­РєСЃРїРµСЂРёРјРµРЅС‚Р°Р»СЊРЅС‹Р№ Classic. РЎРёСЃС‚РµРјРЅС‹Р№ РјРѕРґСѓР»СЊ winlogon С‚СЂРµР±СѓРµС‚ РѕС‚РґРµР»СЊРЅРѕР№ РїСЂРѕРІРµСЂРєРё.",
       "modules": [
         "aerexplorer",
         "msg-box-font-fix",
@@ -1963,7 +1963,7 @@
       "name": "Open-Shell",
       "version": "4.4.198",
       "license": "MIT",
-      "description": "Классическое меню «Пуск». Устанавливается официальным установщиком отдельно; AeroForge не удаляет его при откате профиля.",
+      "description": "РљР»Р°СЃСЃРёС‡РµСЃРєРѕРµ РјРµРЅСЋ В«РџСѓСЃРєВ». РЈСЃС‚Р°РЅР°РІР»РёРІР°РµС‚СЃСЏ РѕС„РёС†РёР°Р»СЊРЅС‹Рј СѓСЃС‚Р°РЅРѕРІС‰РёРєРѕРј РѕС‚РґРµР»СЊРЅРѕ; AeroForge РЅРµ СѓРґР°Р»СЏРµС‚ РµРіРѕ РїСЂРё РѕС‚РєР°С‚Рµ РїСЂРѕС„РёР»СЏ.",
       "sourceUrl": "https://github.com/Open-Shell/Open-Shell-Menu",
       "downloadUrl": "https://github.com/Open-Shell/Open-Shell-Menu/releases/download/v4.4.198/OpenShellSetup_4_4_198.exe",
       "sha256": "a4d2d4459de55b5e962ba2a14f7bb794170511649138173dfa72949837b48c3f",
@@ -1974,7 +1974,7 @@
       "name": "SecureUxTheme",
       "version": "4.0.0",
       "license": "LGPL-2.1",
-      "description": "Подключение сторонних визуальных стилей. Изменения установщика управляются средствами Windows Installer.",
+      "description": "РџРѕРґРєР»СЋС‡РµРЅРёРµ СЃС‚РѕСЂРѕРЅРЅРёС… РІРёР·СѓР°Р»СЊРЅС‹С… СЃС‚РёР»РµР№. РР·РјРµРЅРµРЅРёСЏ СѓСЃС‚Р°РЅРѕРІС‰РёРєР° СѓРїСЂР°РІР»СЏСЋС‚СЃСЏ СЃСЂРµРґСЃС‚РІР°РјРё Windows Installer.",
       "sourceUrl": "https://github.com/namazso/SecureUxTheme",
       "downloadUrl": "https://github.com/namazso/SecureUxTheme/releases/download/v4.0.0/SecureUxTheme_x64.msi",
       "sha256": "af6ab67e0a283a0138b827b6731d5bb1f4ffc59e6d905f1c41567eb3305a9537",
@@ -1985,11 +1985,12 @@
       "name": "OpenGlass",
       "version": "3.0.2.3749",
       "license": "GPL-3.0",
-      "description": "Прозрачность и рамки Aero. Совместимость конкретной ревизии Windows проверяется отдельно.",
+      "description": "РџСЂРѕР·СЂР°С‡РЅРѕСЃС‚СЊ Рё СЂР°РјРєРё Aero. РЎРѕРІРјРµСЃС‚РёРјРѕСЃС‚СЊ РєРѕРЅРєСЂРµС‚РЅРѕР№ СЂРµРІРёР·РёРё Windows РїСЂРѕРІРµСЂСЏРµС‚СЃСЏ РѕС‚РґРµР»СЊРЅРѕ.",
       "sourceUrl": "https://github.com/ALTaleX531/OpenGlass",
       "downloadUrl": "https://github.com/ALTaleX531/OpenGlass/releases/download/v3.0.2.3749/OpenGlassSetup.Signed.exe",
       "sha256": "191553cf594af2459631a8d00a48ffe0375868210f5e84c60ff75a668529405f",
       "fileName": "OpenGlassSetup.Signed.exe"
     }
-  ]
+  ],
+  "channel": "Preview"
 }

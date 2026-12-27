@@ -98,7 +98,7 @@ SUPPORTED_ICON_LIBS = {
         'explorerframe.dll FileHistory.exe.dll fontext.dll hdwwiz.cpl.dll hdwwiz.exe.dll '
         'HelpPane.exe.dll hotplug.dll imageres.dll imagesp1.dll joy.cpl.dll magnify.exe.dll '
         'main.cpl.dll mmres.dll mmsys.cpl.dll modemui.dll ndadmin.exe.dll networkexplorer.dll '
-        'newdev.dll newdev.exe.dll pnidui.dll regedit.exe.dll SensorsCpl.dll sethc.exe.dll '
+        'newdev.dll newdev.exe.dll notepad.exe.dll pnidui.dll regedit.exe.dll SensorsCpl.dll sethc.exe.dll '
         'setupapi.dll shell32.dll shellbrd.dll SmartScreenSettings.exe.dll SndVolSSO.dll '
         'stobject.dll SyncCenter.dll taskmgr.exe.dll themeui.dll UserAccountControlSettings.exe.dll '
         'winver.exe.dll WorkFolders.exe.dll WorkFoldersControl.dll WorkFoldersRes.dll wuapi.dll zipfldr.dll'

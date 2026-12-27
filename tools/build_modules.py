@@ -3,7 +3,7 @@ Compilation never loads the resulting DLL into any process.
 """
 from pathlib import Path
 import argparse,json,shlex,subprocess,time
-from prepare import ROOT,CONTENT,dump,sha,metadata
+from prepare import ROOT,CONTENT,VERSION,CHANNEL,dump,sha,metadata
 from own_modules import register
 
 def build(only=None):
@@ -19,6 +19,8 @@ def build(only=None):
             previous.update(item)
         else:catalog['modules'].append(item)
     register(catalog)
+    catalog['version']=VERSION
+    catalog['channel']=CHANNEL
     logdir=ROOT/'build/native-logs';logdir.mkdir(parents=True,exist_ok=True)
     result=[]
     for mod in catalog['modules']:

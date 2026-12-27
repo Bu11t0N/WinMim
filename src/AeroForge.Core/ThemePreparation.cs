@@ -179,17 +179,363 @@ public sealed class ThemePreparation(string content)
 
     internal static bool OpenGlassReady() => OpenGlassInstalled() && OpenGlassProcessRunning();
 
+    internal sealed record OpenGlassShortcutRestoreResult(
+        string[] Restored,
+        string[] Conflicts,
+        string[] Errors);
+
+    internal sealed record OpenGlassShortcutCleanupResult(
+        string[] RemovedAndBackedUp,
+        string[] PreservedPreExisting,
+        string[] PreservedForeign,
+        string[] AccessDeniedErrors);
+
+    private sealed record OpenGlassShortcutBackupMetadata(
+        string OriginalPath,
+        string BackupFileName,
+        string Sha256,
+        DateTimeOffset BackedUpUtc);
+
+    private static string[] DefaultDesktopFolders() =>
+    [
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+        Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
+    ];
+
+    internal static Dictionary<string, bool> CaptureOpenGlassShortcutSnapshot(IEnumerable<string> desktopFolders)
+    {
+        var snapshot = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (string folder in desktopFolders)
+        {
+            if (string.IsNullOrWhiteSpace(folder)) continue;
+            string lnk = Path.Combine(folder, "Configure OpenGlass.lnk");
+            snapshot[lnk] = File.Exists(lnk);
+        }
+        return snapshot;
+    }
+
+    internal static bool TryReadShortcutTarget(string path, out string targetPath)
+    {
+        targetPath = "";
+        try
+        {
+            if (!File.Exists(path) || !Path.GetExtension(path).Equals(".lnk", StringComparison.OrdinalIgnoreCase))
+                return false;
+            var info = new FileInfo(path);
+            if (info.Length < 76 || info.Length > 262144)
+                return false;
+            byte[] data = File.ReadAllBytes(path);
+            if (BitConverter.ToUInt32(data, 0) != 76u)
+                return false;
+            var clsid = new Guid(data.AsSpan(4, 16));
+            if (clsid != new Guid("00021401-0000-0000-C000-000000000046"))
+                return false;
+
+            uint flags = BitConverter.ToUInt32(data, 20);
+            bool isUnicode = (flags & 0x80u) != 0;
+            int offset = 76;
+
+            if ((flags & 0x01u) != 0) // HasLinkTargetIDList
+            {
+                if (offset + 2 > data.Length) return false;
+                int idListSize = BitConverter.ToUInt16(data, offset);
+                offset += 2 + idListSize;
+                if (offset > data.Length) return false;
+            }
+
+            static string ReadNullTerminatedAnsi(byte[] buf, int start, int limit)
+            {
+                if (start < 0 || start >= limit) return "";
+                int end = start;
+                while (end < limit && buf[end] != 0) end++;
+                return System.Text.Encoding.Default.GetString(buf, start, end - start);
+            }
+
+            static string ReadNullTerminatedUnicode(byte[] buf, int start, int limit)
+            {
+                if (start < 0 || start + 2 > limit) return "";
+                int end = start;
+                while (end + 1 < limit && (buf[end] != 0 || buf[end + 1] != 0)) end += 2;
+                return System.Text.Encoding.Unicode.GetString(buf, start, end - start);
+            }
+
+            if ((flags & 0x02u) != 0) // HasLinkInfo
+            {
+                if (offset + 28 > data.Length) return false;
+                int linkInfoStart = offset;
+                int linkInfoSize = BitConverter.ToInt32(data, linkInfoStart);
+                int linkInfoHeaderSize = BitConverter.ToInt32(data, linkInfoStart + 4);
+                uint linkInfoFlags = BitConverter.ToUInt32(data, linkInfoStart + 8);
+                int linkInfoEnd = linkInfoStart + linkInfoSize;
+                if (linkInfoSize < 28 || linkInfoHeaderSize < 28 || linkInfoEnd > data.Length)
+                    return false;
+                if ((linkInfoFlags & 0x01u) != 0) // VolumeIDAndLocalBasePath
+                {
+                    if (linkInfoHeaderSize >= 36 && linkInfoStart + 36 <= linkInfoEnd)
+                    {
+                        int baseUniOff = BitConverter.ToInt32(data, linkInfoStart + 28);
+                        int suffixUniOff = BitConverter.ToInt32(data, linkInfoStart + 32);
+                        if (baseUniOff > 0)
+                        {
+                            string baseUni = ReadNullTerminatedUnicode(data, linkInfoStart + baseUniOff, linkInfoEnd);
+                            string suffixUni = suffixUniOff > 0 ? ReadNullTerminatedUnicode(data, linkInfoStart + suffixUniOff, linkInfoEnd) : "";
+                            string combined = baseUni + suffixUni;
+                            if (!string.IsNullOrWhiteSpace(combined))
+                            {
+                                targetPath = combined;
+                                return true;
+                            }
+                        }
+                    }
+                    int baseAnsiOff = BitConverter.ToInt32(data, linkInfoStart + 16);
+                    int suffixAnsiOff = BitConverter.ToInt32(data, linkInfoStart + 24);
+                    if (baseAnsiOff > 0)
+                    {
+                        string baseAnsi = ReadNullTerminatedAnsi(data, linkInfoStart + baseAnsiOff, linkInfoEnd);
+                        string suffixAnsi = suffixAnsiOff > 0 ? ReadNullTerminatedAnsi(data, linkInfoStart + suffixAnsiOff, linkInfoEnd) : "";
+                        string combined = baseAnsi + suffixAnsi;
+                        if (!string.IsNullOrWhiteSpace(combined))
+                        {
+                            targetPath = combined;
+                            return true;
+                        }
+                    }
+                }
+                offset = linkInfoEnd;
+            }
+
+            // Skip StringData entries to reach ExtraData blocks.
+            foreach (uint bit in new[] { 0x04u, 0x08u, 0x10u, 0x20u, 0x40u })
+            {
+                if ((flags & bit) == 0) continue;
+                if (offset + 2 > data.Length) return false;
+                int charCount = BitConverter.ToUInt16(data, offset);
+                offset += 2 + charCount * (isUnicode ? 2 : 1);
+                if (offset > data.Length) return false;
+            }
+
+            // Inspect ExtraData for EnvironmentVariableDataBlock (0xA0000001).
+            while (offset + 4 <= data.Length)
+            {
+                uint blockSize = BitConverter.ToUInt32(data, offset);
+                if (blockSize < 4) break;
+                if (offset + blockSize > data.Length) break;
+                if (blockSize >= 0x314u && offset + 8 <= data.Length && BitConverter.ToUInt32(data, offset + 4) == 0xA0000001u)
+                {
+                    string uni = ReadNullTerminatedUnicode(data, offset + 8 + 260, offset + 8 + 260 + 520);
+                    string ansi = ReadNullTerminatedAnsi(data, offset + 8, offset + 8 + 260);
+                    string candidate = !string.IsNullOrWhiteSpace(uni) ? uni : ansi;
+                    if (!string.IsNullOrWhiteSpace(candidate))
+                    {
+                        targetPath = candidate;
+                        return true;
+                    }
+                }
+                offset += (int)blockSize;
+            }
+            return false;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static bool IsOpenGlassShortcutFile(string path, string? openGlassDirectory = null)
+    {
+        if (!TryReadShortcutTarget(path, out string rawTarget))
+            return false;
+        try
+        {
+            string expanded = Environment.ExpandEnvironmentVariables(rawTarget.Trim());
+            if (!Path.IsPathFullyQualified(expanded))
+                return false;
+            string targetFull = Path.GetFullPath(expanded);
+            string baseDir = openGlassDirectory ?? Path.GetDirectoryName(OpenGlassExecutable) ?? "";
+            if (string.IsNullOrWhiteSpace(baseDir))
+                return false;
+            string normalizedDir = Path.GetFullPath(baseDir)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+            return targetFull.StartsWith(normalizedDir, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    internal static OpenGlassShortcutCleanupResult CleanupNewOpenGlassDesktopShortcuts(
+        IReadOnlyDictionary<string, bool> beforeSnapshot,
+        string openGlassDirectory,
+        string backupDirectory)
+    {
+        var removed = new List<string>();
+        var preExisting = new List<string>();
+        var foreign = new List<string>();
+        var errors = new List<string>();
+
+        foreach (var (lnk, existedBefore) in beforeSnapshot)
+        {
+            if (existedBefore)
+            {
+                preExisting.Add(lnk);
+                continue;
+            }
+            if (!File.Exists(lnk))
+                continue;
+            if (!IsOpenGlassShortcutFile(lnk, openGlassDirectory))
+            {
+                foreign.Add(lnk);
+                WinMimLog.Warn("ThemePreparation", $"Preserved unrecognized desktop shortcut '{lnk}'.");
+                continue;
+            }
+            string? backupPath = null;
+            string? metaPath = null;
+            try
+            {
+                byte[] bytes = File.ReadAllBytes(lnk);
+                string hash = Hashing.Bytes(bytes);
+                Directory.CreateDirectory(backupDirectory);
+                string id = Guid.NewGuid().ToString("N");
+                string backupFile = id + ".lnk";
+                backupPath = SafePath.Under(backupDirectory, backupFile);
+                metaPath = SafePath.Under(backupDirectory, id + ".json");
+                File.WriteAllBytes(backupPath, bytes);
+                JsonFile.Write(metaPath,
+                    new OpenGlassShortcutBackupMetadata(lnk, backupFile, hash, DateTimeOffset.UtcNow));
+                File.Delete(lnk);
+                removed.Add(lnk);
+                WinMimLog.Info("ThemePreparation", $"Backed up and removed newly created OpenGlass shortcut '{lnk}' (sha256={hash[..12]}...).");
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException)
+            {
+                if (backupPath is not null) { try { File.Delete(backupPath); } catch { } }
+                if (metaPath is not null) { try { File.Delete(metaPath); } catch { } }
+                errors.Add($"{lnk}: {ex.Message}");
+                WinMimLog.Warn("ThemePreparation", $"Could not remove desktop shortcut '{lnk}'.", ex);
+            }
+        }
+
+        return new OpenGlassShortcutCleanupResult(removed.ToArray(), preExisting.ToArray(), foreign.ToArray(), errors.ToArray());
+    }
+
+    internal static OpenGlassShortcutRestoreResult RestoreOpenGlassShortcutBackupsDetailed(
+        string backupDirectory,
+        Action<string, byte[]>? writeTempFile = null)
+    {
+        if (!Directory.Exists(backupDirectory))
+            return new([], [], []);
+        var restored = new List<string>();
+        var conflicts = new List<string>();
+        var errors = new List<string>();
+        foreach (string metaPath in Directory.EnumerateFiles(backupDirectory, "*.json"))
+        {
+            try
+            {
+                var meta = JsonFile.Read<OpenGlassShortcutBackupMetadata>(metaPath);
+                if (string.IsNullOrWhiteSpace(meta.OriginalPath) || string.IsNullOrWhiteSpace(meta.BackupFileName))
+                {
+                    errors.Add($"{metaPath}: Invalid backup metadata.");
+                    continue;
+                }
+                string backupPath = SafePath.Under(backupDirectory, meta.BackupFileName);
+                if (!File.Exists(backupPath))
+                {
+                    errors.Add($"{meta.OriginalPath}: Backup file missing ({meta.BackupFileName}).");
+                    continue;
+                }
+                byte[] bytes = File.ReadAllBytes(backupPath);
+                if (!string.Equals(Hashing.Bytes(bytes), meta.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    WinMimLog.Warn("ThemePreparation", $"Backup checksum mismatch for '{meta.OriginalPath}'.");
+                    errors.Add($"{meta.OriginalPath}: Backup checksum mismatch.");
+                    continue;
+                }
+                string targetFull = Path.GetFullPath(meta.OriginalPath);
+                if (File.Exists(targetFull))
+                {
+                    WinMimLog.Warn("ThemePreparation", $"Restore conflict: '{meta.OriginalPath}' already exists; preserved existing file and backup.");
+                    conflicts.Add(meta.OriginalPath);
+                    continue;
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(targetFull)!);
+                string tempPath = targetFull + "." + Guid.NewGuid().ToString("N") + ".winmim.tmp";
+                try
+                {
+                    if (writeTempFile is not null)
+                    {
+                        writeTempFile(tempPath, bytes);
+                    }
+                    else
+                    {
+                        using var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                        stream.Write(bytes);
+                        stream.Flush(true);
+                    }
+                    if (!string.Equals(Hashing.File(tempPath), meta.Sha256, StringComparison.OrdinalIgnoreCase))
+                    {
+                        WinMimLog.Warn("ThemePreparation", $"Temporary restored shortcut checksum mismatch for '{meta.OriginalPath}'; backup preserved.");
+                        errors.Add($"{meta.OriginalPath}: Restored temp file verification failed.");
+                        continue;
+                    }
+                    try
+                    {
+                        File.Move(tempPath, targetFull, overwrite: false);
+                    }
+                    catch (IOException) when (File.Exists(targetFull))
+                    {
+                        WinMimLog.Warn("ThemePreparation", $"Restore conflict (concurrent): '{meta.OriginalPath}' already exists; preserved existing file and backup.");
+                        conflicts.Add(meta.OriginalPath);
+                        continue;
+                    }
+                }
+                finally
+                {
+                    if (File.Exists(tempPath))
+                    {
+                        try { File.Delete(tempPath); } catch { }
+                    }
+                }
+                if (!string.Equals(Hashing.File(targetFull), meta.Sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    WinMimLog.Warn("ThemePreparation", $"Restored shortcut checksum verification failed for '{meta.OriginalPath}'; backup preserved.");
+                    errors.Add($"{meta.OriginalPath}: Restored file verification failed.");
+                    continue;
+                }
+                File.Delete(backupPath);
+                File.Delete(metaPath);
+                restored.Add(meta.OriginalPath);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or InvalidDataException or System.Security.SecurityException)
+            {
+                WinMimLog.Warn("ThemePreparation", $"Could not restore OpenGlass shortcut backup '{metaPath}'.", ex);
+                errors.Add($"{metaPath}: {ex.Message}");
+            }
+        }
+        return new(restored.ToArray(), conflicts.ToArray(), errors.ToArray());
+    }
+
+    internal static int RestoreOpenGlassShortcutBackups(string backupDirectory) =>
+        RestoreOpenGlassShortcutBackupsDetailed(backupDirectory).Restored.Length;
+
+    private static string OpenGlassShortcutBackupDirectory => Path.Combine(State, "OpenGlassShortcutBackup");
+
     private async Task PrepareOpenGlassAsync(IProgress<string>? progress, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         progress?.Report(UiText.Format("ThemePreparation.Checking0", "OpenGlass"));
+        var shortcutSnapshot = CaptureOpenGlassShortcutSnapshot(DefaultDesktopFolders());
+        int preExistingShortcuts = shortcutSnapshot.Values.Count(v => v);
         if (OpenGlassProcessRunning())
         {
+            WinMimLog.Info("ThemePreparation", $"OpenGlass already running; preserved {preExistingShortcuts} existing desktop shortcut(s).");
             progress?.Report(UiText.Format("ThemePreparation.0ACompatibleVersionIsAlreadyInstalled", "OpenGlass"));
             return;
         }
         if (OpenGlassInstalled())
         {
+            WinMimLog.Info("ThemePreparation", $"OpenGlass already installed; preserved {preExistingShortcuts} existing desktop shortcut(s).");
             progress?.Report(UiText.Get("ThemePreparation.StartingOpenGlass"));
             WinMimLog.Info("ThemePreparation", "Enabling auto-start and starting OpenGlassHost service.");
             var scStart = new ProcessStartInfo(Path.Combine(SystemDirectory, "cmd.exe"))
@@ -223,7 +569,7 @@ public sealed class ThemePreparation(string content)
         progress?.Report(UiText.Format("ThemePreparation.0WindowsMayAskForAdministratorApproval", package.Name));
         var install = new ProcessStartInfo(downloaded)
         { Verb = "runas", UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(downloaded)! };
-        foreach (string arg in new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART" })
+        foreach (string arg in new[] { "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/MERGETASKS=\"!desktopicon\"" })
             install.ArgumentList.Add(arg);
         Process setup;
         try { setup = Process.Start(install) ?? throw new IOException(UiText.Get("ThemePreparation.WindowsInstallerDidNotStart")); }
@@ -234,6 +580,20 @@ public sealed class ThemePreparation(string content)
             await setup.WaitForExitAsync();
             if (setup.ExitCode != 0)
                 throw new IOException(UiText.Format("ThemePreparation.0WindowsInstallerExitedWithCode1", package.Name, setup.ExitCode));
+        }
+        var cleanupResult = CleanupNewOpenGlassDesktopShortcuts(
+            shortcutSnapshot,
+            Path.GetDirectoryName(OpenGlassExecutable)!,
+            OpenGlassShortcutBackupDirectory);
+        if (cleanupResult.RemovedAndBackedUp.Length > 0 || cleanupResult.PreservedPreExisting.Length > 0 || cleanupResult.PreservedForeign.Length > 0)
+        {
+            WinMimLog.Info("ThemePreparation",
+                $"OpenGlass desktop shortcut summary: removed={cleanupResult.RemovedAndBackedUp.Length}, preservedExisting={cleanupResult.PreservedPreExisting.Length}, preservedForeign={cleanupResult.PreservedForeign.Length}, errors={cleanupResult.AccessDeniedErrors.Length}.");
+        }
+        if (cleanupResult.AccessDeniedErrors.Length > 0)
+        {
+            WinMimLog.Warn("ThemePreparation", "Some newly created OpenGlass shortcuts could not be removed: " + string.Join("; ", cleanupResult.AccessDeniedErrors));
+            progress?.Report(UiText.Format("ThemePreparation.OpenGlassShortcutCleanupPending", cleanupResult.AccessDeniedErrors.Length));
         }
         for (int i = 0; i < 40 && !OpenGlassProcessRunning(); i++)
             await Task.Delay(250, token);

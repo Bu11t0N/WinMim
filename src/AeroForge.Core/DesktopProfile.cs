@@ -19,14 +19,16 @@ public static class DesktopRegistryPolicy
     public const string HiddenDesktopIcons = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel";
     public const string ClassicExplorerToolbarExt = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Ext\Settings\{553891B7-A0D5-4526-BE18-D3CE461D6310}";
     public const string ClassicExplorerBhoExt = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Ext\Settings\{449D0D6E-2412-4E61-B68F-1CB625CD9E52}";
+    public const string LangBar = @"HKCU\Software\Microsoft\CTF\LangBar";
     private static readonly Dictionary<string, HashSet<string>> Allowed = new(StringComparer.OrdinalIgnoreCase)
     {
-        [Shell] = Names("MenuStyle EnableStartButton MouseClick WinKey CustomTaskbar TaskbarLook TaskbarOpacity TaskbarColor TaskbarTextColor TaskbarTileH TaskbarTileV SkipMetro ShowNextToTaskbar SkinW7 TaskbarTexture TaskbarBordersV StartButtonType StartButtonPath StartButtonSize ProgramsWidth MinMainHeight GlassOverride EnableGlass GlassColor GlassOpacity StartScreenShortcut PinnedPrograms PinnedItemsPath MenuItems7 RecentMetroApps AutoStart"),
+        [Shell] = Names("MenuStyle EnableStartButton MouseClick WinKey CustomTaskbar TaskbarLook TaskbarOpacity TaskbarColor TaskbarTextColor TaskbarTileH TaskbarTileV SkipMetro ShowNextToTaskbar SkinW7 SkinOptionsW7 TaskbarTexture TaskbarBordersV StartButtonType StartButtonPath StartButtonSize ProgramsWidth MinMainHeight GlassOverride EnableGlass GlassColor GlassOpacity SearchInternet HighlightNew HighlightNewApps StartScreenShortcut PinnedPrograms PinnedItemsPath MenuItems7 RecentMetroApps AutoStart"),
         [@"HKCU\Software\OpenShell\StartMenu"] = Names("ShowedStyle2"),
         [@"HKCU\Software\OpenShell\ClassicExplorer"] = Names("ShowedToolbar"),
         [@"HKCU\Software\OpenShell\ClassicExplorer\Settings"] = Names("ToolbarItems BigButtons SameSizeButtons ToolbarListMode ShowCaption ShowIcon ShowStatusBar ReplaceFileUI TreeStyle NavigationPaneStyle ShowUpButton NoInitialToolbar"),
         [ClassicExplorerToolbarExt] = Names("Flags"),
         [ClassicExplorerBhoExt] = Names("Flags"),
+        [LangBar] = Names("ShowStatus ExtraIconsOnMinimized Label"),
         [Explorer] = Names("AltTabSettings"),
         [Advanced] = Names("TaskbarSmallIcons ShowTaskViewButton TaskbarGlomLevel MMTaskbarGlomLevel ShowStatusBar TaskbarSizeMove DisablePreviewDesktop NavPaneExpandToCurrentFolder LaunchTo"),
         [@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize"] = Names("StartupDelayInMSec"),
@@ -64,6 +66,14 @@ public sealed record VisualStyleState(string Path, string Color = "NormalColor",
 
 public static class DesktopProfile
 {
+    public static IReadOnlySet<string> LanguageBarIdentities { get; } = new HashSet<string>
+    {
+        new Change { Kind = ChangeKind.LanguageBar, Target = "Windows.LanguageBar" }.Identity,
+        new Change { Kind = ChangeKind.Registry, Target = DesktopRegistryPolicy.LangBar, ValueName = "ShowStatus" }.Identity,
+        new Change { Kind = ChangeKind.Registry, Target = DesktopRegistryPolicy.LangBar, ValueName = "ExtraIconsOnMinimized" }.Identity,
+        new Change { Kind = ChangeKind.Registry, Target = DesktopRegistryPolicy.LangBar, ValueName = "Label" }.Identity
+    };
+
     public static Plan BuildSeven(string root, string stylePath, string wallpaperPath, string? buttonPath = null, string? hostExecutable = null,TaskbarPreferences? taskbarPreferences=null,string? privateIconPack=null,SevenThemePack? sevenPack=null)
     {
         bool russian = !UiText.Language.Equals("en", StringComparison.OrdinalIgnoreCase);
@@ -71,7 +81,8 @@ public static class DesktopProfile
         plan.Changes.Add(new(){Kind=ChangeKind.RegistryKey,Target=DesktopRegistryPolicy.FavoritesNamespace,ValueKind="RegistryKey",Value="present",Description="Регистрация настоящего Избранного Windows"});
         plan.Changes.Add(new(){Kind=ChangeKind.Registry,Target=DesktopRegistryPolicy.FavoritesNamespace,ValueName="",ValueKind="String",Value="Favorites",Description="Пространство имён Избранного"});
         if(privateIconPack!=null)plan.Changes.AddRange(DesktopIconOverrides.Build(privateIconPack));
-        plan.AdoptUserPreferences=TaskbarPreferences.UserSettingIdentities.ToHashSet();
+        plan.AdoptUserPreferences=DesktopController.UserPreferenceIdentities.ToHashSet();
+        plan.PreserveUserPreferences=DesktopProfile.LanguageBarIdentities.ToHashSet();
         string style = Path.GetFullPath(stylePath);
         if (!style.EndsWith(".msstyles", StringComparison.OrdinalIgnoreCase) || !File.Exists(style))
             throw new FileNotFoundException("Не найден внешний визуальный стиль Seven", style);
@@ -103,17 +114,30 @@ public static class DesktopProfile
         Number(@"HKCU\Software\OpenShell\StartMenu", "ShowedStyle2", 1);
         foreach(var (name,value) in new[]{("MenuStyle","Win7"),("MouseClick","ClassicMenu"),("WinKey","ClassicMenu"),("TaskbarLook","Glass"),("TaskbarTileH","Tile"),("TaskbarTileV","Stretch")})
             Setting(DesktopRegistryPolicy.Shell,name,value,"String");
-        foreach (var (name, value) in new (string, int)[] { ("EnableStartButton",1),("CustomTaskbar",1),("TaskbarOpacity",22),("TaskbarColor",0x93652F),("TaskbarTextColor",0xFFFFFF),("SkipMetro",1),("ShowNextToTaskbar",1) })
+        foreach (var (name, value) in new (string, int)[] { ("EnableStartButton",1),("CustomTaskbar",1),("TaskbarOpacity",49),("TaskbarColor",0xEED2B0),("TaskbarTextColor",0xFFFFFF),("SkipMetro",1),("ShowNextToTaskbar",1) })
             Number(DesktopRegistryPolicy.Shell, name, value);
-        Setting(DesktopRegistryPolicy.Shell, "SkinW7", "Windows Aero", "String");
+        if (OperatingSystem.IsWindows() && OpenShellSkinAdapter.TryAdaptInstalledWin7AeroSkin() is byte[] win7SkinBytes)
+        {
+            FileAsset("Assets/WinMim-Win7-Aero.skin7", win7SkinBytes);
+            string skins = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Open-Shell", "Skins");
+            string skinPath = SafePath.Under(root, "Assets/WinMim-Win7-Aero.skin7");
+            Setting(DesktopRegistryPolicy.Shell, "SkinW7", Path.GetRelativePath(skins, Path.ChangeExtension(skinPath, null)), "String");
+        }
+        else
+        {
+            Setting(DesktopRegistryPolicy.Shell, "SkinW7", "Windows Aero", "String");
+        }
         Setting(DesktopRegistryPolicy.Shell, "TaskbarTexture", SafePath.Under(root,taskbarTarget), "String");
         Setting(DesktopRegistryPolicy.Shell, "TaskbarBordersV", "2,0", "String");
         Number(DesktopRegistryPolicy.Shell,"ProgramsWidth",50);
-        Number(DesktopRegistryPolicy.Shell,"MinMainHeight",24);
+        Number(DesktopRegistryPolicy.Shell,"MinMainHeight",21);
         Number(DesktopRegistryPolicy.Shell,"GlassOverride",1);
         Number(DesktopRegistryPolicy.Shell,"EnableGlass",1);
-        Number(DesktopRegistryPolicy.Shell,"GlassColor",0x93652F);
-        Number(DesktopRegistryPolicy.Shell,"GlassOpacity",20);
+        Number(DesktopRegistryPolicy.Shell,"GlassColor",0x363A42);
+        Number(DesktopRegistryPolicy.Shell,"GlassOpacity",64);
+        Number(DesktopRegistryPolicy.Shell,"HighlightNew",0);
+        Number(DesktopRegistryPolicy.Shell,"HighlightNewApps",0);
+        Number(DesktopRegistryPolicy.Shell,"SearchInternet",0);
         Number(DesktopRegistryPolicy.Shell,"StartScreenShortcut",0);
         Number(DesktopRegistryPolicy.Shell,"RecentMetroApps",0);
         Number(DesktopRegistryPolicy.Shell,"AutoStart",1);
@@ -163,7 +187,18 @@ public static class DesktopProfile
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize", "StartupDelayInMSec", 0);
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "EnableTransparency", 1);
         Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1);
-        Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 0);
+        Number(@"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "SystemUsesLightTheme", 1);
+        plan.Changes.Add(new()
+        {
+            Kind = ChangeKind.LanguageBar,
+            Target = "Windows.LanguageBar",
+            ValueKind = "LanguageBar",
+            Value = "{\"legacy\":true}",
+            Description = "Классическая языковая панель Windows 7 (режим ОС)"
+        });
+        Number(DesktopRegistryPolicy.LangBar, "ShowStatus", 4);
+        Number(DesktopRegistryPolicy.LangBar, "ExtraIconsOnMinimized", 0);
+        Number(DesktopRegistryPolicy.LangBar, "Label", 1);
         string stagedWallpaper = SafePath.Under(root, wallpaperTarget);
         string themeFileName = "Assets/WinMim-Windows7.theme";
         string themeContent = BuildSevenThemeFile(style, stagedWallpaper);
@@ -215,17 +250,18 @@ public static class DesktopProfile
                 zip.WriteByte(0);
                 for (int x=0;x<16;x++)
                 {
-                    if (y==0) zip.Write([15,32,48,175]);
-                    else if (y==1) zip.Write([235,248,255,215]);
-                    else if (y<20)
+                    // Calibrated to Windows 7 SP1 Aero taskbar glass on Harmony (y=728 #103650, y=729 #7FB6DD, y=760 #2380C4).
+                    if (y==0) zip.Write([26,20,14,255]);
+                    else if (y==1) zip.Write([255,255,255,255]);
+                    else if (y<19)
                     {
                         int t=y-2;
-                        zip.Write([(byte)(172-46*t/17),(byte)(218-38*t/17),(byte)(248-34*t/17),(byte)(56-24*t/17)]);
+                        zip.Write([(byte)(218-10*t/16),(byte)(236-8*t/16),(byte)(252-4*t/16),(byte)(94-7*t/16)]);
                     }
                     else
                     {
-                        int t=y-20;
-                        zip.Write([(byte)(76-20*t/19),(byte)(132-24*t/19),(byte)(174-28*t/19),(byte)(42+18*t/19)]);
+                        int t=y-19;
+                        zip.Write([(byte)(208-4*t/20),(byte)(228-4*t/20),(byte)(248-3*t/20),(byte)(86+5*t/20)]);
                     }
                 }
             }

@@ -1,7 +1,7 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:bal="http://wixtoolset.org/schemas/v4/wxs/bal"
      xmlns:netfx="http://wixtoolset.org/schemas/v4/wxs/netfx">
-  <Bundle Name="WinMim $(var.Version) Preview"
+  <Bundle Name="$(var.ProductName)"
           Manufacturer="WinMim contributors"
           Version="$(var.Version)"
           UpgradeCode="{9E82B41A-6B9F-4C2E-8F7A-3D4A5E61B208}"

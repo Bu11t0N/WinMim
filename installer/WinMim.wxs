@@ -1,10 +1,10 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:netfx="http://wixtoolset.org/schemas/v4/wxs/netfx">
-  <Package Name="WinMim $(var.Version) Preview" Manufacturer="WinMim contributors"
+  <Package Name="$(var.ProductName)" Manufacturer="WinMim contributors"
            Version="$(var.Version)" UpgradeCode="{FB77EEDA-1925-4838-8EEF-A3E609BD779E}"
            Scope="perMachine">
-    <MajorUpgrade DowngradeErrorMessage="A newer version of WinMim Preview is already installed." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of WinMim is already installed." />
     <MediaTemplate EmbedCab="yes" />
     <Property Id="INSTALLDESKTOPSHORTCUT" Value="1" Secure="yes" />
     <Property Id="ENABLEAPPAUTOSTART" Value="0" Secure="yes" />
@@ -18,7 +18,7 @@
     <netfx:DotNetCompatibilityCheck Property="WINMIMDESKTOPRUNTIME" Platform="x64"
                                     RuntimeType="desktop" Version="10.0.0" RollForward="latestPatch" />
     <Launch Condition='Installed OR WINMIMDESKTOPRUNTIME = "0"'
-            Message="WinMim requires the x64 .NET 10 Desktop Runtime. Use WinMim-Preview-$(var.Version)-x64-Setup.exe to install it automatically, or download it from Microsoft: https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe" />
+            Message="WinMim requires the x64 .NET 10 Desktop Runtime. Use $(var.SetupFileName) to install it automatically, or download it from Microsoft: https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe" />
     <Icon Id="WinMimIcon.exe" SourceFile="$(var.IconPath)" />
     <Property Id="ARPPRODUCTICON" Value="WinMimIcon.exe" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/Bu11t0N/WinMim" />
@@ -28,16 +28,16 @@
     <StandardDirectory Id="DesktopFolder">
       <Component Id="DesktopShortcut" Guid="{9F43C2B8-1748-4C0E-B39C-6F21A920E5D7}"
                  Condition='INSTALLDESKTOPSHORTCUT = "1"'>
-        <Shortcut Id="WinMimDesktopShortcut" Name="WinMim Preview" Target="[INSTALLFOLDER]WinMim.exe"
+        <Shortcut Id="WinMimDesktopShortcut" Name="WinMim $(var.Channel)" Target="[INSTALLFOLDER]WinMim.exe"
                   WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKLM" Key="Software\WinMim" Name="DesktopShortcutInstalled"
                        Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder">
-      <Directory Id="WINMIMMENU" Name="WinMim Preview">
+      <Directory Id="WINMIMMENU" Name="WinMim $(var.Channel)">
         <Component Id="StartShortcuts" Guid="{65CB9602-0DA4-494B-891E-AF4FAF5B0D2F}">
-          <Shortcut Id="WinMimShortcut" Name="WinMim Preview" Target="[INSTALLFOLDER]WinMim.exe"
+          <Shortcut Id="WinMimShortcut" Name="WinMim $(var.Channel)" Target="[INSTALLFOLDER]WinMim.exe"
                     WorkingDirectory="INSTALLFOLDER" />
           <Shortcut Id="WinMimFilesShortcut" Name="WinMim Files" Target="[INSTALLFOLDER]WinMim.exe"
                     Arguments="--retro-files" WorkingDirectory="INSTALLFOLDER" />
@@ -50,7 +50,7 @@
         </Component>
       </Directory>
     </StandardDirectory>
-    <Feature Id="WinMim" Title="WinMim Preview" Level="1">
+    <Feature Id="WinMim" Title="WinMim $(var.Channel)" Level="1">
       <ComponentRef Id="StartShortcuts" />
       <ComponentRef Id="DesktopShortcut" />
       <Files Directory="INSTALLFOLDER" Include="$(var.Payload)\**" />

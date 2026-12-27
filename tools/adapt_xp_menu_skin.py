@@ -4,7 +4,7 @@ Only SKIN text resources change. Original bitmap resources stay unchanged.
 Windows resource APIs load the source as data and never execute it.
 """
 from pathlib import Path
-import argparse,ctypes,hashlib,shutil
+import argparse,ctypes,hashlib,re,shutil
 SOURCE_SHA='5c1ac7e266a39ceb358e996a480658e8bc1389a73b5d4f3b8d0374f9059e97fc'
 
 def adapt(source,output):
@@ -27,7 +27,19 @@ def adapt(source,output):
             data=ctypes.string_at(k.LockResource(k.LoadResource(handle,resource)),k.SizeofResource(handle,resource))
             text=data.decode('utf8').replace('"Segoe UI"','"Tahoma"')
             text=text.replace('Main_font="Tahoma",normal,-10','Main_font="Tahoma",normal,-8').replace('Main_font="Tahoma",normal,-9','Main_font="Tahoma",normal,-8')
-            text=text.replace('Submenu_font="Tahoma",normal,-9','Submenu_font="Tahoma",normal,-8').replace('Main_opacity=alpha','Main_opacity=region')
+            text=text.replace('Submenu_font="Tahoma",normal,-10','Submenu_font="Tahoma",normal,-8').replace('Submenu_font="Tahoma",normal,-9','Submenu_font="Tahoma",normal,-8')
+            text=text.replace('Main_opacity=alpha','Main_opacity=region')
+            text=text.replace('Main_text_padding=2,4,34,4,100%','Main_text_padding=2,4,16,4,100%')
+            text=text.replace('Main2_icon_padding=6,7,6,7,100%','Main2_icon_padding=8,8,11,8,100%')
+            text=text.replace('Main2_text_padding=2,7,14,7,100%','Main2_text_padding=2,3,10,3,100%')
+            text=text.replace('Main_padding=4,67,2,43','Main_padding=4,69,2,41')
+            text=text.replace('Main2_padding=3,67,4,43','Main2_padding=3,69,4,41')
+            if 'Main_icon_padding=' in text:
+                text=re.sub(r'Main_icon_padding=[^\r\n]+','Main_icon_padding=4,3,6,3,100%',text,count=1)
+            elif 'Main_text_padding=2,4,16,4,100%' in text:
+                text=text.replace('Main_text_padding=2,4,16,4,100%','Main_text_padding=2,4,16,4,100%\nMain_icon_padding=4,3,6,3,100%')
+            if 'Submenu_font="Tahoma",normal,-8\nSubmenu_text_padding=' not in text and 'Submenu_font="Tahoma",normal,-8\r\nSubmenu_text_padding=' not in text and 'Submenu_font="Tahoma",normal,-8' in text:
+                text=text.replace('Submenu_font="Tahoma",normal,-8','Submenu_font="Tahoma",normal,-8\nSubmenu_text_padding=2,1,6,1,100%',1)
             configs[identifier]=text.encode('utf8')
     finally:k.FreeLibrary(handle)
     output.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(source,output)

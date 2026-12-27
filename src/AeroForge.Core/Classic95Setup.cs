@@ -10,6 +10,7 @@ public sealed class Classic95Setup
     private readonly Catalog? catalog;
     private readonly TransactionManager shellTransactions,desktopTransactions;
     private readonly TransactionManager panelTransactions;
+    private readonly TransactionManager retroBarThemesTransactions;
     private readonly TransactionManager themeFilesTransactions;
     private readonly ShellHost host;
     private readonly string root;
@@ -35,6 +36,7 @@ public sealed class Classic95Setup
         shellTransactions=new(new WindowsBackend(Path.Combine(Data,"Host")),Path.Combine(Data,"State"));
         desktopTransactions=new(new DesktopBackend(root,preserveStyleMetrics:true),Path.Combine(Data,"Classic95State"));
         panelTransactions=new(new RetroBarSettingsBackend(RetroBarHost.SettingsPath),Path.Combine(Data,"ClassicPanelState"));
+        retroBarThemesTransactions=new(new WindowsBackend(RetroBarHost.ThemesDirectory),Path.Combine(Data,"ClassicRetroBarThemesState"));
         themeFilesTransactions=new(new WindowsBackend(XpThemesCatalog.UserThemesDirectory),Path.Combine(Data,"ClassicThemesState"));
     }
     public static bool IsActive=>Directory.Exists(Path.Combine(Data,"Classic95State")) && new TransactionManager(new DesktopBackend(Path.Combine(Data,"Classic95")),Path.Combine(Data,"Classic95State")).History(false).Any(r=>r.Status!="RolledBack");
@@ -47,6 +49,8 @@ public sealed class Classic95Setup
         || new TransactionManager(new WindowsBackend(Path.Combine(Data, "Host")), Path.Combine(Data, "State"))
             .History(false).Any(receipt => receipt.Status != "RolledBack" && receipt.ProfileId is "windows95" or "windowsxp")
         || new TransactionManager(new RetroBarSettingsBackend(RetroBarHost.SettingsPath), Path.Combine(Data, "ClassicPanelState"))
+            .History(false).Any(receipt => receipt.Status != "RolledBack")
+        || new TransactionManager(new WindowsBackend(RetroBarHost.ThemesDirectory), Path.Combine(Data, "ClassicRetroBarThemesState"))
             .History(false).Any(receipt => receipt.Status != "RolledBack")
         || new TransactionManager(new WindowsBackend(XpThemesCatalog.UserThemesDirectory), Path.Combine(Data, "ClassicThemesState"))
             .History(false).Any(receipt => receipt.Status != "RolledBack")
@@ -163,7 +167,8 @@ public sealed class Classic95Setup
             && MatchesPlan(new DesktopBackend(root,preserveStyleMetrics:true),preview)
             && MatchesPlan(new WindowsBackend(Path.Combine(Data,"Host")),modulePlan)
             && (target=="windows-95"||IsUnchanged(panelTransactions,new RetroBarSettingsBackend(RetroBarHost.SettingsPath)))
-            && (!theme.Xp || (IsUnchanged(themeFilesTransactions, new WindowsBackend(XpThemesCatalog.UserThemesDirectory))
+            && (!theme.Xp || (IsUnchanged(retroBarThemesTransactions, new WindowsBackend(RetroBarHost.ThemesDirectory))
+                && IsUnchanged(themeFilesTransactions, new WindowsBackend(XpThemesCatalog.UserThemesDirectory))
                 && MachineSeven.IsConfigured(MachineSeven.XpProfileId))))
         {
             host.Start();if(target!="windows-95")await RetroBarHost.StartAsync(root);
@@ -193,7 +198,11 @@ public sealed class Classic95Setup
             // apply or an immediate transaction rollback. Start its host only
             // after all desktop settings have reached their committed state.
             desktopReceipt=desktopTransactions.Apply(plan,progress,token,allowProfileUpdate:true);
-            if(xp!=null)themeFilesTransactions.Apply(XpThemesCatalog.BuildPlan(xp,root,useSystemThemesMirror:true),progress,token,allowProfileUpdate:true);
+            if(xp!=null)
+            {
+                themeFilesTransactions.Apply(XpThemesCatalog.BuildPlan(xp,root,useSystemThemesMirror:true),progress,token,allowProfileUpdate:true);
+                retroBarThemesTransactions.Apply(RetroBarHost.BuildXpThemesPlan(),progress,token,allowProfileUpdate:true);
+            }
             if(target!="windows-95")panelTransactions.Apply(RetroBarSettingsBackend.Plan(theme,Path.Combine(root,"QuickLaunch"),xp?.RetroBarTheme),progress,token);
             if(theme.Xp)DesktopController.ClearExplorerIconCache();
             }, () =>
@@ -205,7 +214,7 @@ public sealed class Classic95Setup
             if(theme.Xp)
             {
                 await host.WaitForExplorerAsync(TimeSpan.FromSeconds(45),token);
-                await new MachineSeven().EnsureConfiguredAsync(MachineSeven.XpProfileId, xpPackManifest: xp?.ManifestPath);
+                await new MachineSeven().EnsureConfiguredAsync(MachineSeven.XpProfileId, xpPackManifest: xp?.ManifestPath, cancellationToken: token);
             }
             StartMenu();if(target!="windows-95")await RetroBarHost.StartAsync(root);
             DesktopIconOverrides.Refresh();
@@ -297,7 +306,8 @@ public sealed class Classic95Setup
         {
             var preserve = RetroBarSettingsBackend.Fields
                 .Select(key => new Change { Kind = ChangeKind.File, Target = key }.Identity).ToHashSet();
-            await AttemptAsync(UiText.Get("Classic95Setup.TaskbarSettings"), () => UndoAsync(panelTransactions, preserve: preserve));
+            await AttemptAsync(UiText.Get("Classic95Setup.TaskbarSettings"), () => UndoAsync(panelTransactions, preserve: preserve, acceptCurrentState: IsManagedRetroBarThemeSwitch));
+            await AttemptAsync(UiText.Get("Classic95Setup.TaskbarSettings"), () => UndoAsync(retroBarThemesTransactions));
 
             bool engineStopped = false;
             await AttemptAsync(UiText.Get("Classic95Setup.StoppingTheEngine"), async () =>
@@ -342,7 +352,17 @@ public sealed class Classic95Setup
             await AttemptAsync(UiText.Get("Classic95Setup.StartingTheStartMenu"), () => { StartMenu(); return Task.CompletedTask; });
         try { new WindowsBackend(Path.Combine(Data, "Host")).CleanupRetiredModules(); } catch { }
         try { new WindowsBackend(root).CleanupRetiredModules(); } catch { }
-        DesktopIconOverrides.Refresh();
+        if (xp && errors.Count == 0)
+        {
+            if (File.Exists(SafePath.Under(Path.Combine(Data, "Host"), "active-profile.json")))
+            {
+                try { await host.WaitForExplorerAsync(TimeSpan.FromSeconds(15)); }
+                catch (Exception ex) { WinMimLog.Warn("Classic95Setup", "Explorer wait before icon refresh timed out after XP Restore.", ex); }
+            }
+            bool shellReady = DesktopIconOverrides.WaitForDesktopShellViewReady(TimeSpan.FromSeconds(12));
+            WinMimLog.Info("Classic95Setup", $"Desktop shell view readiness before XP Restore icon refresh: ready={shellReady}.");
+        }
+        DesktopIconOverrides.Refresh(waitForShellView: xp && errors.Count == 0);
         if (errors.Count != 0)
         {
             WinMimLog.Error("Classic95Setup", $"RestoreCoreAsync finished with {errors.Count} error(s) for target={transition.Target}.");
@@ -423,6 +443,70 @@ public sealed class Classic95Setup
         return await new Classic95Setup(content).SyncActiveXpThemeCoreAsync(restartLiveShell: true);
     }
 
+    internal static bool IsManagedRetroBarThemeSwitch(JournalEntry entry, ValueState currentState)
+    {
+        if (entry.Change.Kind != ChangeKind.File
+            || !entry.Change.Target.Equals("Theme", StringComparison.OrdinalIgnoreCase)
+            || !currentState.Exists
+            || currentState.Bytes is null)
+            return false;
+        try
+        {
+            string? themeName = System.Text.Json.JsonSerializer.Deserialize<string>(currentState.Bytes);
+            return RetroBarHost.IsManagedXpTheme(themeName);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
+    }
+
+    internal static void RollbackRetroBarPanelAndThemes(TransactionManager panelTx, TransactionManager themesTx, IProgress<string>? progress = null)
+    {
+        var preserve = RetroBarSettingsBackend.Fields
+            .Select(key => new Change { Kind = ChangeKind.File, Target = key }.Identity).ToHashSet();
+        panelTx.RollbackOwned(progress, preserveUserChanges: preserve, acceptCurrentState: IsManagedRetroBarThemeSwitch);
+        themesTx.RollbackOwned(progress);
+    }
+
+    internal static async Task<bool> SyncRetroBarXpThemeAsync(TransactionManager themesTx, RetroBarSettingsBackend retroBackend, string themesDir,
+        string desiredRetroBar, Func<Task>? beforeWriteAsync = null)
+    {
+        bool stopped = false;
+        async Task EnsureBeforeWriteAsync()
+        {
+            if (stopped || beforeWriteAsync is null) return;
+            await beforeWriteAsync();
+            stopped = true;
+        }
+        bool themesRefreshed = false;
+        if (desiredRetroBar.StartsWith("WinMim XP ", StringComparison.OrdinalIgnoreCase)
+            && !RetroBarHost.AreCustomXpThemesCurrent(themesDir))
+        {
+            await EnsureBeforeWriteAsync();
+            try
+            {
+                themesTx.Apply(RetroBarHost.BuildXpThemesPlan(), allowProfileUpdate: true,
+                    acceptCurrentState: (entry, state) => RetroBarHost.IsExactManagedXpThemeXaml(state.Bytes, entry));
+                themesRefreshed = RetroBarHost.AreCustomXpThemesCurrent(themesDir);
+            }
+            catch (Exception error)
+            {
+                WinMimLog.Warn("Classic95Setup", "Could not stage/update custom RetroBar XP themes during sync; falling back if needed.", error);
+            }
+        }
+        string effectiveTheme = RetroBarHost.ResolveXpThemeForSettings(desiredRetroBar, themesDir);
+        var themeKey = new Change { Kind = ChangeKind.File, Target = "Theme" };
+        var desiredRetroState = new ValueState { Exists = true, Kind = "File", Bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(effectiveTheme) };
+        bool themeChanged = retroBackend.Read(themeKey).Fingerprint != desiredRetroState.Fingerprint;
+        if (themeChanged)
+        {
+            await EnsureBeforeWriteAsync();
+            retroBackend.Write(themeKey, desiredRetroState);
+        }
+        return themesRefreshed || themeChanged;
+    }
+
     private async Task<bool> SyncActiveXpThemeCoreAsync(bool restartLiveShell)
     {
         var xpPack = XpThemePack.TryReadDefault(content);
@@ -436,15 +520,25 @@ public sealed class Classic95Setup
         bool changed = false;
         string desiredRetroBar = XpThemesCatalog.DetectRetroBarTheme(activeStyle.Path, activeStyle.Color);
         var retroBackend = new RetroBarSettingsBackend(RetroBarHost.SettingsPath);
-        var themeKey = new Change { Kind = ChangeKind.File, Target = "Theme" };
-        var desiredRetroState = new ValueState { Exists = true, Kind = "File", Bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(desiredRetroBar) };
-        if (retroBackend.Read(themeKey).Fingerprint != desiredRetroState.Fingerprint)
+        bool stoppedRetroBar = false;
+        try
         {
-            if (restartLiveShell)
-                await RetroBarHost.StopAsync(root);
-            retroBackend.Write(themeKey, desiredRetroState);
-            changed = true;
-            if (restartLiveShell)
+            if (await SyncRetroBarXpThemeAsync(retroBarThemesTransactions, retroBackend, RetroBarHost.ThemesDirectory, desiredRetroBar,
+                beforeWriteAsync: async () =>
+                {
+                    if (restartLiveShell)
+                    {
+                        await RetroBarHost.StopAsync(root);
+                        stoppedRetroBar = true;
+                    }
+                }))
+            {
+                changed = true;
+            }
+        }
+        finally
+        {
+            if (stoppedRetroBar)
                 await RetroBarHost.StartAsync(root);
         }
 

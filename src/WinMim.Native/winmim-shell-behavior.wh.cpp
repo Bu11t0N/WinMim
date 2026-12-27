@@ -6,6 +6,8 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <shlwapi.h>
+#include <uxtheme.h>
+#include <atomic>
 #include <string>
 #include <vector>
 #include <cwctype>
@@ -32,6 +34,13 @@ using NtUserTrackPopupMenuExFn=BOOL(WINAPI*)(HMENU,UINT,int,int,HWND,LPTPMPARAMS
 NtUserTrackPopupMenuExFn originalNtUserTrackPopupMenuEx=nullptr;
 using CreateWindowExWFn=HWND(WINAPI*)(DWORD,LPCWSTR,LPCWSTR,DWORD,int,int,int,int,HWND,HMENU,HINSTANCE,LPVOID);
 CreateWindowExWFn originalCreateWindowExW=nullptr;
+using DrawThemeTextExFn=HRESULT(WINAPI*)(HTHEME,HDC,int,int,LPCWSTR,int,DWORD,LPRECT,const DTTOPTS*);
+DrawThemeTextExFn originalDrawThemeTextEx=nullptr;
+using DrawTextWFn=int(WINAPI*)(HDC,LPCWSTR,int,LPRECT,UINT);
+DrawTextWFn originalDrawTextW=nullptr;
+using AlphaBlendFn=BOOL(WINAPI*)(HDC,int,int,int,int,HDC,int,int,int,int,BLENDFUNCTION);
+AlphaBlendFn originalGdiAlphaBlend=nullptr;
+AlphaBlendFn originalMsimgAlphaBlend=nullptr;
 
 std::wstring controller;
 bool useOwnTaskbarDialog=true;
@@ -39,22 +48,59 @@ bool enableXpStartFooter=false;
 std::wstring uiLanguage;
 
 HANDLE themeWatcherThread=nullptr;
-HWND themeWatcherWindow=nullptr;
+std::atomic<HWND> g_themeWatcherWindow{nullptr};
+std::atomic<bool> g_unloading{false};
 constexpr UINT_PTR kThemeSyncTimerId=1;
 
 constexpr UINT_PTR kXpFooterSubclassId=0x574D5850;
+constexpr UINT_PTR kXpSubmenuSubclassId=0x574D5851;
 CRITICAL_SECTION footerLock;
 bool footerLockInitialized=false;
+struct RightIconSlot {
+    int centerY=0;
+    const wchar_t* iconKey=nullptr;
+};
 struct FooterWindowState {
     HWND hwnd=nullptr;
     int hotButton=0;
+    int crispRepaintCount=0;
+    int allProgramsTextRight=0;
+    std::vector<RightIconSlot> rightIconSlots;
+};
+struct CachedBoldFont {
+    LONG height=0;
+    std::wstring face;
+    HFONT font=nullptr;
+};
+struct CachedAssetIcon {
+    const wchar_t* key=nullptr;
+    int size=0;
+    HICON icon=nullptr;
+};
+struct XpRootPaintContext {
+    bool active=false;
+    HWND hwnd=nullptr;
+    UINT dpi=96;
+    int clientW=0;
+    int clientH=0;
+    int dividerX=190;
+    int headerBottom=65;
+    int footerTop=0;
+    bool needsCrispRepaint=false;
+    int allProgramsTextRight=0;
 };
 std::vector<FooterWindowState> footerWindows;
+std::vector<HWND> submenuWindows;
+std::vector<CachedBoldFont> cachedBoldFonts;
+std::vector<CachedAssetIcon> cachedRightIcons;
+thread_local XpRootPaintContext g_xpPaintCtx{};
+thread_local bool tl_inXpHook=false;
 HICON cachedLogoffIcon=nullptr;
 HICON cachedShutdownIcon=nullptr;
 int cachedIconSize=0;
 
 void LaunchXpThemeSync() {
+    if(g_unloading.load(std::memory_order_acquire))return;
     if(controller.empty() || GetFileAttributesW(controller.c_str())==INVALID_FILE_ATTRIBUTES)return;
     std::wstring cmd=L"\""+controller+L"\" --sync-xp-theme";
     STARTUPINFOW si{sizeof(si)};
@@ -67,12 +113,14 @@ void LaunchXpThemeSync() {
 
 LRESULT CALLBACK ThemeWatcherProc(HWND hwnd,UINT msg,WPARAM wParam,LPARAM lParam) {
     if(msg==WM_THEMECHANGED) {
-        SetTimer(hwnd,kThemeSyncTimerId,500,nullptr);
+        if(!g_unloading.load(std::memory_order_acquire))
+            SetTimer(hwnd,kThemeSyncTimerId,500,nullptr);
         return 0;
     }
     if(msg==WM_TIMER && wParam==kThemeSyncTimerId) {
         KillTimer(hwnd,kThemeSyncTimerId);
-        LaunchXpThemeSync();
+        if(!g_unloading.load(std::memory_order_acquire))
+            LaunchXpThemeSync();
         return 0;
     }
     if(msg==WM_CLOSE) {
@@ -95,15 +143,19 @@ DWORD WINAPI ThemeWatcherMain(LPVOID) {
     RegisterClassW(&wc);
     // Must be a hidden top-level window (not HWND_MESSAGE) to receive broadcast WM_THEMECHANGED.
     HWND hwnd=CreateWindowExW(0,wc.lpszClassName,L"",WS_OVERLAPPED,0,0,0,0,nullptr,nullptr,inst,nullptr);
-    themeWatcherWindow=hwnd;
+    g_themeWatcherWindow.store(hwnd,std::memory_order_release);
     if(hwnd) {
-        MSG msg{};
-        while(GetMessageW(&msg,nullptr,0,0)>0) {
-            TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+        if(g_unloading.load(std::memory_order_acquire)) {
+            DestroyWindow(hwnd);
+        } else {
+            MSG msg{};
+            while(GetMessageW(&msg,nullptr,0,0)>0) {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
         }
     }
-    themeWatcherWindow=nullptr;
+    g_themeWatcherWindow.store(nullptr,std::memory_order_release);
     UnregisterClassW(wc.lpszClassName,inst);
     return 0;
 }
@@ -195,6 +247,26 @@ void SetFooterHotButton(HWND hwnd,int hot) {
     LeaveCriticalSection(&footerLock);
 }
 
+void SetAllProgramsTextRight(HWND hwnd,int rightX) {
+    if(!footerLockInitialized || rightX<=0)return;
+    EnterCriticalSection(&footerLock);
+    for(auto& item:footerWindows) {
+        if(item.hwnd==hwnd){item.allProgramsTextRight=rightX;break;}
+    }
+    LeaveCriticalSection(&footerLock);
+}
+
+int GetAllProgramsTextRight(HWND hwnd) {
+    if(!footerLockInitialized)return 0;
+    int val=0;
+    EnterCriticalSection(&footerLock);
+    for(const auto& item:footerWindows) {
+        if(item.hwnd==hwnd){val=item.allProgramsTextRight;break;}
+    }
+    LeaveCriticalSection(&footerLock);
+    return val;
+}
+
 void RemoveFooterWindow(HWND hwnd) {
     if(!footerLockInitialized)return;
     EnterCriticalSection(&footerLock);
@@ -202,6 +274,238 @@ void RemoveFooterWindow(HWND hwnd) {
         if(it->hwnd==hwnd){footerWindows.erase(it);break;}
     }
     LeaveCriticalSection(&footerLock);
+}
+
+void RemoveSubmenuWindow(HWND hwnd) {
+    if(!footerLockInitialized)return;
+    EnterCriticalSection(&footerLock);
+    for(auto it=submenuWindows.begin();it!=submenuWindows.end();++it) {
+        if(*it==hwnd){submenuWindows.erase(it);break;}
+    }
+    LeaveCriticalSection(&footerLock);
+}
+
+void PruneDeadMenuWindowsLocked() {
+    for(auto it=footerWindows.begin();it!=footerWindows.end();) {
+        if(!IsWindow(it->hwnd))it=footerWindows.erase(it);
+        else ++it;
+    }
+    for(auto it=submenuWindows.begin();it!=submenuWindows.end();) {
+        if(!IsWindow(*it))it=submenuWindows.erase(it);
+        else ++it;
+    }
+}
+
+void ClearRightIconSlots(HWND hwnd) {
+    if(!footerLockInitialized)return;
+    EnterCriticalSection(&footerLock);
+    for(auto& item:footerWindows) {
+        if(item.hwnd==hwnd) {
+            item.rightIconSlots.clear();
+            item.crispRepaintCount=0;
+            break;
+        }
+    }
+    LeaveCriticalSection(&footerLock);
+}
+
+bool RecordRightIconSlot(HWND hwnd,int centerY,const wchar_t* iconKey,UINT dpi) {
+    if(!footerLockInitialized || !iconKey)return false;
+    bool addedOrChanged=false;
+    int tol=MulDiv(6,dpi,96);
+    EnterCriticalSection(&footerLock);
+    for(auto& item:footerWindows) {
+        if(item.hwnd!=hwnd)continue;
+        bool matched=false;
+        for(auto& slot:item.rightIconSlots) {
+            if(slot.iconKey==iconKey && abs(slot.centerY-centerY)<=tol) {
+                slot.centerY=centerY;
+                matched=true;
+                break;
+            }
+        }
+        if(!matched) {
+            item.rightIconSlots.push_back({centerY,iconKey});
+            addedOrChanged=true;
+        }
+        break;
+    }
+    LeaveCriticalSection(&footerLock);
+    return addedOrChanged;
+}
+
+const wchar_t* LookupRightIconSlotKey(HWND hwnd,int centerY,UINT dpi) {
+    if(!footerLockInitialized)return nullptr;
+    int bestDist=MulDiv(10,dpi,96)+1;
+    const wchar_t* bestKey=nullptr;
+    EnterCriticalSection(&footerLock);
+    for(const auto& item:footerWindows) {
+        if(item.hwnd!=hwnd)continue;
+        for(const auto& slot:item.rightIconSlots) {
+            int d=abs(slot.centerY-centerY);
+            if(d<bestDist) {
+                bestDist=d;
+                bestKey=slot.iconKey;
+            }
+        }
+        break;
+    }
+    LeaveCriticalSection(&footerLock);
+    return bestKey;
+}
+
+bool CanTriggerCrispRepaint(HWND hwnd) {
+    if(!footerLockInitialized)return false;
+    bool allow=false;
+    EnterCriticalSection(&footerLock);
+    for(auto& item:footerWindows) {
+        if(item.hwnd==hwnd) {
+            if(item.crispRepaintCount<2) {
+                ++item.crispRepaintCount;
+                allow=true;
+            }
+            break;
+        }
+    }
+    LeaveCriticalSection(&footerLock);
+    return allow;
+}
+
+HICON LoadPackAssetIconOnly(const wchar_t* fileName,int iconSize) {
+    if(!fileName || !*fileName)return nullptr;
+    wchar_t localAppData[MAX_PATH]{};
+    DWORD n=GetEnvironmentVariableW(L"LOCALAPPDATA",localAppData,MAX_PATH);
+    if(n>0 && n<MAX_PATH) {
+        std::wstring assetPath=std::wstring(localAppData)+L"\\AeroForge\\Classic95\\Assets\\"+fileName;
+        return reinterpret_cast<HICON>(LoadImageW(nullptr,assetPath.c_str(),IMAGE_ICON,iconSize,iconSize,LR_LOADFROMFILE));
+    }
+    return nullptr;
+}
+
+HICON GetCachedRightColumnIcon(const wchar_t* key,int iconSize) {
+    if(!key || iconSize<=0 || !footerLockInitialized)return nullptr;
+    EnterCriticalSection(&footerLock);
+    for(const auto& entry:cachedRightIcons) {
+        if(entry.key==key && entry.size==iconSize) {
+            HICON found=entry.icon;
+            LeaveCriticalSection(&footerLock);
+            return found;
+        }
+    }
+    LeaveCriticalSection(&footerLock);
+
+    const wchar_t* fallback=nullptr;
+    if(!wcscmp(key,L"recent-documents.ico"))fallback=L"documents.ico";
+    else if(!wcscmp(key,L"defaults.ico"))fallback=L"settings.ico";
+    HICON loaded=LoadPackAssetIconOnly(key,iconSize);
+    if(!loaded && fallback)loaded=LoadPackAssetIconOnly(fallback,iconSize);
+
+    EnterCriticalSection(&footerLock);
+    bool exists=false;
+    for(const auto& entry:cachedRightIcons) {
+        if(entry.key==key && entry.size==iconSize){exists=true;break;}
+    }
+    if(!exists)cachedRightIcons.push_back({key,iconSize,loaded});
+    else if(loaded)DestroyIcon(loaded);
+    HICON result=nullptr;
+    for(const auto& entry:cachedRightIcons) {
+        if(entry.key==key && entry.size==iconSize){result=entry.icon;break;}
+    }
+    LeaveCriticalSection(&footerLock);
+    return result;
+}
+
+HFONT GetCachedBoldFontForDc(HDC hdc) {
+    if(!hdc || !footerLockInitialized)return nullptr;
+    HFONT cur=static_cast<HFONT>(GetCurrentObject(hdc,OBJ_FONT));
+    if(!cur)return nullptr;
+    LOGFONTW lf{};
+    if(!GetObjectW(cur,sizeof(lf),&lf))return nullptr;
+    if(lf.lfWeight>=FW_BOLD)return nullptr;
+    std::wstring face=lf.lfFaceName;
+
+    EnterCriticalSection(&footerLock);
+    for(const auto& c:cachedBoldFonts) {
+        if(c.height==lf.lfHeight && c.face==face) {
+            HFONT f=c.font;
+            LeaveCriticalSection(&footerLock);
+            return f;
+        }
+    }
+    LeaveCriticalSection(&footerLock);
+
+    lf.lfWeight=FW_BOLD;
+    HFONT bold=CreateFontIndirectW(&lf);
+    if(!bold)return nullptr;
+
+    EnterCriticalSection(&footerLock);
+    HFONT result=bold;
+    bool exists=false;
+    for(const auto& c:cachedBoldFonts) {
+        if(c.height==lf.lfHeight && c.face==face){result=c.font;exists=true;break;}
+    }
+    if(!exists)cachedBoldFonts.push_back({lf.lfHeight,face,bold});
+    else DeleteObject(bold);
+    LeaveCriticalSection(&footerLock);
+    return result;
+}
+
+std::wstring NormalizeMenuLabel(LPCWSTR text,int cch) {
+    if(!text)return L"";
+    std::wstring raw=(cch<0)?std::wstring(text):std::wstring(text,static_cast<size_t>(cch));
+    std::wstring stripped;
+    stripped.reserve(raw.size());
+    for(wchar_t ch:raw) {
+        if(ch==L'&' || ch==L'\u2026')continue;
+        stripped.push_back(ch);
+    }
+    while(!stripped.empty() && (stripped.front()==L' ' || stripped.front()==L'\t' || stripped.front()==L'\r' || stripped.front()==L'\n'))
+        stripped.erase(stripped.begin());
+    while(!stripped.empty() && (stripped.back()==L' ' || stripped.back()==L'\t' || stripped.back()==L'\r' || stripped.back()==L'\n' || stripped.back()==L'.'))
+        stripped.pop_back();
+    if(stripped.empty())return L"";
+    CharLowerBuffW(stripped.data(),static_cast<DWORD>(stripped.size()));
+    return stripped;
+}
+
+struct XpRightItemSpec {
+    bool matched=false;
+    bool bold=false;
+    const wchar_t* iconKey=nullptr;
+};
+
+XpRightItemSpec MatchXpRightColumnItem(const std::wstring& norm) {
+    // 5 native Windows XP SP3 bold right-column system items (RU + EN)
+    if(norm==L"\u043C\u043E\u0438 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u044B" || norm==L"my documents")
+        return {true,true,L"documents.ico"};
+    if(norm==L"\u043D\u0435\u0434\u0430\u0432\u043D\u0438\u0435 \u0434\u043E\u043A\u0443\u043C\u0435\u043D\u0442\u044B" || norm==L"my recent documents")
+        return {true,true,L"recent-documents.ico"};
+    if(norm==L"\u043C\u043E\u0438 \u0440\u0438\u0441\u0443\u043D\u043A\u0438" || norm==L"my pictures")
+        return {true,true,L"pictures.ico"};
+    if(norm==L"\u043C\u043E\u044F \u043C\u0443\u0437\u044B\u043A\u0430" || norm==L"my music")
+        return {true,true,L"music.ico"};
+    if(norm==L"\u043C\u043E\u0439 \u043A\u043E\u043C\u043F\u044C\u044E\u0442\u0435\u0440" || norm==L"my computer")
+        return {true,true,L"computer.ico"};
+
+    // Remaining 6 regular right-column items (crisp 24x24 icons, regular weight)
+    if(norm==L"\u043F\u0430\u043D\u0435\u043B\u044C \u0443\u043F\u0440\u0430\u0432\u043B\u0435\u043D\u0438\u044F" || norm==L"control panel")
+        return {true,false,L"settings.ico"};
+    if(norm==L"\u0432\u044B\u0431\u043E\u0440 \u043F\u0440\u043E\u0433\u0440\u0430\u043C\u043C \u043F\u043E \u0443\u043C\u043E\u043B\u0447\u0430\u043D\u0438\u044E" || norm==L"set program access and defaults")
+        return {true,false,L"defaults.ico"};
+    if(norm==L"\u043F\u0440\u0438\u043D\u0442\u0435\u0440\u044B \u0438 \u0444\u0430\u043A\u0441\u044B" || norm==L"printers and faxes")
+        return {true,false,L"printers.ico"};
+    if(norm==L"\u0441\u043F\u0440\u0430\u0432\u043A\u0430 \u0438 \u043F\u043E\u0434\u0434\u0435\u0440\u0436\u043A\u0430" || norm==L"help and support")
+        return {true,false,L"help.ico"};
+    if(norm==L"\u043F\u043E\u0438\u0441\u043A" || norm==L"search")
+        return {true,false,L"search.ico"};
+    if(norm.rfind(L"\u0432\u044B\u043F\u043E\u043B\u043D\u0438\u0442\u044C",0)==0 || norm.rfind(L"run",0)==0)
+        return {true,false,L"run.ico"};
+
+    return {};
+}
+
+bool IsAllProgramsLabel(const std::wstring& norm) {
+    return norm==L"\u0432\u0441\u0435 \u043F\u0440\u043E\u0433\u0440\u0430\u043C\u043C\u044B" || norm==L"all programs";
 }
 
 struct XpFooterLayout {
@@ -229,7 +533,7 @@ XpFooterLayout ComputeXpFooterLayout(HWND hwnd) {
     if(w<260 || h<200)return out;
 
     out.dpi=WindowDpi(hwnd);
-    out.footerH=MulDiv(42,out.dpi,96);
+    out.footerH=MulDiv(41,out.dpi,96);
     out.iconSz=MulDiv(24,out.dpi,96);
     out.footerRect={0,h-out.footerH,w,h};
 
@@ -251,10 +555,10 @@ XpFooterLayout ComputeXpFooterLayout(HWND hwnd) {
     }
 
     int padX=MulDiv(3,out.dpi,96);
-    int iconGap=MulDiv(3,out.dpi,96);
-    int btnGap=MulDiv(8,out.dpi,96);
-    int rightMargin=MulDiv(10,out.dpi,96);
-    int btnH=MulDiv(30,out.dpi,96);
+    int iconGap=MulDiv(4,out.dpi,96);
+    int btnGap=MulDiv(ru?8:12,out.dpi,96);
+    int rightMargin=MulDiv(11,out.dpi,96);
+    int btnH=MulDiv(28,out.dpi,96);
     int btnTop=(h-out.footerH)+(out.footerH-btnH)/2;
 
     int shutdownW=padX+out.iconSz+iconGap+szShutdown.cx+padX;
@@ -274,17 +578,163 @@ XpFooterLayout ComputeXpFooterLayout(HWND hwnd) {
     return out;
 }
 
+enum class XpLunaScheme {
+    Blue,
+    Olive,
+    Silver
+};
+
+XpLunaScheme DetectXpLunaScheme(HWND hwnd, HDC hdc, const XpFooterLayout& lay) {
+    wchar_t variation[128]{};
+    DWORD bytes=sizeof(variation);
+    DWORD type=0;
+    LSTATUS st=RegGetValueW(
+        HKEY_CURRENT_USER,
+        L"Software\\OpenShell\\StartMenu\\Settings",
+        L"SkinVariationC2",
+        RRF_RT_REG_SZ,
+        &type,
+        variation,
+        &bytes);
+    if(st==ERROR_SUCCESS) {
+        std::wstring v=variation;
+        for(auto& c:v)c=std::towlower(c);
+        if(v.find(L"olive")!=std::wstring::npos)return XpLunaScheme::Olive;
+        if(v.find(L"silver")!=std::wstring::npos)return XpLunaScheme::Silver;
+        return XpLunaScheme::Blue;
+    }
+    int sampleX=lay.footerRect.left+MulDiv(8,lay.dpi,96);
+    int sampleY=lay.footerRect.top+lay.footerH/2;
+    COLORREF sample=GetPixel(hdc,sampleX,sampleY);
+    if(sample!=CLR_INVALID) {
+        int r=GetRValue(sample),g=GetGValue(sample),b=GetBValue(sample);
+        int lum=(299*r+587*g+114*b)/1000;
+        if(abs(r-b)<24 && lum>170)return XpLunaScheme::Silver;
+        if(g>r+8 && g>b+8)return XpLunaScheme::Olive;
+    }
+    (void)hwnd;
+    return XpLunaScheme::Blue;
+}
+
+void FillVerticalGradientBand(HDC hdc,int x,int y0,int y1,int width,COLORREF topColor,COLORREF bottomColor) {
+    if(width<=0 || y1<=y0)return;
+    TRIVERTEX verts[2]{};
+    verts[0].x=x;
+    verts[0].y=y0;
+    verts[0].Red=static_cast<COLOR16>(GetRValue(topColor)<<8);
+    verts[0].Green=static_cast<COLOR16>(GetGValue(topColor)<<8);
+    verts[0].Blue=static_cast<COLOR16>(GetBValue(topColor)<<8);
+    verts[0].Alpha=0;
+    verts[1].x=x+width;
+    verts[1].y=y1;
+    verts[1].Red=static_cast<COLOR16>(GetRValue(bottomColor)<<8);
+    verts[1].Green=static_cast<COLOR16>(GetGValue(bottomColor)<<8);
+    verts[1].Blue=static_cast<COLOR16>(GetBValue(bottomColor)<<8);
+    verts[1].Alpha=0;
+    GRADIENT_RECT rect{0,1};
+    GradientFill(hdc,verts,2,&rect,1,GRADIENT_FILL_RECT_V);
+}
+
 void PaintXpFooterOverlay(HWND hwnd,HDC hdc) {
     if(!hdc)return;
     XpFooterLayout lay=ComputeXpFooterLayout(hwnd);
     if(!lay.valid)return;
 
-    int saved=SaveDC(hdc);
-    COLORREF sample=GetPixel(hdc,(lay.footerRect.left+lay.footerRect.right)/2,(lay.footerRect.top+lay.footerRect.bottom)/2);
-    bool darkText=false;
-    if(sample!=CLR_INVALID) {
-        int lum=(299*GetRValue(sample)+587*GetGValue(sample)+114*GetBValue(sample))/1000;
-        darkText=lum>170;
+    int innerX=lay.footerRect.left+1;
+    int innerY=lay.footerRect.top;
+    int innerW=(lay.footerRect.right-lay.footerRect.left)-2;
+    int innerH=lay.footerRect.bottom-lay.footerRect.top;
+    if(innerW<=0 || innerH<=0)return;
+
+    XpLunaScheme scheme=DetectXpLunaScheme(hwnd,hdc,lay);
+    bool darkText=(scheme==XpLunaScheme::Silver);
+    COLORREF seamColor=RGB(0x18,0x65,0xCD);
+    COLORREF band1Top=RGB(0x43,0x8B,0xE3),band1Bot=RGB(0x30,0x7F,0xE3);
+    COLORREF band2Bot=RGB(0x0F,0x60,0xCC),band3Bot=RGB(0x0C,0x56,0xC0);
+    COLORREF hotPenColor=RGB(0xD2,0xE8,0xFF);
+    COLORREF shadowColor=RGB(0x0A,0x24,0x6A);
+    bool threeBand=true;
+    if(scheme==XpLunaScheme::Olive) {
+        seamColor=RGB(0x7F,0x98,0x46);
+        band1Top=RGB(0xA9,0xBF,0x72);
+        band1Bot=RGB(0x96,0xAD,0x5E);
+        band2Bot=RGB(0x76,0x8D,0x41);
+        hotPenColor=RGB(0xE4,0xF0,0xC8);
+        shadowColor=RGB(0x3D,0x4E,0x1A);
+        threeBand=false;
+    } else if(scheme==XpLunaScheme::Silver) {
+        seamColor=RGB(0x98,0x97,0xB0);
+        band1Top=RGB(0xE0,0xE0,0xEC);
+        band1Bot=RGB(0xC8,0xC7,0xD9);
+        band2Bot=RGB(0x9E,0x9D,0xB4);
+        hotPenColor=RGB(0x69,0x70,0x84);
+        threeBand=false;
+    }
+
+    HDC drawDc=hdc;
+    HDC memDc=CreateCompatibleDC(hdc);
+    HBITMAP memBmp=memDc?CreateCompatibleBitmap(hdc,innerW,innerH):nullptr;
+    HGDIOBJ oldBmp=nullptr;
+    int ox=0,oy=0;
+    if(memDc && memBmp) {
+        oldBmp=SelectObject(memDc,memBmp);
+        drawDc=memDc;
+        ox=-innerX;
+        oy=-innerY;
+    } else {
+        if(memBmp)DeleteObject(memBmp);
+        if(memDc)DeleteDC(memDc);
+        memDc=nullptr;
+        memBmp=nullptr;
+    }
+
+    int baseX=(drawDc==memDc)?0:innerX;
+    int baseY=(drawDc==memDc)?0:innerY;
+    int saved=SaveDC(drawDc);
+
+    if(scheme==XpLunaScheme::Blue) {
+        // Exact 41-row Windows XP SP3 Luna Blue Start footer LUT (01-start-1024.png x=50, y=697..737).
+        static constexpr COLORREF kXpFooterBlueLut[41]={
+            RGB(0x18,0x65,0xCD),RGB(0x43,0x8B,0xE3),RGB(0x43,0x8B,0xE3),RGB(0x42,0x8A,0xE3),
+            RGB(0x40,0x8A,0xE3),RGB(0x43,0x8B,0xE4),RGB(0x41,0x8A,0xE5),RGB(0x40,0x8A,0xE3),
+            RGB(0x3E,0x89,0xE3),RGB(0x3C,0x87,0xE3),RGB(0x3A,0x86,0xE3),RGB(0x38,0x85,0xE4),
+            RGB(0x37,0x83,0xE2),RGB(0x36,0x82,0xE3),RGB(0x34,0x81,0xE3),RGB(0x32,0x80,0xE3),
+            RGB(0x30,0x7F,0xE3),RGB(0x2D,0x7D,0xE2),RGB(0x2A,0x7B,0xE2),RGB(0x29,0x79,0xE1),
+            RGB(0x25,0x77,0xDF),RGB(0x23,0x75,0xE0),RGB(0x22,0x74,0xDE),RGB(0x20,0x73,0xDE),
+            RGB(0x1F,0x72,0xDE),RGB(0x1D,0x70,0xDC),RGB(0x1B,0x6F,0xDC),RGB(0x19,0x6D,0xDB),
+            RGB(0x18,0x6D,0xDB),RGB(0x17,0x6C,0xDA),RGB(0x17,0x6B,0xD8),RGB(0x16,0x6A,0xD7),
+            RGB(0x15,0x68,0xD6),RGB(0x13,0x67,0xD5),RGB(0x12,0x66,0xD3),RGB(0x11,0x64,0xD1),
+            RGB(0x11,0x64,0xD1),RGB(0x10,0x62,0xCF),RGB(0x0F,0x60,0xCC),RGB(0x0D,0x5B,0xC7),
+            RGB(0x0C,0x56,0xC0)
+        };
+        HBRUSH dcBrush=static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
+        for(int r=0;r<innerH;++r) {
+            int idx=(innerH>1)?(r*40/(innerH-1)):0;
+            if(idx<0)idx=0;
+            if(idx>40)idx=40;
+            SetDCBrushColor(drawDc,kXpFooterBlueLut[idx]);
+            RECT rowRc{baseX,baseY+r,baseX+innerW,baseY+r+1};
+            FillRect(drawDc,&rowRc,dcBrush);
+        }
+    } else {
+        RECT seamRc{baseX,baseY,baseX+innerW,baseY+1};
+        HBRUSH seamBrush=CreateSolidBrush(seamColor);
+        if(seamBrush) {
+            FillRect(drawDc,&seamRc,seamBrush);
+            DeleteObject(seamBrush);
+        }
+        int yMid1=baseY+MulDiv(16,lay.dpi,96);
+        if(yMid1>baseY+innerH)yMid1=baseY+innerH;
+        FillVerticalGradientBand(drawDc,baseX,baseY+1,yMid1,innerW,band1Top,band1Bot);
+        if(threeBand) {
+            int yMid2=baseY+MulDiv(38,lay.dpi,96);
+            if(yMid2<yMid1)yMid2=yMid1;
+            if(yMid2>baseY+innerH)yMid2=baseY+innerH;
+            FillVerticalGradientBand(drawDc,baseX,yMid1,yMid2,innerW,band1Bot,band2Bot);
+            FillVerticalGradientBand(drawDc,baseX,yMid2,baseY+innerH,innerW,band2Bot,band3Bot);
+        } else {
+            FillVerticalGradientBand(drawDc,baseX,yMid1,baseY+innerH,innerW,band1Bot,band2Bot);
+        }
     }
 
     EnsureFooterIcons(lay.iconSz);
@@ -294,44 +744,54 @@ void PaintXpFooterOverlay(HWND hwnd,HDC hdc) {
         DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_SWISS,L"Tahoma");
     HFONT hotFont=CreateFontW(-MulDiv(8,lay.dpi,72),0,0,0,FW_NORMAL,FALSE,TRUE,FALSE,
         DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_SWISS,L"Tahoma");
-    SetBkMode(hdc,TRANSPARENT);
+    SetBkMode(drawDc,TRANSPARENT);
 
-    struct BtnDraw { int id; const RECT* box; const RECT* iconRc; RECT textRc; HICON icon; const wchar_t* text; };
+    struct BtnDraw { int id; RECT box; RECT iconRc; RECT textRc; HICON icon; const wchar_t* text; };
     BtnDraw buttons[2]={
-        {1,&lay.logoffRect,&lay.logoffIconRect,lay.logoffTextRect,cachedLogoffIcon,lay.logoffText},
-        {2,&lay.shutdownRect,&lay.shutdownIconRect,lay.shutdownTextRect,cachedShutdownIcon,lay.shutdownText},
+        {1,lay.logoffRect,lay.logoffIconRect,lay.logoffTextRect,cachedLogoffIcon,lay.logoffText},
+        {2,lay.shutdownRect,lay.shutdownIconRect,lay.shutdownTextRect,cachedShutdownIcon,lay.shutdownText},
     };
     for(auto& b:buttons) {
+        OffsetRect(&b.box,ox,oy);
+        OffsetRect(&b.iconRc,ox,oy);
+        OffsetRect(&b.textRc,ox,oy);
         bool isHot=(hot==b.id);
         if(isHot) {
-            HPEN pen=CreatePen(PS_SOLID,1,darkText?RGB(105,112,132):RGB(210,232,255));
-            HGDIOBJ oldPen=SelectObject(hdc,pen);
-            HGDIOBJ oldBrush=SelectObject(hdc,GetStockObject(NULL_BRUSH));
-            RoundRect(hdc,b.box->left,b.box->top,b.box->right,b.box->bottom,4,4);
-            SelectObject(hdc,oldBrush);
-            SelectObject(hdc,oldPen);
+            HPEN pen=CreatePen(PS_SOLID,1,hotPenColor);
+            HGDIOBJ oldPen=SelectObject(drawDc,pen);
+            HGDIOBJ oldBrush=SelectObject(drawDc,GetStockObject(NULL_BRUSH));
+            RoundRect(drawDc,b.box.left,b.box.top,b.box.right,b.box.bottom,4,4);
+            SelectObject(drawDc,oldBrush);
+            SelectObject(drawDc,oldPen);
             DeleteObject(pen);
         }
         if(b.icon) {
-            DrawIconEx(hdc,b.iconRc->left,b.iconRc->top,b.icon,lay.iconSz,lay.iconSz,0,nullptr,DI_NORMAL);
+            DrawIconEx(drawDc,b.iconRc.left,b.iconRc.top,b.icon,lay.iconSz,lay.iconSz,0,nullptr,DI_NORMAL);
         }
         HFONT useFont=(isHot && hotFont)?hotFont:normalFont;
-        if(useFont)SelectObject(hdc,useFont);
+        if(useFont)SelectObject(drawDc,useFont);
         if(!darkText) {
             RECT shadowRc=b.textRc;
             OffsetRect(&shadowRc,1,1);
-            SetTextColor(hdc,RGB(10,36,106));
-            DrawTextW(hdc,b.text,-1,&shadowRc,DT_SINGLELINE|DT_VCENTER|DT_LEFT|DT_NOPREFIX);
-            SetTextColor(hdc,RGB(255,255,255));
+            SetTextColor(drawDc,shadowColor);
+            DrawTextW(drawDc,b.text,-1,&shadowRc,DT_SINGLELINE|DT_VCENTER|DT_LEFT|DT_NOPREFIX);
+            SetTextColor(drawDc,RGB(255,255,255));
         } else {
-            SetTextColor(hdc,RGB(0,0,0));
+            SetTextColor(drawDc,RGB(0,0,0));
         }
-        DrawTextW(hdc,b.text,-1,&b.textRc,DT_SINGLELINE|DT_VCENTER|DT_LEFT|DT_NOPREFIX);
+        DrawTextW(drawDc,b.text,-1,&b.textRc,DT_SINGLELINE|DT_VCENTER|DT_LEFT|DT_NOPREFIX);
     }
 
+    RestoreDC(drawDc,saved);
     if(normalFont)DeleteObject(normalFont);
     if(hotFont)DeleteObject(hotFont);
-    RestoreDC(hdc,saved);
+
+    if(memDc && memBmp) {
+        BitBlt(hdc,innerX,innerY,innerW,innerH,memDc,0,0,SRCCOPY);
+        SelectObject(memDc,oldBmp);
+        DeleteObject(memBmp);
+        DeleteDC(memDc);
+    }
 }
 
 void TriggerFooterAction(int buttonId) {
@@ -361,21 +821,211 @@ int HitTestFooterButton(HWND hwnd,POINT pt) {
     return 0;
 }
 
+static bool IsXpHoverBlue(COLORREF c) {
+    if(c==CLR_INVALID)return false;
+    return abs(static_cast<int>(GetRValue(c))-0x31)<=10
+        && abs(static_cast<int>(GetGValue(c))-0x6A)<=10
+        && abs(static_cast<int>(GetBValue(c))-0xC5)<=10;
+}
+
+static bool IsNearColor(COLORREF c,int rr,int gg,int bb,int tol) {
+    if(c==CLR_INVALID)return false;
+    return abs(static_cast<int>(GetRValue(c))-rr)<=tol
+        && abs(static_cast<int>(GetGValue(c))-gg)<=tol
+        && abs(static_cast<int>(GetBValue(c))-bb)<=tol;
+}
+
+void PaintXpSeparatorAlignFix(HWND hwnd,HDC hdc) {
+    if(!hdc || !hwnd)return;
+    RECT client{};
+    if(!GetClientRect(hwnd,&client))return;
+    int cw=client.right-client.left;
+    int ch=client.bottom-client.top;
+    if(cw<260 || ch<200)return;
+    UINT dpi=WindowDpi(hwnd);
+    int dividerX=cw/2-MulDiv(6,dpi,96);
+    int footerTop=ch-MulDiv(41,dpi,96);
+    int leftOuter=MulDiv(4,dpi,96);
+
+    // 1. Orange header transition: client y=64..65 -> y=65..66 (screen 324..325 -> 325..326).
+    int orangeCheckX=MulDiv(100,dpi,96);
+    int oy0=MulDiv(64,dpi,96);
+    COLORREF cOy0=GetPixel(hdc,orangeCheckX,oy0);
+    COLORREF cOy2=GetPixel(hdc,orangeCheckX,oy0+2);
+    if(cOy0!=CLR_INVALID && cOy2!=CLR_INVALID
+        && GetRValue(cOy0)>170 && GetBValue(cOy0)<120
+        && GetRValue(cOy2)>240 && GetGValue(cOy2)>240 && GetBValue(cOy2)>240) {
+        int stripW=cw-leftOuter-MulDiv(6,dpi,96);
+        if(stripW>8 && oy0>=1) {
+            BitBlt(hdc,leftOuter,oy0+1,stripW,2,hdc,leftOuter,oy0,SRCCOPY);
+            BitBlt(hdc,leftOuter,oy0,stripW,1,hdc,leftOuter,oy0-1,SRCCOPY);
+        }
+    }
+
+    // 2. Right-column blue separators (#81B6FF): screen 484/582 -> 486/584 (+2px, idempotent).
+    int rSampleX=MulDiv(270,dpi,96);
+    int rLeft=dividerX+MulDiv(4,dpi,96);
+    int rRight=cw-MulDiv(8,dpi,96);
+    if(rRight>rLeft) {
+        HBRUSH rBg=CreateSolidBrush(RGB(0xD3,0xE5,0xFA));
+        if(rBg) {
+            const int rTargets[]={224,322};
+            for(int rawY:rTargets) {
+                int baseY=MulDiv(rawY,dpi,96);
+                int foundY=-1;
+                for(int y=baseY-MulDiv(2,dpi,96);y<=baseY;++y) {
+                    if(IsNearColor(GetPixel(hdc,rSampleX,y),0x81,0xB6,0xFF,14)) {
+                        foundY=y;
+                        break;
+                    }
+                }
+                int shift=MulDiv(2,dpi,96);
+                if(foundY>=0 && foundY+shift<footerTop
+                    && IsNearColor(GetPixel(hdc,rSampleX,foundY+shift),0xD3,0xE5,0xFA,16)) {
+                    BitBlt(hdc,rLeft,foundY+shift,rRight-rLeft,1,hdc,rLeft,foundY,SRCCOPY);
+                    RECT clearRc{rLeft,foundY,rRight,foundY+1};
+                    FillRect(hdc,&clearRc,rBg);
+                }
+            }
+            DeleteObject(rBg);
+        }
+    }
+
+    // 3. Left-column gray separators (#D3D3C8): screen 412 -> 416 (+4px) and 652 -> 661 (footerTop - 36).
+    int lSampleX=MulDiv(100,dpi,96);
+    int lLeft=MulDiv(8,dpi,96);
+    int lRight=dividerX-MulDiv(8,dpi,96);
+    if(lRight>lLeft) {
+        HBRUSH white=CreateSolidBrush(RGB(0xFF,0xFF,0xFF));
+        if(white) {
+            // Upper left separator.
+            int uMin=MulDiv(148,dpi,96);
+            int uMax=MulDiv(156,dpi,96);
+            int uFound=-1;
+            for(int y=uMin;y<=uMax;++y) {
+                if(IsNearColor(GetPixel(hdc,lSampleX,y),0xD3,0xD3,0xC8,14)) {
+                    uFound=y;
+                    break;
+                }
+            }
+            int uTarget=uFound+MulDiv(4,dpi,96);
+            if(uFound>=0 && uTarget<footerTop-MulDiv(40,dpi,96)
+                && IsNearColor(GetPixel(hdc,lSampleX,uTarget),0xFF,0xFF,0xFF,10)) {
+                BitBlt(hdc,lLeft,uTarget,lRight-lLeft,1,hdc,lLeft,uFound,SRCCOPY);
+                RECT clearRc{lLeft,uFound,lRight,uFound+1};
+                FillRect(hdc,&clearRc,white);
+            }
+
+            // Lower left separator (above All Programs hover band).
+            int dMin=MulDiv(388,dpi,96);
+            int dMax=MulDiv(398,dpi,96);
+            int dTarget=footerTop-MulDiv(36,dpi,96);
+            int hoverTop=footerTop-MulDiv(29,dpi,96);
+            int dFound=-1;
+            for(int y=dMin;y<=dMax && y<dTarget;++y) {
+                if(IsNearColor(GetPixel(hdc,lSampleX,y),0xD3,0xD3,0xC8,14)) {
+                    dFound=y;
+                    break;
+                }
+            }
+            if(dFound>=0 && dTarget<hoverTop
+                && IsNearColor(GetPixel(hdc,lSampleX,dTarget),0xFF,0xFF,0xFF,10)) {
+                BitBlt(hdc,lLeft,dTarget,lRight-lLeft,1,hdc,lLeft,dFound,SRCCOPY);
+                RECT clearRc{lLeft,dFound,lRight,dFound+1};
+                FillRect(hdc,&clearRc,white);
+            }
+            DeleteObject(white);
+        }
+    }
+}
+
+void PaintXpAllProgramsBandFix(HWND hwnd,HDC hdc) {
+    if(!hdc || !hwnd)return;
+    RECT client{};
+    if(!GetClientRect(hwnd,&client))return;
+    int cw=client.right-client.left;
+    int ch=client.bottom-client.top;
+    if(cw<260 || ch<200)return;
+    UINT dpi=WindowDpi(hwnd);
+    int dividerX=cw/2-MulDiv(6,dpi,96);
+    int footerTop=ch-MulDiv(41,dpi,96);
+    int sampleX=MulDiv(12,dpi,96);
+    int backupX=MulDiv(80,dpi,96);
+    int sampleY=footerTop-MulDiv(19,dpi,96);
+    if(!IsXpHoverBlue(GetPixel(hdc,sampleX,sampleY)))return;
+
+    // Trim All Programs hover band dynamically to authentic XP 24px (x=8..181, y=668..691).
+    // Scanning stops immediately on any non-hover-blue row so neutral gray separator above is preserved.
+    HBRUSH white=CreateSolidBrush(RGB(0xFF,0xFF,0xFF));
+    if(!white)return;
+    int leftOuter=MulDiv(4,dpi,96);
+    int leftInner=MulDiv(8,dpi,96);
+    int rightInner=MulDiv(182,dpi,96);
+    int rightOuter=dividerX-MulDiv(2,dpi,96);
+    int bandTopInner=footerTop-MulDiv(29,dpi,96);
+    int bandBotInner=footerTop-MulDiv(5,dpi,96);
+    int minScanY=footerTop-MulDiv(48,dpi,96);
+    if(minScanY<0)minScanY=0;
+    int detectedTop=bandTopInner;
+    for(int y=bandTopInner-1;y>=minScanY;--y) {
+        if(IsXpHoverBlue(GetPixel(hdc,sampleX,y)) || IsXpHoverBlue(GetPixel(hdc,backupX,y))) {
+            detectedTop=y;
+        } else {
+            break;
+        }
+    }
+    if(detectedTop<bandTopInner) {
+        RECT topRc{leftOuter,detectedTop,rightOuter,bandTopInner};
+        FillRect(hdc,&topRc,white);
+    }
+    RECT botRc{leftOuter,bandBotInner,rightOuter,footerTop};
+    RECT lRc{leftOuter,bandTopInner,leftInner,bandBotInner};
+    RECT rRc{rightInner,bandTopInner,rightOuter,bandBotInner};
+    FillRect(hdc,&botRc,white);
+    FillRect(hdc,&lRc,white);
+    if(rightOuter>rightInner)FillRect(hdc,&rRc,white);
+    DeleteObject(white);
+}
+
 LRESULT CALLBACK XpStartFooterSubclassProc(HWND hwnd,UINT uMsg,WPARAM wParam,LPARAM lParam,UINT_PTR uIdSubclass,DWORD_PTR) {
     switch(uMsg) {
-        case WM_PAINT: {
+        case WM_PAINT:
+        case WM_PRINTCLIENT: {
+            XpRootPaintContext prevCtx=g_xpPaintCtx;
+            RECT client{};
+            bool scoped=(!g_unloading.load(std::memory_order_acquire) && GetClientRect(hwnd,&client) && (client.right-client.left)>=260 && (client.bottom-client.top)>=200);
+            if(scoped) {
+                UINT dpi=WindowDpi(hwnd);
+                int cw=client.right-client.left;
+                int ch=client.bottom-client.top;
+                g_xpPaintCtx={true,hwnd,dpi,cw,ch,cw/2-MulDiv(6,dpi,96),MulDiv(65,dpi,96),ch-MulDiv(41,dpi,96),false,GetAllProgramsTextRight(hwnd)};
+            }
             LRESULT res=DefSubclassProc(hwnd,uMsg,wParam,lParam);
-            HDC hdc=GetDC(hwnd);
-            if(hdc) {
-                PaintXpFooterOverlay(hwnd,hdc);
-                ReleaseDC(hwnd,hdc);
+            bool needRepaint=scoped && g_xpPaintCtx.needsCrispRepaint;
+            g_xpPaintCtx=prevCtx;
+            if(!g_unloading.load(std::memory_order_acquire)) {
+                if(uMsg==WM_PAINT) {
+                    HDC hdc=GetDC(hwnd);
+                    if(hdc) {
+                        PaintXpSeparatorAlignFix(hwnd,hdc);
+                        PaintXpAllProgramsBandFix(hwnd,hdc);
+                        PaintXpFooterOverlay(hwnd,hdc);
+                        ReleaseDC(hwnd,hdc);
+                    }
+                    if(needRepaint && CanTriggerCrispRepaint(hwnd)) {
+                        InvalidateRect(hwnd,nullptr,FALSE);
+                    }
+                } else {
+                    PaintXpSeparatorAlignFix(hwnd,reinterpret_cast<HDC>(wParam));
+                    PaintXpAllProgramsBandFix(hwnd,reinterpret_cast<HDC>(wParam));
+                    PaintXpFooterOverlay(hwnd,reinterpret_cast<HDC>(wParam));
+                }
             }
             return res;
         }
-        case WM_PRINTCLIENT: {
-            LRESULT res=DefSubclassProc(hwnd,uMsg,wParam,lParam);
-            PaintXpFooterOverlay(hwnd,reinterpret_cast<HDC>(wParam));
-            return res;
+        case WM_SIZE: {
+            ClearRightIconSlots(hwnd);
+            break;
         }
         case WM_MOUSEMOVE: {
             POINT pt{static_cast<short>(LOWORD(lParam)),static_cast<short>(HIWORD(lParam))};
@@ -437,6 +1087,41 @@ LRESULT CALLBACK XpStartFooterSubclassProc(HWND hwnd,UINT uMsg,WPARAM wParam,LPA
     return DefSubclassProc(hwnd,uMsg,wParam,lParam);
 }
 
+LRESULT CALLBACK XpSubmenuAnchorSubclassProc(HWND hwnd,UINT uMsg,WPARAM wParam,LPARAM lParam,UINT_PTR uIdSubclass,DWORD_PTR) {
+    if(uMsg==WM_WINDOWPOSCHANGING && !g_unloading.load(std::memory_order_acquire) && lParam) {
+        auto* wp=reinterpret_cast<WINDOWPOS*>(lParam);
+        if(!(wp->flags & SWP_NOMOVE)) {
+            HWND rootHwnd=nullptr;
+            if(footerLockInitialized) {
+                EnterCriticalSection(&footerLock);
+                PruneDeadMenuWindowsLocked();
+                if(!footerWindows.empty())rootHwnd=footerWindows.front().hwnd;
+                LeaveCriticalSection(&footerLock);
+            }
+            RECT rootRc{},curRc{};
+            if(rootHwnd && IsWindow(rootHwnd) && GetWindowRect(rootHwnd,&rootRc) && GetWindowRect(hwnd,&curRc)) {
+                UINT dpi=WindowDpi(rootHwnd);
+                int minX=rootRc.left+MulDiv(160,dpi,96);
+                int maxX=rootRc.left+MulDiv(240,dpi,96);
+                int subH=!(wp->flags & SWP_NOSIZE)?wp->cy:(curRc.bottom-curRc.top);
+                // Shift ONLY the root All Programs submenu (anchored near left-column divider & bottom), never Recent Documents or nested folders.
+                if(wp->x>=minX && wp->x<=maxX && (wp->y+subH)>=rootRc.bottom-MulDiv(95,dpi,96)) {
+                    wp->x=rootRc.left+MulDiv(145,dpi,96);
+                    int maxBottom=rootRc.bottom-MulDiv(47,dpi,96); // 738 - 47 = 691 exact XP cascade lower edge.
+                    if(subH>0 && (wp->y+subH)>maxBottom) {
+                        wp->y=maxBottom-subH;
+                        if(wp->y<rootRc.top)wp->y=rootRc.top;
+                    }
+                }
+            }
+        }
+    } else if(uMsg==WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd,XpSubmenuAnchorSubclassProc,uIdSubclass);
+        RemoveSubmenuWindow(hwnd);
+    }
+    return DefSubclassProc(hwnd,uMsg,wParam,lParam);
+}
+
 bool IsMenuContainerClass(HWND hwnd) {
     if(!hwnd)return false;
     wchar_t cls[64]{};
@@ -444,14 +1129,167 @@ bool IsMenuContainerClass(HWND hwnd) {
     return len>0 && !_wcsicmp(cls,L"OpenShell.CMenuContainer");
 }
 
+HRESULT WINAPI DrawThemeTextExHook(HTHEME hTheme,HDC hdc,int iPartId,int iStateId,LPCWSTR pszText,int cchText,DWORD dwTextFlags,LPRECT pRect,const DTTOPTS* pOptions) {
+    if(g_unloading.load(std::memory_order_acquire) || tl_inXpHook || !g_xpPaintCtx.active || !pRect || !pszText || (dwTextFlags & DT_CALCRECT))
+        return originalDrawThemeTextEx(hTheme,hdc,iPartId,iStateId,pszText,cchText,dwTextFlags,pRect,pOptions);
+
+    bool rightCol=(pRect->left>=g_xpPaintCtx.dividerX && pRect->top>=g_xpPaintCtx.headerBottom && pRect->bottom<=g_xpPaintCtx.footerTop);
+    bool leftBottom=(pRect->left<g_xpPaintCtx.dividerX && pRect->top>=g_xpPaintCtx.footerTop-MulDiv(50,g_xpPaintCtx.dpi,96) && pRect->bottom<=g_xpPaintCtx.footerTop);
+    if(!rightCol && !leftBottom)
+        return originalDrawThemeTextEx(hTheme,hdc,iPartId,iStateId,pszText,cchText,dwTextFlags,pRect,pOptions);
+
+    std::wstring norm=NormalizeMenuLabel(pszText,cchText);
+    bool wantBold=false;
+    if(rightCol) {
+        XpRightItemSpec spec=MatchXpRightColumnItem(norm);
+        if(spec.matched) {
+            int cy=(pRect->top+pRect->bottom)/2;
+            if(RecordRightIconSlot(g_xpPaintCtx.hwnd,cy,spec.iconKey,g_xpPaintCtx.dpi))
+                g_xpPaintCtx.needsCrispRepaint=true;
+            wantBold=spec.bold;
+        }
+    } else if(leftBottom && IsAllProgramsLabel(norm)) {
+        wantBold=true;
+    }
+
+    HFONT boldFont=wantBold?GetCachedBoldFontForDc(hdc):nullptr;
+    HGDIOBJ oldFont=boldFont?SelectObject(hdc,boldFont):nullptr;
+    if(leftBottom && IsAllProgramsLabel(norm)) {
+        SIZE sz{};
+        int measureLen=(cchText<0)?static_cast<int>(wcslen(pszText)):cchText;
+        if(measureLen>0 && GetTextExtentPoint32W(hdc,pszText,measureLen,&sz)) {
+            int rightX=pRect->left+sz.cx;
+            g_xpPaintCtx.allProgramsTextRight=rightX;
+            SetAllProgramsTextRight(g_xpPaintCtx.hwnd,rightX);
+        }
+    }
+    tl_inXpHook=true;
+    HRESULT hr=originalDrawThemeTextEx(hTheme,hdc,iPartId,iStateId,pszText,cchText,dwTextFlags,pRect,pOptions);
+    tl_inXpHook=false;
+    if(oldFont)SelectObject(hdc,oldFont);
+    return hr;
+}
+
+int WINAPI DrawTextWHook(HDC hdc,LPCWSTR lpchText,int cchText,LPRECT lprc,UINT format) {
+    if(g_unloading.load(std::memory_order_acquire) || tl_inXpHook || !g_xpPaintCtx.active || !lprc || !lpchText || (format & DT_CALCRECT))
+        return originalDrawTextW(hdc,lpchText,cchText,lprc,format);
+
+    bool rightCol=(lprc->left>=g_xpPaintCtx.dividerX && lprc->top>=g_xpPaintCtx.headerBottom && lprc->bottom<=g_xpPaintCtx.footerTop);
+    bool leftBottom=(lprc->left<g_xpPaintCtx.dividerX && lprc->top>=g_xpPaintCtx.footerTop-MulDiv(50,g_xpPaintCtx.dpi,96) && lprc->bottom<=g_xpPaintCtx.footerTop);
+    if(!rightCol && !leftBottom)
+        return originalDrawTextW(hdc,lpchText,cchText,lprc,format);
+
+    std::wstring norm=NormalizeMenuLabel(lpchText,cchText);
+    bool wantBold=false;
+    if(rightCol) {
+        XpRightItemSpec spec=MatchXpRightColumnItem(norm);
+        if(spec.matched) {
+            int cy=(lprc->top+lprc->bottom)/2;
+            if(RecordRightIconSlot(g_xpPaintCtx.hwnd,cy,spec.iconKey,g_xpPaintCtx.dpi))
+                g_xpPaintCtx.needsCrispRepaint=true;
+            wantBold=spec.bold;
+        }
+    } else if(leftBottom && IsAllProgramsLabel(norm)) {
+        wantBold=true;
+    }
+
+    HFONT boldFont=wantBold?GetCachedBoldFontForDc(hdc):nullptr;
+    HGDIOBJ oldFont=boldFont?SelectObject(hdc,boldFont):nullptr;
+    if(leftBottom && IsAllProgramsLabel(norm)) {
+        SIZE sz{};
+        int measureLen=(cchText<0)?static_cast<int>(wcslen(lpchText)):cchText;
+        if(measureLen>0 && GetTextExtentPoint32W(hdc,lpchText,measureLen,&sz)) {
+            int rightX=lprc->left+sz.cx;
+            g_xpPaintCtx.allProgramsTextRight=rightX;
+            SetAllProgramsTextRight(g_xpPaintCtx.hwnd,rightX);
+        }
+    }
+    tl_inXpHook=true;
+    int res=originalDrawTextW(hdc,lpchText,cchText,lprc,format);
+    tl_inXpHook=false;
+    if(oldFont)SelectObject(hdc,oldFont);
+    return res;
+}
+
+BOOL HandleRightColumnAlphaBlend(AlphaBlendFn orig,HDC hdcDest,int xDest,int yDest,int wDest,int hDest,HDC hdcSrc,int xSrc,int ySrc,int wSrc,int hSrc,BLENDFUNCTION ftn) {
+    if(g_unloading.load(std::memory_order_acquire) || tl_inXpHook || !g_xpPaintCtx.active)
+        return orig(hdcDest,xDest,yDest,wDest,hDest,hdcSrc,xSrc,ySrc,wSrc,hSrc,ftn);
+
+    // Position the green All Programs arrow right after the localized label and <= x=144 so cascade at x=145 never hides it.
+    int arrowMax=MulDiv(20,g_xpPaintCtx.dpi,96);
+    if(wDest>0 && wDest<=arrowMax && hDest>0 && hDest<=arrowMax
+        && yDest>=g_xpPaintCtx.footerTop-MulDiv(38,g_xpPaintCtx.dpi,96) && yDest<g_xpPaintCtx.footerTop
+        && xDest>=g_xpPaintCtx.dividerX-MulDiv(36,g_xpPaintCtx.dpi,96) && xDest<g_xpPaintCtx.dividerX) {
+        int maxRight=MulDiv(144,g_xpPaintCtx.dpi,96);
+        int textRight=g_xpPaintCtx.allProgramsTextRight;
+        int targetX=(textRight>0)?(textRight+MulDiv(6,g_xpPaintCtx.dpi,96)):MulDiv(129,g_xpPaintCtx.dpi,96);
+        if(targetX+wDest>maxRight)targetX=maxRight-wDest;
+        int bandCenter=g_xpPaintCtx.footerTop-MulDiv(17,g_xpPaintCtx.dpi,96);
+        int targetY=bandCenter-hDest/2;
+        tl_inXpHook=true;
+        BOOL ok=orig(hdcDest,targetX,targetY,wDest,hDest,hdcSrc,xSrc,ySrc,wSrc,hSrc,ftn);
+        tl_inXpHook=false;
+        return ok;
+    }
+
+    int sz16=MulDiv(16,g_xpPaintCtx.dpi,96);
+    if(wDest==sz16 && hDest==sz16 && wSrc==sz16 && hSrc==sz16
+        && xDest>=g_xpPaintCtx.dividerX && xDest<g_xpPaintCtx.dividerX+MulDiv(40,g_xpPaintCtx.dpi,96)
+        && yDest>=g_xpPaintCtx.headerBottom && yDest+hDest<=g_xpPaintCtx.footerTop) {
+        int sz24=MulDiv(24,g_xpPaintCtx.dpi,96);
+        int rx=xDest-(sz24-wDest)/2;
+        int ry=yDest-(sz24-hDest)/2;
+        const wchar_t* iconKey=LookupRightIconSlotKey(g_xpPaintCtx.hwnd,yDest+hDest/2,g_xpPaintCtx.dpi);
+        HICON hIcon24=iconKey?GetCachedRightColumnIcon(iconKey,sz24):nullptr;
+        if(hIcon24) {
+            tl_inXpHook=true;
+            BOOL ok=DrawIconEx(hdcDest,rx,ry,hIcon24,sz24,sz24,0,nullptr,DI_NORMAL);
+            tl_inXpHook=false;
+            if(ok)return TRUE;
+        }
+        tl_inXpHook=true;
+        BOOL ok=orig(hdcDest,rx,ry,sz24,sz24,hdcSrc,xSrc,ySrc,wSrc,hSrc,ftn);
+        tl_inXpHook=false;
+        return ok;
+    }
+    return orig(hdcDest,xDest,yDest,wDest,hDest,hdcSrc,xSrc,ySrc,wSrc,hSrc,ftn);
+}
+
+BOOL WINAPI GdiAlphaBlendHook(HDC hdcDest,int xDest,int yDest,int wDest,int hDest,HDC hdcSrc,int xSrc,int ySrc,int wSrc,int hSrc,BLENDFUNCTION ftn) {
+    return HandleRightColumnAlphaBlend(originalGdiAlphaBlend,hdcDest,xDest,yDest,wDest,hDest,hdcSrc,xSrc,ySrc,wSrc,hSrc,ftn);
+}
+
+BOOL WINAPI MsimgAlphaBlendHook(HDC hdcDest,int xDest,int yDest,int wDest,int hDest,HDC hdcSrc,int xSrc,int ySrc,int wSrc,int hSrc,BLENDFUNCTION ftn) {
+    return HandleRightColumnAlphaBlend(originalMsimgAlphaBlend,hdcDest,xDest,yDest,wDest,hDest,hdcSrc,xSrc,ySrc,wSrc,hSrc,ftn);
+}
+
 HWND WINAPI CreateWindowExWHook(DWORD dwExStyle,LPCWSTR lpClassName,LPCWSTR lpWindowName,DWORD dwStyle,
     int X,int Y,int nWidth,int nHeight,HWND hWndParent,HMENU hMenu,HINSTANCE hInstance,LPVOID lpParam) {
     HWND hwnd=originalCreateWindowExW(dwExStyle,lpClassName,lpWindowName,dwStyle,X,Y,nWidth,nHeight,hWndParent,hMenu,hInstance,lpParam);
-    if(hwnd && enableXpStartFooter && IsMenuContainerClass(hwnd) && !IsMenuContainerClass(hWndParent)) {
-        if(SetWindowSubclass(hwnd,XpStartFooterSubclassProc,kXpFooterSubclassId,0)) {
-            EnterCriticalSection(&footerLock);
-            footerWindows.push_back({hwnd,0});
-            LeaveCriticalSection(&footerLock);
+    if(!g_unloading.load(std::memory_order_acquire) && hwnd && enableXpStartFooter && footerLockInitialized && IsMenuContainerClass(hwnd)) {
+        bool attachRoot=false;
+        bool attachSubmenu1=false;
+        EnterCriticalSection(&footerLock);
+        PruneDeadMenuWindowsLocked();
+        if(footerWindows.empty() && !IsMenuContainerClass(hWndParent)) {
+            attachRoot=true;
+        } else if(!footerWindows.empty() && submenuWindows.empty()) {
+            attachSubmenu1=true;
+        }
+        LeaveCriticalSection(&footerLock);
+
+        if(attachRoot) {
+            if(SetWindowSubclass(hwnd,XpStartFooterSubclassProc,kXpFooterSubclassId,0)) {
+                EnterCriticalSection(&footerLock);
+                footerWindows.push_back({hwnd,0,0,0,{}});
+                LeaveCriticalSection(&footerLock);
+            }
+        } else if(attachSubmenu1) {
+            if(SetWindowSubclass(hwnd,XpSubmenuAnchorSubclassProc,kXpSubmenuSubclassId,0)) {
+                EnterCriticalSection(&footerLock);
+                submenuWindows.push_back(hwnd);
+                LeaveCriticalSection(&footerLock);
+            }
         }
     }
     return hwnd;
@@ -813,6 +1651,29 @@ BOOL Wh_ModInit() {
         InitializeCriticalSection(&footerLock);
         footerLockInitialized=true;
         ok = Wh_SetFunctionHook(reinterpret_cast<void*>(CreateWindowExW),reinterpret_cast<void*>(CreateWindowExWHook),reinterpret_cast<void**>(&originalCreateWindowExW));
+        if(ok) {
+            if(auto uxtheme=GetModuleHandleW(L"uxtheme.dll"); !uxtheme)uxtheme=LoadLibraryW(L"uxtheme.dll");
+            if(auto uxtheme=GetModuleHandleW(L"uxtheme.dll")) {
+                if(auto pDrawThemeTextEx=GetProcAddress(uxtheme,"DrawThemeTextEx"))
+                    Wh_SetFunctionHook(reinterpret_cast<void*>(pDrawThemeTextEx),reinterpret_cast<void*>(DrawThemeTextExHook),reinterpret_cast<void**>(&originalDrawThemeTextEx));
+            }
+            if(auto user32=GetModuleHandleW(L"user32.dll")) {
+                if(auto pDrawTextW=GetProcAddress(user32,"DrawTextW"))
+                    Wh_SetFunctionHook(reinterpret_cast<void*>(pDrawTextW),reinterpret_cast<void*>(DrawTextWHook),reinterpret_cast<void**>(&originalDrawTextW));
+            }
+            void* pGdiAlpha=nullptr;
+            if(auto gdi32=GetModuleHandleW(L"gdi32.dll")) {
+                pGdiAlpha=reinterpret_cast<void*>(GetProcAddress(gdi32,"GdiAlphaBlend"));
+                if(pGdiAlpha)
+                    Wh_SetFunctionHook(pGdiAlpha,reinterpret_cast<void*>(GdiAlphaBlendHook),reinterpret_cast<void**>(&originalGdiAlphaBlend));
+            }
+            if(auto msimg32=GetModuleHandleW(L"msimg32.dll"); !msimg32)msimg32=LoadLibraryW(L"msimg32.dll");
+            if(auto msimg32=GetModuleHandleW(L"msimg32.dll")) {
+                void* pMsimgAlpha=reinterpret_cast<void*>(GetProcAddress(msimg32,"AlphaBlend"));
+                if(pMsimgAlpha && pMsimgAlpha!=pGdiAlpha)
+                    Wh_SetFunctionHook(pMsimgAlpha,reinterpret_cast<void*>(MsimgAlphaBlendHook),reinterpret_cast<void**>(&originalMsimgAlphaBlend));
+            }
+        }
     }
     if(ok && enableXpStartFooter && IsExplorerProcess() && !controller.empty()) {
         themeWatcherThread=CreateThread(nullptr,0,ThemeWatcherMain,nullptr,0,nullptr);
@@ -821,27 +1682,41 @@ BOOL Wh_ModInit() {
 }
 
 void Wh_ModUninit() {
+    g_unloading.store(true,std::memory_order_release);
+    HWND watcher=g_themeWatcherWindow.load(std::memory_order_acquire);
+    if(watcher) {
+        PostMessageW(watcher,WM_CLOSE,0,0);
+    }
+    if(themeWatcherThread) {
+        WaitForSingleObject(themeWatcherThread,INFINITE);
+        CloseHandle(themeWatcherThread);
+        themeWatcherThread=nullptr;
+    }
     if(footerLockInitialized) {
-        std::vector<HWND> remaining;
+        std::vector<HWND> remainingRoots;
+        std::vector<HWND> remainingSubmenus;
         EnterCriticalSection(&footerLock);
-        for(const auto& item:footerWindows)remaining.push_back(item.hwnd);
+        for(const auto& item:footerWindows)remainingRoots.push_back(item.hwnd);
         footerWindows.clear();
+        remainingSubmenus=std::move(submenuWindows);
+        submenuWindows.clear();
         LeaveCriticalSection(&footerLock);
-        for(HWND hwnd:remaining) {
+        for(HWND hwnd:remainingSubmenus) {
+            if(IsWindow(hwnd))RemoveWindowSubclass(hwnd,XpSubmenuAnchorSubclassProc,kXpSubmenuSubclassId);
+        }
+        for(HWND hwnd:remainingRoots) {
             if(IsWindow(hwnd))RemoveWindowSubclass(hwnd,XpStartFooterSubclassProc,kXpFooterSubclassId);
         }
+        EnterCriticalSection(&footerLock);
+        for(auto& f:cachedBoldFonts)if(f.font)DeleteObject(f.font);
+        cachedBoldFonts.clear();
+        for(auto& ic:cachedRightIcons)if(ic.icon)DestroyIcon(ic.icon);
+        cachedRightIcons.clear();
+        LeaveCriticalSection(&footerLock);
         DeleteCriticalSection(&footerLock);
         footerLockInitialized=false;
     }
     if(cachedLogoffIcon){DestroyIcon(cachedLogoffIcon);cachedLogoffIcon=nullptr;}
     if(cachedShutdownIcon){DestroyIcon(cachedShutdownIcon);cachedShutdownIcon=nullptr;}
     cachedIconSize=0;
-    if(themeWatcherWindow) {
-        PostMessageW(themeWatcherWindow,WM_CLOSE,0,0);
-    }
-    if(themeWatcherThread) {
-        WaitForSingleObject(themeWatcherThread,2000);
-        CloseHandle(themeWatcherThread);
-        themeWatcherThread=nullptr;
-    }
 }

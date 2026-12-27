@@ -9,7 +9,9 @@ import argparse,hashlib,json,re,shutil,subprocess,urllib.request,zipfile
 import yaml
 
 ROOT=Path(__file__).resolve().parents[1]
-VERSION=ElementTree.parse(ROOT/'Directory.Build.props').findtext('PropertyGroup/Version')
+_PROPS=ElementTree.parse(ROOT/'Directory.Build.props')
+VERSION=_PROPS.findtext('PropertyGroup/Version')
+CHANNEL=_PROPS.findtext('PropertyGroup/WinMimChannel') or 'Preview'
 COMMIT='3f11069419fad9103a56cf78b28d293fee6c20cf'
 WH_VERSION='1.7.3'
 WH_SHA='4d93016570f982326eebdfc9068e924ff21f6448534ea32672bb4c1d52a8193b'
@@ -173,7 +175,7 @@ def prepare(toolchain=None,installer=None,seven_zip=None):
         {'id':'openglass','name':'OpenGlass','version':'3.0.2.3749','license':'GPL-3.0','description':'Прозрачность и рамки Aero. Совместимость конкретной ревизии Windows проверяется отдельно.',
          'sourceUrl':'https://github.com/ALTaleX531/OpenGlass','downloadUrl':'https://github.com/ALTaleX531/OpenGlass/releases/download/v3.0.2.3749/OpenGlassSetup.Signed.exe',
          'sha256':'191553cf594af2459631a8d00a48ffe0375868210f5e84c60ff75a668529405f','fileName':'OpenGlassSetup.Signed.exe'}]
-    catalog={'schemaVersion':1,'version':VERSION,'sourceCommit':COMMIT,'modules':mods,'profiles':profiles,'runtimeFiles':files,'dependencies':deps}
+    catalog={'schemaVersion':1,'version':VERSION,'channel':CHANNEL,'sourceCommit':COMMIT,'modules':mods,'profiles':profiles,'runtimeFiles':files,'dependencies':deps}
     from own_modules import register
     register(catalog)
     dump(CONTENT/'catalog.json',catalog)

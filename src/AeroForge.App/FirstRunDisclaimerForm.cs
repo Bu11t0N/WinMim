@@ -12,7 +12,7 @@ internal sealed class FirstRunDisclaimerForm : F.Form
 {
     public FirstRunDisclaimerForm(bool requireAcceptance)
     {
-        Text = UiText.Get("Disclaimer.Title");
+        Text = UiText.Format("Disclaimer.TitleFormat", AppBuildInfo.Channel);
         Icon = D.Icon.ExtractAssociatedIcon(Environment.ProcessPath!) ?? D.SystemIcons.Application;
         Font = D.SystemFonts.MessageBoxFont;
         AutoScaleMode = F.AutoScaleMode.Font;

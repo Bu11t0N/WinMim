@@ -432,9 +432,9 @@ public sealed class XpThemePack
 
     public string RetroBarTheme => Manifest.Color.ToLowerInvariant() switch
     {
-        "homestead" => "Windows XP Olive Green",
-        "metallic" => "Windows XP Silver",
-        _ => "Windows XP Blue"
+        "homestead" => RetroBarHost.XpOliveThemeName,
+        "metallic" => RetroBarHost.XpSilverThemeName,
+        _ => RetroBarHost.XpBlueThemeName
     };
 
     public string OpenShellVariation => Manifest.Color.ToLowerInvariant() switch

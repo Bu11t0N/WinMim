@@ -6,7 +6,7 @@
     "component": {
       "type": "application",
       "name": "WinMim",
-      "version": "4.0.400"
+      "version": "4.0.418"
     }
   },
   "components": [

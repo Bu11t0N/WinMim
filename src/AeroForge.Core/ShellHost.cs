@@ -91,8 +91,10 @@ public sealed class ShellHost(string hostRoot, Catalog catalog)
         foreach (var file in catalog.RuntimeFiles.Concat(catalog.Modules.Where(m => profile.Modules.Contains(m.Id)).SelectMany(m => m.Binaries)))
         {
             string path = SafePath.Under(root, file.Target);
-            if (!File.Exists(path) || !Hashing.File(path).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(UiText.Get("ShellHost.EngineFileChangedOrMissing") + file.Target);
+            if (!File.Exists(path))
+                throw new FileNotFoundException(UiText.Get("ShellHost.EngineFileMissing") + file.Target, path);
+            if (!Hashing.File(path).Equals(file.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException(UiText.Get("ShellHost.EngineFileChanged") + file.Target);
         }
         if(profile.Modules.Contains("win7-display-control-panel-restorer"))
         {

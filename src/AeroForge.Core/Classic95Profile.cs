@@ -10,7 +10,7 @@ public static class Classic95Profile
     public static bool HasOriginalIcons=>Directory.Exists(PrivateIcons);
     public const string ColorsKey=@"HKCU\Control Panel\Colors",MetricsKey=@"HKCU\Control Panel\Desktop\WindowMetrics";
     private static readonly string[] MetricNames=["CaptionFont","SmCaptionFont","MenuFont","StatusFont","MessageFont","IconFont","BorderWidth","PaddedBorderWidth","ScrollWidth","ScrollHeight","CaptionWidth","CaptionHeight","SmCaptionWidth","SmCaptionHeight","MenuWidth","MenuHeight"];
-    private static readonly string[] ShellNames=["MenuCaption","SkinOptionsC1","MenuItems1","RecentPrograms","PinnedPrograms","PinnedItemsPath","SmallIconSize","SkinC1","SkinVariationC1","SearchBox","TaskbarTexture","MenuStyle","EnableStartButton","MouseClick","WinKey","CustomTaskbar","TaskbarLook","TaskbarOpacity","TaskbarColor","TaskbarTextColor","StartButtonText","StartButtonIcon","StartButtonIconSize","StartButtonType","StartButtonPath","StartButtonSize","SkipMetro","StartScreenShortcut","RecentMetroApps","GlassOverride","EnableGlass","SkinC2","SkinOptionsC2","SkinVariationC2","MenuItems2","UserNameCommand","UserPictureCommand"];
+    private static readonly string[] ShellNames=["MenuCaption","SkinOptionsC1","MenuItems1","RecentPrograms","MaxRecentPrograms","PinnedPrograms","PinnedItemsPath","SmallIconSize","SkinC1","SkinVariationC1","SearchBox","TaskbarTexture","MenuStyle","EnableStartButton","MouseClick","WinKey","CustomTaskbar","TaskbarLook","TaskbarOpacity","TaskbarColor","TaskbarTextColor","StartButtonText","StartButtonIcon","StartButtonIconSize","StartButtonType","StartButtonPath","StartButtonSize","SkipMetro","StartScreenShortcut","RecentMetroApps","GlassOverride","EnableGlass","SkinC2","SkinOptionsC2","SkinVariationC2","MenuItems2","UserNameCommand","UserPictureCommand","MaxMainMenuWidth"];
     public static bool Allows(Change change)=>change.Kind==ChangeKind.Registry &&
         (change.Target==ColorsKey && ClassicAppearance.ColorNames.Contains(change.ValueName)
         ||change.Target==MetricsKey && MetricNames.Contains(change.ValueName)
@@ -27,6 +27,16 @@ public static class Classic95Profile
         if(xp!=null)
         {
             plan.Changes.AddRange(xp.Stage());
+            if(xp.Manifest.MenuSkin is string xpMenuSkin)
+            {
+                string skinTarget="XP/"+xpMenuSkin;
+                var skinChange=plan.Changes.FirstOrDefault(c=>c.Kind==ChangeKind.File&&c.Target.Equals(skinTarget,StringComparison.OrdinalIgnoreCase));
+                if(skinChange?.Content is byte[] rawSkinBytes)
+                {
+                    try { skinChange.Content=OpenShellSkinAdapter.AdaptXpSkinBytes(rawSkinBytes); }
+                    catch(Exception ex) { WinMimLog.Warn("Classic95Profile","Could not adapt XP Start menu skin; keeping raw verified pack skin.",ex); }
+                }
+            }
             plan.Changes.AddRange(XpDesktopResources.Build(xp.Manifest,root));
             plan.Changes.Add(new(){Kind=ChangeKind.VisualStyle,Target="Windows.VisualStyle",ValueKind="VisualStyle",Value=xp.Style.Encode(),Description="Визуальный стиль Windows XP Luna"});
         }
@@ -35,7 +45,8 @@ public static class Classic95Profile
         plan.Changes.AddRange(theme.Xp?XpAppearance.PersistentMetrics(desired,XpAppearance.SystemDpi):ClassicAppearance.PersistentMetrics(desired));
         foreach(var (name,value) in new[]{("MenuStyle","Classic1"),("SkinC1","Classic Skin"),("SkinVariationC1",""),("SearchBox","Hide"),("TaskbarLook","Opaque"),("TaskbarTexture",""),("StartButtonType","ClasicButton"),("StartButtonText",russian?"Пуск":"Start"),("StartButtonIcon",@"%SystemRoot%\System32\slui.exe, 2"),("StartButtonPath",""),("MouseClick","ClassicMenu"),("WinKey","ClassicMenu")})Set(DesktopRegistryPolicy.Shell,name,value);
         Set(DesktopRegistryPolicy.Shell,"MenuCaption",theme.Name);
-        Set(DesktopRegistryPolicy.Shell,"RecentPrograms",theme.Xp?"6":"0","DWord");
+        Set(DesktopRegistryPolicy.Shell,"RecentPrograms",theme.Xp?"2":"0","DWord");
+        if(theme.Xp)Set(DesktopRegistryPolicy.Shell,"MaxRecentPrograms","6","DWord");
         Set(DesktopRegistryPolicy.Shell,"PinnedPrograms","PinnedItems");
         Set(DesktopRegistryPolicy.Shell,"PinnedItemsPath",SafePath.Under(root,theme.Xp?"Pinned":"EmptyPinned"));
         Set(DesktopRegistryPolicy.Shell,"SmallIconSize","16","DWord");
@@ -197,6 +208,7 @@ public static class Classic95Profile
                 plan.Changes.Single(c=>c.Target==DesktopRegistryPolicy.Shell&&c.ValueName=="SkinC2").Value=Path.GetRelativePath(skins,Path.ChangeExtension(path,null));
             }
             Set(DesktopRegistryPolicy.Shell,"SkinOptionsC2",System.Text.Json.JsonSerializer.Serialize(new[]{"USER_IMAGE=1","USER_NAME=1","SMALL_ICONS=0","NO_ICONS=0","LARGE_FONT=0"}),"MultiString");
+            Set(DesktopRegistryPolicy.Shell,"MaxMainMenuWidth","29","DWord");
             Set(DesktopRegistryPolicy.Shell,"UserNameCommand","control.exe /name Microsoft.UserAccounts");
             Set(DesktopRegistryPolicy.Shell,"UserPictureCommand","control.exe /name Microsoft.UserAccounts");
         }
@@ -237,7 +249,8 @@ public static class Classic95Profile
                     }
                     byte[] shortcut = DesktopShortcuts.Create(executable, arguments: "", iconLocation: icon);
                     plan.Changes.Add(new(){Kind=ChangeKind.File,Target="QuickLaunch/"+label+".lnk",Content=shortcut,Description="Быстрый запуск: "+label});
-                    if(theme.Xp)plan.Changes.Add(new(){Kind=ChangeKind.File,Target="Pinned/"+label+".lnk",Content=shortcut,Description="Закреплённая рабочая команда XP: "+label});
+                    // Do not duplicate Explorer in XP Pinned (Explorer already appears in Recent/MFU).
+                    if(theme.Xp && file != "explorer.exe")plan.Changes.Add(new(){Kind=ChangeKind.File,Target="Pinned/"+label+".lnk",Content=shortcut,Description="Закреплённая рабочая команда XP: "+label});
                 }
             }
             if (theme.Xp)
@@ -245,13 +258,13 @@ public static class Classic95Profile
                 if (TryFindDefaultApp("https") is string browserExe)
                 {
                     string netLabel = russian ? "Интернет" : "Internet";
-                    byte[] link = DesktopShortcuts.Create(browserExe, arguments: "", iconLocation: browserExe + ",0");
+                    byte[] link = DesktopShortcuts.Create(browserExe, arguments: "", iconLocation: browserExe);
                     plan.Changes.Add(new(){Kind=ChangeKind.File,Target="Pinned/"+netLabel+".lnk",Content=link,Description="Закреплённый браузер XP: "+netLabel});
                 }
                 if (TryFindDefaultApp("mailto") is string mailExe)
                 {
                     string mailLabel = russian ? "Электронная почта" : "E-mail";
-                    byte[] link = DesktopShortcuts.Create(mailExe, arguments: "", iconLocation: mailExe + ",0");
+                    byte[] link = DesktopShortcuts.Create(mailExe, arguments: "", iconLocation: mailExe);
                     plan.Changes.Add(new(){Kind=ChangeKind.File,Target="Pinned/"+mailLabel+".lnk",Content=link,Description="Закреплённая почта XP: "+mailLabel});
                 }
             }

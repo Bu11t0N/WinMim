@@ -5,8 +5,15 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <Deterministic>true</Deterministic>
-    <Version>4.0.400</Version>
+    <Version>4.0.418</Version>
+    <WinMimChannel>Preview</WinMimChannel>
+    <WinMimProductTitle Condition="'$(WinMimChannel)' == 'Developer Build'">WinMim $([System.Version]::Parse('$(Version)').Major).$([System.Version]::Parse('$(Version)').Minor) Developer Build $([System.Version]::Parse('$(Version)').Build)</WinMimProductTitle>
+    <WinMimProductTitle Condition="'$(WinMimChannel)' != 'Developer Build'">WinMim $([System.Version]::Parse('$(Version)').Major).$([System.Version]::Parse('$(Version)').Minor) $(WinMimChannel) Build $([System.Version]::Parse('$(Version)').Build)</WinMimProductTitle>
+    <Product>$(WinMimProductTitle)</Product>
     <Authors>AeroForge contributors</Authors>
     <RepositoryType>git</RepositoryType>
   </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="WinMimChannel" Value="$(WinMimChannel)" />
+  </ItemGroup>
 </Project>

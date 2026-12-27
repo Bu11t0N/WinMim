@@ -12,7 +12,7 @@
   <String Id="HelpCloseButton" Value="&amp;Close" />
   <String Id="InstallDesktopShortcutCheckbox" Value="Create a &amp;Desktop shortcut" />
   <String Id="EnableAppAutostartCheckbox" Value="&amp;Start WinMim when Windows starts" />
-  <String Id="InstallAcceptCheckbox" Value="I have read the Preview disclaimer and &amp;agree to the license terms" />
+  <String Id="InstallAcceptCheckbox" Value="I have read the disclaimer and &amp;agree to the license terms" />
   <String Id="InstallOptionsButton" Value="&amp;Options" />
   <String Id="InstallInstallButton" Value="&amp;Install" />
   <String Id="InstallCancelButton" Value="&amp;Cancel" />

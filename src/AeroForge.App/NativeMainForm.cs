@@ -11,9 +11,7 @@ namespace AeroForge.App;
 public sealed class NativeMainForm : F.Form
 {
     private static readonly Version AppVersion = typeof(NativeMainForm).Assembly.GetName().Version!;
-    private static string ProductTitle => AppVersion.Major >= 4
-        ? $"WinMim {AppVersion.Major}.{AppVersion.Minor} Preview"
-        : $"WinMim {AppVersion.ToString(3)} Preview";
+    private static string ProductTitle => AppBuildInfo.ProductTitle;
     private static string ProductVersionLine => AppVersion.Major >= 4
         ? string.Format(System.Globalization.CultureInfo.InvariantCulture, UiText.Get("About.VersionBuildFormat"), AppVersion.Major, AppVersion.Minor, AppVersion.Build)
         : ProductTitle;

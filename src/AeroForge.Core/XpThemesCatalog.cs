@@ -78,9 +78,9 @@ public static class XpThemesCatalog
     {
         string stem = string.IsNullOrWhiteSpace(stylePath) ? "" : Path.GetFileNameWithoutExtension(stylePath).ToLowerInvariant();
         string color = (colorStyle ?? "").ToLowerInvariant();
-        if (stem == "homestead" || color == "homestead") return "Windows XP Olive Green";
-        if (stem == "metallic" || color == "metallic") return "Windows XP Silver";
-        return "Windows XP Blue";
+        if (stem == "homestead" || color == "homestead") return RetroBarHost.XpOliveThemeName;
+        if (stem == "metallic" || color == "metallic") return RetroBarHost.XpSilverThemeName;
+        return RetroBarHost.XpBlueThemeName;
     }
 
     public static string DetectOpenShellVariation(string? stylePath, string? colorStyle)

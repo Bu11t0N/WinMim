@@ -26,6 +26,25 @@ internal static class OpenGlassDwmDefaults
     ];
 }
 
+public sealed class MachineOperationTimeoutException(
+    string message,
+    Exception innerException,
+    bool quiescent,
+    string[] newReceiptIds) : TimeoutException(message, innerException)
+{
+    public bool Quiescent { get; } = quiescent;
+    public string[] NewReceiptIds { get; } = newReceiptIds;
+}
+
+internal interface IElevatedChild : IDisposable
+{
+    int Id { get; }
+    bool HasExited { get; }
+    int ExitCode { get; }
+    Task WaitForExitAsync(CancellationToken cancellationToken);
+    void TryKill();
+}
+
 // Separate elevated adapter: the ordinary profile backend still cannot write HKLM.
 [SupportedOSPlatform("windows")]
 public sealed class MachineSeven
@@ -43,13 +62,18 @@ public sealed class MachineSeven
     private readonly IChangeBackend backend;
     private readonly TransactionManager transactions;
     private readonly bool skipGuard;
+    private readonly Func<ProcessStartInfo, IElevatedChild>? processStarter;
 
-    public MachineSeven() : this(null, null, false) { }
+    internal TimeSpan ElevatedTimeout { get; set; } = TimeSpan.FromMinutes(2);
+    internal TimeSpan QuiescenceTimeout { get; set; } = TimeSpan.FromSeconds(15);
 
-    internal MachineSeven(string? stateRoot, IChangeBackend? backend, bool skipGuard = false)
+    public MachineSeven() : this(null, null, false, null) { }
+
+    internal MachineSeven(string? stateRoot, IChangeBackend? backend, bool skipGuard = false, Func<ProcessStartInfo, IElevatedChild>? processStarter = null)
     {
         this.backend = backend ?? new Backend();
         this.skipGuard = skipGuard;
+        this.processStarter = processStarter;
         string root = stateRoot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "WinMim", "MachineState");
         transactions = new(this.backend, root);
     }
@@ -102,6 +126,81 @@ public sealed class MachineSeven
     {
         string id = ValidateProfileId(profileId);
         return transactions.History(false).Any(receipt => receipt.Status != "RolledBack" && receipt.ProfileId == id);
+    }
+
+    public HashSet<string> ReceiptIds(string? profileId = null)
+    {
+        string? id = profileId is null ? null : ValidateProfileId(profileId);
+        return transactions.History(false)
+            .Where(r => id is null || r.ProfileId == id)
+            .Select(r => r.Id)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public Receipt[] NewActiveReceipts(string profileId, IReadOnlySet<string> previousReceiptIds)
+    {
+        string id = ValidateProfileId(profileId);
+        return transactions.History(false)
+            .Where(r => r.ProfileId == id && r.Status != "RolledBack" && !previousReceiptIds.Contains(r.Id))
+            .ToArray();
+    }
+
+    internal bool IsTransactionLockHeld() => transactions.IsLockHeld();
+
+    public Receipt? RollbackReceipt(string receiptId)
+    {
+        Guard(true);
+        if (string.IsNullOrWhiteSpace(receiptId) || !receiptId.All(char.IsAsciiLetterOrDigit))
+            throw new ArgumentException("Invalid machine receipt ID.", nameof(receiptId));
+        var receipt = transactions.History(false)
+            .FirstOrDefault(r => r.Id.Equals(receiptId, StringComparison.OrdinalIgnoreCase));
+        if (receipt is null || receipt.Status == "RolledBack")
+            return receipt;
+        WinMimLog.Info("MachineSeven", $"Rolling back elevated receipt {receipt.Id} (profile={receipt.ProfileId}, status={receipt.Status}).");
+        var result = transactions.Rollback(receipt.FilePath);
+        if (!skipGuard && OperatingSystem.IsWindows() && receipt.ProfileId == DefaultProfileId && !HasRecoveryWorkFor(DefaultProfileId))
+            StopAndDisableOpenGlassAutoStart();
+        return result;
+    }
+
+    internal async Task RollbackNewReceiptsElevatedAsync(
+        string profileId,
+        IReadOnlySet<string> previousReceiptIds,
+        Func<string, Task>? elevatedReceiptRollbackRunner = null,
+        CancellationToken cancellationToken = default)
+    {
+        string id = ValidateProfileId(profileId);
+        bool lockReleased = await WaitForLockQuiescenceAsync(QuiescenceTimeout, cancellationToken);
+        if (!lockReleased)
+            throw new IOException("Machine journal lock is still held; skipping rollback to avoid racing a live elevated helper.");
+
+        var newReceipts = NewActiveReceipts(id, previousReceiptIds);
+        if (newReceipts.Length == 0)
+            return;
+
+        WinMimLog.Warn("MachineSeven", $"Detected {newReceipts.Length} new active receipt(s) for {id} after failed apply: {string.Join(", ", newReceipts.Select(r => $"{r.Id}:{r.Status}"))}");
+        foreach (var receipt in newReceipts)
+        {
+            if (elevatedReceiptRollbackRunner is not null)
+            {
+                await elevatedReceiptRollbackRunner(receipt.Id);
+            }
+            else if (skipGuard || (OperatingSystem.IsWindows() && WindowsBackend.Inspect().IsAdministrator))
+            {
+                var rolled = RollbackReceipt(receipt.Id);
+                if (rolled is not null && rolled.Status != "RolledBack")
+                    throw new IOException(rolled.Error ?? $"Receipt {receipt.Id} rollback status: {rolled.Status}");
+            }
+            else
+            {
+                await ElevatedAsync("machine-seven-restore", id, receiptId: receipt.Id, cancellationToken: cancellationToken);
+            }
+
+            var verify = transactions.History(false)
+                .FirstOrDefault(r => r.Id.Equals(receipt.Id, StringComparison.OrdinalIgnoreCase));
+            if (verify is not null && verify.Status != "RolledBack")
+                throw new IOException(verify.Error ?? $"Receipt {receipt.Id} remained in status {verify.Status} after rollback.");
+        }
     }
 
     public Receipt Apply(string profileId = DefaultProfileId)
@@ -198,16 +297,22 @@ public sealed class MachineSeven
     public static Dictionary<string,ValueState> Inspect(string profileId = DefaultProfileId) => new MachineSeven().InspectCurrent(profileId);
     public static bool IsConfigured(string? profileId = null) => new MachineSeven().IsCurrentConfigured(profileId);
 
-    public async Task<bool> EnsureConfiguredAsync(string profileId = DefaultProfileId, Func<string, Task>? elevatedRunner = null, string? xpPackManifest = null)
+    public async Task<bool> EnsureConfiguredAsync(string profileId = DefaultProfileId, Func<string, Task>? elevatedRunner = null, string? xpPackManifest = null, CancellationToken cancellationToken = default)
     {
         string id = ValidateProfileId(profileId);
         Guard(false);
+        cancellationToken.ThrowIfCancellationRequested();
         if(transactions.History(false).Any(r=>r.Status is not ("Applied" or "RolledBack")))
             throw new InvalidOperationException(UiText.Get("MachineSeven.AWinMimSystemOperationIsIncompleteRestore"));
         bool needMirror = id == XpProfileId && !string.IsNullOrWhiteSpace(xpPackManifest);
         if(IsCurrentConfigured(id) && !needMirror)return false;
         if (elevatedRunner is not null) await elevatedRunner(id);
-        else await ElevatedAsync("machine-seven-apply", id, xpPackManifest);
+        else if (!skipGuard && OperatingSystem.IsWindows() && WindowsBackend.Inspect().IsAdministrator)
+        {
+            Apply(id);
+            if (needMirror) XpSystemThemesMirror.Apply(xpPackManifest!);
+        }
+        else await ElevatedAsync("machine-seven-apply", id, xpPackManifest, cancellationToken: cancellationToken);
         if(!IsCurrentConfigured(id))throw new IOException(UiText.Get("MachineSeven.SevenSystemSettingsFailedVerification"));
         return true;
     }
@@ -233,11 +338,55 @@ public sealed class MachineSeven
         await ElevatedAsync("machine-seven-restore", id);
     }
 
-    private async Task ElevatedAsync(string operation, string? profileId = null, string? xpPackManifest = null)
+    private async Task<bool> WaitForLockQuiescenceAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (true)
+        {
+            var state = transactions.ProbeLockState();
+            if (state == TransactionManager.TransactionLockState.Unlocked)
+                return true;
+            if (state == TransactionManager.TransactionLockState.Unknown)
+                return false;
+            if (DateTime.UtcNow >= deadline)
+                return false;
+            await Task.Delay(50, cancellationToken);
+        }
+    }
+
+    private sealed class ProcessElevatedChild(Process process) : IElevatedChild
+    {
+        public int Id => process.Id;
+        public bool HasExited
+        {
+            get
+            {
+                try { return process.HasExited; }
+                catch (InvalidOperationException) { return true; }
+                catch (System.ComponentModel.Win32Exception) { return false; }
+            }
+        }
+        public int ExitCode => process.ExitCode;
+        public Task WaitForExitAsync(CancellationToken cancellationToken) => process.WaitForExitAsync(cancellationToken);
+        public void TryKill()
+        {
+            try
+            {
+                if (!HasExited)
+                    process.Kill(entireProcessTree: true);
+            }
+            catch (System.ComponentModel.Win32Exception) { }
+            catch (InvalidOperationException) { }
+        }
+        public void Dispose() => process.Dispose();
+    }
+
+    private async Task ElevatedAsync(string operation, string? profileId = null, string? xpPackManifest = null, string? receiptId = null, CancellationToken cancellationToken = default)
     {
         Guard(false);
-        string cli=DesktopController.FindHelper()
-            ??throw new FileNotFoundException(UiText.Get("MachineSeven.TheWinMimCLIIsMissingFromThe"));
+        cancellationToken.ThrowIfCancellationRequested();
+        string cli = processStarter is not null ? "AeroForge.Cli.exe" : (DesktopController.FindHelper()
+            ?? throw new FileNotFoundException(UiText.Get("MachineSeven.TheWinMimCLIIsMissingFromThe")));
         var start=new ProcessStartInfo(cli){UseShellExecute=true,Verb="runas",WindowStyle=ProcessWindowStyle.Hidden};
         start.ArgumentList.Add(operation);
         if (!string.IsNullOrEmpty(profileId))
@@ -250,9 +399,66 @@ public sealed class MachineSeven
             start.ArgumentList.Add("--xp-pack");
             start.ArgumentList.Add(xpPackManifest);
         }
+        if (!string.IsNullOrEmpty(receiptId))
+        {
+            start.ArgumentList.Add("--receipt-id");
+            start.ArgumentList.Add(receiptId);
+        }
         start.ArgumentList.Add("--accept-experimental");
-        using var child=Process.Start(start)??throw new IOException(UiText.Get("MachineSeven.CouldNotStartTheSystemAdapter"));
-        await child.WaitForExitAsync().WaitAsync(TimeSpan.FromMinutes(2));
+
+        var previousIds = profileId is not null
+            ? ReceiptIds(profileId)
+            : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        WinMimLog.Info("MachineSeven", $"Starting elevated adapter: {operation} (profile={profileId ?? "default"}, receiptId={receiptId ?? "none"}).");
+        using var child = processStarter is not null
+            ? processStarter(start)
+            : new ProcessElevatedChild(Process.Start(start) ?? throw new IOException(UiText.Get("MachineSeven.CouldNotStartTheSystemAdapter")));
+        WinMimLog.Info("MachineSeven", $"Elevated adapter {operation} started (PID={child.Id}).");
+        try
+        {
+            await child.WaitForExitAsync(cancellationToken).WaitAsync(ElevatedTimeout, cancellationToken);
+        }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
+        {
+            var quiesceDeadline = DateTime.UtcNow + QuiescenceTimeout;
+            if (!child.HasExited)
+                child.TryKill();
+            try
+            {
+                var remaining = quiesceDeadline - DateTime.UtcNow;
+                if (remaining > TimeSpan.Zero && !child.HasExited)
+                    await child.WaitForExitAsync(CancellationToken.None).WaitAsync(remaining);
+            }
+            catch (TimeoutException) { }
+            catch (Exception killWaitEx) when (killWaitEx is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+
+            var lockRemaining = quiesceDeadline - DateTime.UtcNow;
+            bool lockFree = !transactions.IsLockHeld()
+                || (lockRemaining > TimeSpan.Zero && await WaitForLockQuiescenceAsync(lockRemaining, CancellationToken.None));
+            bool quiescent = child.HasExited && lockFree;
+            string[] newIds = profileId is not null
+                ? NewActiveReceipts(profileId, previousIds).Select(r => r.Id).ToArray()
+                : [];
+            WinMimLog.Warn("MachineSeven",
+                $"Elevated adapter {operation} (PID={child.Id}) interrupted ({ex.GetType().Name}); quiescent={quiescent}, exited={child.HasExited}, lockFree={lockFree}, newReceipts=[{string.Join(",", newIds)}].",
+                ex);
+
+            if (ex is TimeoutException)
+            {
+                throw new MachineOperationTimeoutException(
+                    $"Elevated adapter '{operation}' timed out after {ElevatedTimeout.TotalSeconds:0.#}s (quiescent={quiescent}, newReceipts={newIds.Length}).",
+                    ex, quiescent, newIds);
+            }
+            if (!quiescent)
+            {
+                throw new MachineOperationTimeoutException(
+                    $"Elevated adapter '{operation}' was cancelled but did not exit cleanly (newReceipts={newIds.Length}).",
+                    ex, quiescent: false, newIds);
+            }
+            throw;
+        }
+        WinMimLog.Info("MachineSeven", $"Elevated adapter {operation} exited with code {child.ExitCode}.");
         if(child.ExitCode!=0)throw new IOException(transactions.History(false).FirstOrDefault()?.Error??UiText.Get("MachineSeven.TheSystemAdapterExitedWithCode")+child.ExitCode);
     }
 

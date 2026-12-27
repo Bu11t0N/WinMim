@@ -40,6 +40,7 @@ public sealed class Catalog
 {
     public int SchemaVersion { get; set; } = 1;
     public string Version { get; set; } = typeof(Catalog).Assembly.GetName().Version!.ToString(3);
+    public string Channel { get; set; } = AppBuildInfo.PreviewChannel;
     public string SourceCommit { get; set; } = "";
     public List<Module> Modules { get; set; } = [];
     public List<Profile> Profiles { get; set; } = [];
@@ -107,7 +108,7 @@ public sealed class HostInfo
     public bool KnownBase => IsWindows && Architecture == "X64" && Build is >= 19041 and <= 19045;
     public string Summary => $"{Os} · {Build}.{Revision} · {Architecture}";
 }
-public enum ChangeKind { File, Registry, VisualStyle, Wallpaper, TaskbarState, RegistryKey, ThemeSection, ClassicAppearance, XpAppearance }
+public enum ChangeKind { File, Registry, VisualStyle, Wallpaper, TaskbarState, RegistryKey, ThemeSection, ClassicAppearance, XpAppearance, LanguageBar }
 public sealed class Change
 {
     public ChangeKind Kind { get; set; }
@@ -124,6 +125,7 @@ public sealed class Change
 public sealed class Plan
 {
     public HashSet<string> AdoptUserPreferences { get; set; } = [];
+    public HashSet<string> PreserveUserPreferences { get; set; } = [];
     public bool Exclusive { get; set; }
     public string ProfileId { get; set; } = "";
     public string ProfileName { get; set; } = "";

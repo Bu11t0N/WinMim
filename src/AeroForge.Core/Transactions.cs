@@ -65,6 +65,42 @@ internal sealed class ReceiptEntryError { public string? Error { get; set; } }
 public sealed class TransactionManager(IChangeBackend backend, string journalRoot)
 {
     public string JournalRoot { get; } = Path.GetFullPath(journalRoot);
+    internal enum TransactionLockState
+    {
+        Unlocked,
+        Held,
+        Unknown
+    }
+
+    internal TransactionLockState ProbeLockState()
+    {
+        var lockPath = SafePath.Under(JournalRoot, "transaction.lock");
+        try
+        {
+            using var stream = new FileStream(lockPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return TransactionLockState.Unlocked;
+        }
+        catch (FileNotFoundException)
+        {
+            return TransactionLockState.Unlocked;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return TransactionLockState.Unlocked;
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            WinMimLog.Warn("Transactions", $"Cannot probe transaction lock '{lockPath}' due to access permissions; failing closed (Unknown).", ex);
+            return TransactionLockState.Unknown;
+        }
+        catch (IOException)
+        {
+            return TransactionLockState.Held;
+        }
+    }
+
+    internal bool IsLockHeld() => ProbeLockState() != TransactionLockState.Unlocked;
+
     private IDisposable Lock()
     {
         Directory.CreateDirectory(JournalRoot);
@@ -91,7 +127,8 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
         if(!Path.GetFullPath(receiptPath).Equals(safe,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("Receipt is outside the journal directory");
         return JsonFile.Read<ReceiptErrorDetails>(safe).Entries.Where(e=>e.Error!=null).Select(e=>e.Error!).ToArray();
     }
-    public Receipt Apply(Plan plan, IProgress<string>? progress = null, CancellationToken cancellationToken = default, bool allowProfileUpdate = false)
+    public Receipt Apply(Plan plan, IProgress<string>? progress = null, CancellationToken cancellationToken = default, bool allowProfileUpdate = false,
+        Func<JournalEntry, ValueState, bool>? acceptCurrentState = null)
     {
         if (plan.Blockers.Count > 0) throw new InvalidOperationException(string.Join(Environment.NewLine, plan.Blockers));
         if (plan.Changes.Select(c => c.Identity).Distinct().Count() != plan.Changes.Count)
@@ -101,6 +138,7 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
         var history = History(false);
         if (history.Any(r => r.Status is not ("Applied" or "RolledBack")))
             throw new InvalidOperationException(UiText.Get("Transactions.AnOperationIsIncompleteOpenRecoveryTo"));
+        HashSet<string> skipPreserved = [];
         if (plan.Exclusive && history.FirstOrDefault(r => r.Status == "Applied") is { } active)
         {
             active=ReadReceipt(active.FilePath);
@@ -112,10 +150,31 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
             // A small preferences layer does not relinquish ownership of settings
             // in older layers. Compare the latest expected value for every target.
             var owned=history.Where(r=>r.Status=="Applied").TakeWhile(r=>r.ProfileId==active.ProfileId)
-                .SelectMany(r=>ReadReceipt(r.FilePath).Entries).GroupBy(entry=>entry.Change.Identity).Select(group=>group.First());
-            if (!allowProfileUpdate || active.ProfileId != plan.ProfileId
-                || owned.Any(entry => !plan.AdoptUserPreferences.Contains(entry.Change.Identity) && backend.Read(entry.Change).Fingerprint != entry.ExpectedAfter))
+                .SelectMany(r=>ReadReceipt(r.FilePath).Entries).GroupBy(entry=>entry.Change.Identity).Select(group=>group.First()).ToArray();
+            if (!allowProfileUpdate || active.ProfileId != plan.ProfileId)
                 throw new InvalidOperationException(UiText.Get("Transactions.TheAppearanceIsActiveOrHasChanged"));
+            var planChangeIds = plan.Changes.Select(c => c.Identity).ToHashSet();
+            foreach (var entry in owned)
+            {
+                bool adopted = plan.AdoptUserPreferences.Contains(entry.Change.Identity);
+                bool checkPreserve = plan.PreserveUserPreferences.Contains(entry.Change.Identity)
+                    && planChangeIds.Contains(entry.Change.Identity);
+                if (adopted && !checkPreserve)
+                    continue;
+                var currentState = backend.Read(entry.Change);
+                if (currentState.Fingerprint != entry.ExpectedAfter)
+                {
+                    if (!adopted)
+                    {
+                        if (acceptCurrentState?.Invoke(entry, currentState) == true)
+                            continue;
+                        WinMimLog.Warn("Transactions", $"Apply conflict on owned change '{entry.Change.Identity}' (expected={entry.ExpectedAfter}, actual={currentState.Fingerprint}).");
+                        throw new InvalidOperationException(UiText.Get("Transactions.TheAppearanceIsActiveOrHasChanged"));
+                    }
+                    if (checkPreserve)
+                        skipPreserved.Add(entry.Change.Identity);
+                }
+            }
             // Append an update layer; never replace the original undo snapshot.
         }
         var receipt = new Receipt { ProfileId = plan.ProfileId, ProfileName = plan.ProfileName, Status = "Applying" };
@@ -125,6 +184,7 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
         {
             foreach (var c in plan.Changes)
             {
+                if (skipPreserved.Contains(c.Identity)) continue;
                 cancellationToken.ThrowIfCancellationRequested();
                 progress?.Report(c.Description);
                 var desired = ValueState.Desired(c);
@@ -195,7 +255,7 @@ public sealed class TransactionManager(IChangeBackend backend, string journalRoo
         Func<JournalEntry, ValueState, bool>? acceptCurrentState = null)
     {
         foreach (var entry in receipt.Entries) backend.Validate(entry.Change);
-        return RollbackInternal(receipt, progress, preserveUserChanges, acceptCurrentState);
+        return RollbackInternal(receipt, progress, preserveUserChanges, acceptCurrentState, rollbackFailedPending: receipt.Status == "Applying");
     }
     private Receipt RollbackInternal(Receipt receipt, IProgress<string>? progress, IReadOnlySet<string>? preserveUserChanges = null,
         Func<JournalEntry, ValueState, bool>? acceptCurrentState = null, bool rollbackFailedPending = false)

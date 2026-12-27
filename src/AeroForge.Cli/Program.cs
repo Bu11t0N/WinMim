@@ -139,20 +139,34 @@ try
         var machine=new MachineSeven();
         if (command == "machine-seven-apply")
         {
-            var receipt = machine.Apply(profileId ?? MachineSeven.DefaultProfileId);
+            string targetProfile = profileId ?? MachineSeven.DefaultProfileId;
+            var receipt = machine.Apply(targetProfile);
             if (profileId == MachineSeven.XpProfileId && !string.IsNullOrWhiteSpace(xpPackManifest))
                 XpSystemThemesMirror.Apply(xpPackManifest);
+            WinMimLog.Info("MachineSeven", $"Applied elevated profile {targetProfile}: receipt={receipt.Id} status={receipt.Status} entries={receipt.Entries.Count}");
             Console.WriteLine(JsonSerializer.Serialize(receipt, JsonFile.Options));
+            Console.Out.Flush();
             return receipt.Status is "Applied" or "RolledBack" ? 0 : 3;
         }
         else
         {
+            string? receiptId = args.Contains("--receipt-id") ? Get("--receipt-id") : null;
+            if (receiptId is not null)
+            {
+                if (string.IsNullOrWhiteSpace(receiptId) || !receiptId.All(char.IsAsciiLetterOrDigit))
+                    throw new ArgumentException("Invalid --receipt-id value.");
+                var rolled = machine.RollbackReceipt(receiptId);
+                Console.WriteLine(JsonSerializer.Serialize(rolled, JsonFile.Options));
+                Console.Out.Flush();
+                return rolled == null || rolled.Status == "RolledBack" ? 0 : 3;
+            }
             if (profileId is null or MachineSeven.XpProfileId)
                 XpSystemThemesMirror.Restore();
             var receipt = machine.HasRecoveryWorkFor(profileId ?? MachineSeven.DefaultProfileId) || profileId is null
                 ? machine.Restore(profileId)
                 : null;
             Console.WriteLine(JsonSerializer.Serialize(receipt, JsonFile.Options));
+            Console.Out.Flush();
             return receipt == null || receipt.Status is "Applied" or "RolledBack" ? 0 : 3;
         }
     }

@@ -11,9 +11,33 @@ public interface IRollbackFallbackBackend
     ValueState ResolveRollbackState(Change change, ValueState recordedBefore);
 }
 
-[SupportedOSPlatform("windows")]
-public sealed class DesktopBackend(string root,bool preserveStyleMetrics=false) : IChangeBackend, IRollbackFallbackBackend
+internal readonly record struct LanguageBarOptionState(bool Legacy, bool LegacySwitch);
+
+internal interface ILanguageBarOperations
 {
+    LanguageBarOptionState Read();
+    void Write(bool legacy);
+}
+
+[SupportedOSPlatform("windows")]
+public sealed class DesktopBackend : IChangeBackend, IRollbackFallbackBackend
+{
+    private readonly bool preserveStyleMetrics;
+    private readonly ILanguageBarOperations languageBar;
+    private readonly WindowsBackend filesAndRegistry;
+
+    public DesktopBackend(string root, bool preserveStyleMetrics = false)
+        : this(root, preserveStyleMetrics, new NativeLanguageBarOperations())
+    {
+    }
+
+    internal DesktopBackend(string root, bool preserveStyleMetrics, ILanguageBarOperations languageBar)
+    {
+        this.preserveStyleMetrics = preserveStyleMetrics;
+        this.languageBar = languageBar;
+        filesAndRegistry = new(root, allowDesktopSettings: true);
+    }
+
     public ValueState ResolveRollbackState(Change change, ValueState recordedBefore)
     {
         if (change.Kind == ChangeKind.Wallpaper
@@ -46,7 +70,6 @@ public sealed class DesktopBackend(string root,bool preserveStyleMetrics=false) 
         }
         return recordedBefore;
     }
-    private readonly WindowsBackend filesAndRegistry = new(root, allowDesktopSettings: true);
     public void Validate(Change change)
     {
         switch (change.Kind)
@@ -75,6 +98,10 @@ public sealed class DesktopBackend(string root,bool preserveStyleMetrics=false) 
             case ChangeKind.TaskbarState:
                 if(change.Target!="Windows.TaskbarState" || change.Value!=null && (!uint.TryParse(change.Value,out uint bits) || bits>1))
                     throw new InvalidDataException("Invalid taskbar state");
+                break;
+            case ChangeKind.LanguageBar:
+                if(change.Target!="Windows.LanguageBar")throw new InvalidDataException("Invalid language bar target");
+                if(change.Value!=null)_=LanguageBarState.Decode(change.Value);
                 break;
             default: throw new InvalidDataException("Unsupported desktop change");
         }
@@ -126,6 +153,8 @@ public sealed class DesktopBackend(string root,bool preserveStyleMetrics=false) 
             if (!GetWallpaper(0x73,(uint)path.Capacity,path,0)) throw new Win32Exception();
             return new() { Exists=true,Kind="Wallpaper",Value=path.Length==0 ? "" : Path.GetFullPath(path.ToString()).ToUpperInvariant() };
         }
+        if (change.Kind == ChangeKind.LanguageBar)
+            return new() { Exists = true, Kind = "LanguageBar", Value = ReadLanguageBarState().Encode() };
         return filesAndRegistry.Read(change);
     }
     public void Write(Change change, ValueState state)
@@ -225,7 +254,127 @@ public sealed class DesktopBackend(string root,bool preserveStyleMetrics=false) 
             if (!SetWallpaper(0x14,0,state.Value,3)) throw new Win32Exception();
             return;
         }
+        if (change.Kind == ChangeKind.LanguageBar)
+        {
+            if (!state.Exists || state.Kind != "LanguageBar" || state.Value == null) throw new InvalidDataException("Invalid language bar snapshot");
+            WriteLanguageBarState(LanguageBarState.Decode(state.Value));
+            return;
+        }
         filesAndRegistry.Write(change,state);
+    }
+    private const string LangBarSubKey = @"Software\Microsoft\CTF\LangBar";
+    internal sealed record LanguageBarState(bool Legacy)
+    {
+        public string Encode() => System.Text.Json.JsonSerializer.Serialize(new { legacy = Legacy });
+        public static LanguageBarState Decode(string json)
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                if (root.ValueKind != System.Text.Json.JsonValueKind.Object
+                    || !root.TryGetProperty("legacy", out var leg)
+                    || leg.ValueKind is not (System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False))
+                    throw new InvalidDataException("Invalid language bar state: missing boolean 'legacy'.");
+                return new(leg.GetBoolean());
+            }
+            catch (System.Text.Json.JsonException ex)
+            {
+                throw new InvalidDataException("Invalid language bar state JSON.", ex);
+            }
+        }
+    }
+
+    internal static (int ExitCode, string StdOut, string StdErr) RunProcessBounded(System.Diagnostics.ProcessStartInfo psi, int timeoutMs)
+    {
+        using var proc = System.Diagnostics.Process.Start(psi)
+            ?? throw new IOException($"Failed to start process '{psi.FileName}'.");
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync();
+        var stderrTask = proc.StandardError.ReadToEndAsync();
+        if (!proc.WaitForExit(timeoutMs))
+        {
+            try { proc.Kill(entireProcessTree: true); } catch { }
+            try { proc.WaitForExit(2000); } catch { }
+            throw new IOException($"Process '{psi.FileName}' timed out after {timeoutMs} ms.",
+                new TimeoutException($"Process '{psi.FileName}' exceeded {timeoutMs} ms."));
+        }
+        if (!Task.WhenAll(stdoutTask, stderrTask).Wait(2000))
+            throw new IOException($"Process '{psi.FileName}' exited but its output streams remained open.",
+                new TimeoutException($"Output drain timed out after exit."));
+        return (proc.ExitCode, stdoutTask.Result, stderrTask.Result);
+    }
+
+    internal sealed class NativeLanguageBarOperations : ILanguageBarOperations
+    {
+        private const uint SpiGetThreadLocalInputSettings = 0x104E;
+        private const uint SpiGetSystemLanguageBar = 0x1050;
+        private const uint SpiSetSystemLanguageBar = 0x1051;
+        private const uint SpifUpdateIniFileAndSendChange = 0x0003;
+
+        private readonly Func<uint, (bool Ok, int Value, int Error)> queryInt;
+        private readonly Func<uint, int, (bool Ok, int Error)> setInt;
+
+        public NativeLanguageBarOperations()
+            : this(DefaultQueryInt, DefaultSetInt)
+        {
+        }
+
+        internal NativeLanguageBarOperations(
+            Func<uint, (bool Ok, int Value, int Error)> queryInt,
+            Func<uint, int, (bool Ok, int Error)> setInt)
+        {
+            this.queryInt = queryInt;
+            this.setInt = setInt;
+        }
+
+        private static (bool Ok, int Value, int Error) DefaultQueryInt(uint action)
+        {
+            bool ok = SystemParametersInfoGetInt(action, 0, out int value, 0);
+            return (ok, value, ok ? 0 : Marshal.GetLastWin32Error());
+        }
+
+        private static (bool Ok, int Error) DefaultSetInt(uint action, int value)
+        {
+            bool ok = SystemParametersInfoSetInt(action, 0, new IntPtr(value), SpifUpdateIniFileAndSendChange);
+            return (ok, ok ? 0 : Marshal.GetLastWin32Error());
+        }
+
+        public LanguageBarOptionState Read()
+        {
+            var bar = queryInt(SpiGetSystemLanguageBar);
+            if (!bar.Ok)
+                throw new IOException($"SystemParametersInfoW(SPI_GETSYSTEMLANGUAGEBAR) failed (error {bar.Error}).",
+                    new Win32Exception(bar.Error));
+            var sw = queryInt(SpiGetThreadLocalInputSettings);
+            if (!sw.Ok)
+                throw new IOException($"SystemParametersInfoW(SPI_GETTHREADLOCALINPUTSETTINGS) failed (error {sw.Error}).",
+                    new Win32Exception(sw.Error));
+            return new LanguageBarOptionState(bar.Value != 0, sw.Value != 0);
+        }
+
+        public void Write(bool legacy)
+        {
+            // Verify live state before changing anything so IsLegacySwitchingMode is never guessed or altered.
+            var before = Read();
+            var set = setInt(SpiSetSystemLanguageBar, legacy ? 1 : 0);
+            if (!set.Ok)
+                throw new IOException($"SystemParametersInfoW(SPI_SETSYSTEMLANGUAGEBAR) failed (error {set.Error}).",
+                    new Win32Exception(set.Error));
+            var after = Read();
+            if (after.Legacy != legacy || after.LegacySwitch != before.LegacySwitch)
+                throw new IOException($"Language bar state verification failed (expected legacy={legacy}, switch={before.LegacySwitch}; observed legacy={after.Legacy}, switch={after.LegacySwitch}).");
+        }
+    }
+
+    private LanguageBarState ReadLanguageBarState()
+    {
+        var live = languageBar.Read();
+        return new(live.Legacy);
+    }
+
+    private void WriteLanguageBarState(LanguageBarState desired)
+    {
+        languageBar.Write(desired.Legacy);
     }
     private const string StuckRects3SubKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3";
     internal static bool TryReadStuckRectsAutoHide(out uint bit)
@@ -285,6 +434,136 @@ public sealed class DesktopBackend(string root,bool preserveStyleMetrics=false) 
         }
         return true;
     }
+    private static int CountInstalledKeyboardLayouts()
+    {
+        int liveCount = GetKeyboardLayoutList(0, null);
+        int preloadCount = 0;
+        try
+        {
+            using var preload = Registry.CurrentUser.OpenSubKey(@"Keyboard Layout\Preload", false);
+            if (preload is not null)
+                preloadCount = preload.GetValueNames().Count(n => int.TryParse(n, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out _));
+        }
+        catch (Exception ex)
+        {
+            WinMimLog.Warn("DesktopBackend", "Could not read HKCU\\Keyboard Layout\\Preload.", ex);
+        }
+        return Math.Max(liveCount, preloadCount);
+    }
+
+    public static void SyncLiveLegacyLanguageBar()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+        try
+        {
+            int layoutCount = CountInstalledKeyboardLayouts();
+            if (layoutCount < 2)
+            {
+                WinMimLog.Info("DesktopBackend", $"Skipping legacy Language Bar docking because OS reports only {layoutCount} keyboard layout(s).");
+                return;
+            }
+            bool startedCtfmon = EnsureCtfmonRunning();
+            if (startedCtfmon)
+                Thread.Sleep(300);
+
+            bool showLabel = true;
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(LangBarSubKey, false);
+                if (key?.GetValue("Label") is int lbl)
+                    showLabel = lbl != 0;
+            }
+            catch { }
+
+            const uint TfSftDeskband = 0x00000800u;
+            const uint TfSftLabels = 0x00000080u;
+            const uint TfSftNoLabels = 0x00000100u;
+            const uint TfSftNoExtraIconsOnMinimized = 0x00000400u;
+
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    var langBarMgrClsid = new Guid("EBB08C45-6C4A-4FDC-AE53-4EB8C4C7DB8E");
+                    var mgrType = Type.GetTypeFromCLSID(langBarMgrClsid, throwOnError: false);
+                    if (mgrType is not null && Activator.CreateInstance(mgrType) is ITfLangBarMgr mgr)
+                    {
+                        try
+                        {
+                            uint desiredFlags = TfSftDeskband | (showLabel ? TfSftLabels : TfSftNoLabels) | TfSftNoExtraIconsOnMinimized;
+                            int hr = mgr.ShowFloating(desiredFlags);
+                            if (hr < 0)
+                                hr = mgr.ShowFloating(TfSftDeskband);
+                            int statusHr = mgr.GetShowFloatingStatus(out uint actualFlags);
+                            WinMimLog.Info("DesktopBackend", $"ITfLangBarMgr::ShowFloating(TF_SFT_DESKBAND=0x{desiredFlags:X}) returned 0x{hr:X8}, status=0x{statusHr:X8} flags=0x{actualFlags:X} (layouts={layoutCount}, label={showLabel}).");
+                        }
+                        finally
+                        {
+                            Marshal.FinalReleaseComObject(mgr);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    WinMimLog.Warn("DesktopBackend", "Could not dock live legacy Language Bar via ITfLangBarMgr.", ex);
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.IsBackground = true;
+            thread.Start();
+            thread.Join(TimeSpan.FromSeconds(4));
+        }
+        catch (Exception ex)
+        {
+            WinMimLog.Warn("DesktopBackend", "SyncLiveLegacyLanguageBar failed.", ex);
+        }
+    }
+
+    private static bool EnsureCtfmonRunning()
+    {
+        try
+        {
+            int sessionId = System.Diagnostics.Process.GetCurrentProcess().SessionId;
+            foreach (var proc in System.Diagnostics.Process.GetProcessesByName("ctfmon"))
+            {
+                using (proc)
+                {
+                    try { if (proc.SessionId == sessionId && !proc.HasExited) return false; }
+                    catch (InvalidOperationException) { }
+                    catch (Win32Exception) { }
+                }
+            }
+            string ctfmon = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "ctfmon.exe");
+            if (File.Exists(ctfmon))
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(ctfmon) { UseShellExecute = false, CreateNoWindow = true })?.Dispose();
+                return true;
+            }
+        }
+        catch (Exception ex)
+        {
+            WinMimLog.Warn("DesktopBackend", "Could not ensure ctfmon.exe is running.", ex);
+        }
+        return false;
+    }
+
+    [ComImport]
+    [Guid("87955690-E627-11D2-8DDB-00105A2799B5")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface ITfLangBarMgr
+    {
+        [PreserveSig] int AdviseEventSink([MarshalAs(UnmanagedType.IUnknown)] object pSink, IntPtr hwnd, uint dwFlags, out uint pdwCookie);
+        [PreserveSig] int UnadviseEventSink(uint dwCookie);
+        [PreserveSig] int GetThreadMarshalInterface(uint dwThreadId, uint dwType, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppunk);
+        [PreserveSig] int GetThreadLangBarItemMgr(uint dwThreadId, [MarshalAs(UnmanagedType.IUnknown)] out object pplbi, out uint pdwThreadid);
+        [PreserveSig] int GetInputProcessorProfiles(uint dwThreadId, [MarshalAs(UnmanagedType.IUnknown)] out object ppaip, out uint pdwThreadid);
+        [PreserveSig] int RestoreLastFocus(out uint pdwThreadId, int fPrev);
+        [PreserveSig] int SetModalInput(IntPtr pSink, uint dwThreadId, uint dwFlags);
+        [PreserveSig] int ShowFloating(uint dwFlags);
+        [PreserveSig] int GetShowFloatingStatus(out uint pdwFlags);
+    }
+
     public static void NotifySettingsChanged()
     {
         // Broadcast application configuration changes; no mouse/keyboard automation.
@@ -304,6 +583,7 @@ public sealed class DesktopBackend(string root,bool preserveStyleMetrics=false) 
         try{SendMessageW(window,0x031A,IntPtr.Zero,IntPtr.Zero);}
         finally{DestroyWindow(window);}
     }
+    [DllImport("user32.dll",ExactSpelling=true)]private static extern int GetKeyboardLayoutList(int nBuff,IntPtr[]? lpList);
     [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)]private static extern IntPtr CreateWindowExW(uint exStyle,string className,string title,uint style,int x,int y,int width,int height,IntPtr parent,IntPtr menu,IntPtr instance,IntPtr parameter);
     [DllImport("user32.dll")]private static extern IntPtr SendMessageW(IntPtr window,uint message,IntPtr wParam,IntPtr lParam);
     [DllImport("user32.dll")]private static extern bool DestroyWindow(IntPtr window);
@@ -316,5 +596,7 @@ public sealed class DesktopBackend(string root,bool preserveStyleMetrics=false) 
     [DllImport("uxtheme.dll",EntryPoint="#65",CharSet=CharSet.Unicode,ExactSpelling=true)] private static extern int SetSystemVisualStyle(string path,string color,string size,uint reserved);
     [DllImport("user32.dll",EntryPoint="SystemParametersInfoW",CharSet=CharSet.Unicode,SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)] private static extern bool GetWallpaper(uint action,uint parameter,StringBuilder path,uint flags);
     [DllImport("user32.dll",EntryPoint="SystemParametersInfoW",CharSet=CharSet.Unicode,SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)] private static extern bool SetWallpaper(uint action,uint parameter,string path,uint flags);
+    [DllImport("user32.dll",EntryPoint="SystemParametersInfoW",SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)] private static extern bool SystemParametersInfoGetInt(uint action,uint parameter,out int value,uint flags);
+    [DllImport("user32.dll",EntryPoint="SystemParametersInfoW",SetLastError=true)] [return:MarshalAs(UnmanagedType.Bool)] private static extern bool SystemParametersInfoSetInt(uint action,uint parameter,IntPtr value,uint flags);
     [DllImport("user32.dll",EntryPoint="SendMessageTimeoutW",CharSet=CharSet.Unicode)] private static extern IntPtr SendMessageTimeout(IntPtr window,uint message,UIntPtr wParam,string? lParam,uint flags,uint timeout,out UIntPtr result);
 }
